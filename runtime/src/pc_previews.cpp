@@ -109,6 +109,8 @@ void ApplySetAt(const std::string& changes) {
             g.nitpick_team_select = i != 0;
         else if (k == "ringlod")
             g.nitpick_ring_lod = i != 0;
+        else if (k == "tbhoming")
+            g.nitpick_team_blast_homing = i != 0;
         else if (k == "fps2p")
             g.two_player_60 = i != 0;
         else if (k == "subbg")
@@ -128,6 +130,7 @@ void PcMenuInit() {
     gxc::g_watch_count = 2;
     OptionsHexInit();
     PauseOptionsInit();
+    MainMenuExitInit();
     MenuAssetsInit();
     ParseSetAt();
 }

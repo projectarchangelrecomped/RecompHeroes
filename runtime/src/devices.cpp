@@ -21,9 +21,11 @@ extern "C" {
 #include <thread>
 #include <vector>
 
+#include <SDL3/SDL_keyboard.h>
 #include "platform.h"
 
 void FrameTrace(const char* what, unsigned arg);  // hle.cpp: SH_FRAME_TRACE
+extern "C" bool aurora_pcmenu_is_open();
 
 namespace sh {
 namespace {
@@ -207,6 +209,7 @@ static bool AutoStick(int& x, int& y, int& cx, int& cy, int port = 0) {
 // Ports with a controller, from the last latch (SiTransfer answers type queries from it: no extra
 // host pad read per SI command).
 static uint32_t g_connected_mask = 1u;
+static std::atomic<uint16_t> g_host_pad_buttons[4]{};
 // Ports whose SI input buffer holds this retrace's latch. The real SI polls twice per field
 // (SIPOLL Y = 2), so a second PADRead later in the frame finds fresh data (RDST). In 2P the game
 // (30 FPS) calls PADRead twice ~1 ms apart: on the GC the slow CPU spaced them past the next poll;
@@ -241,7 +244,33 @@ void SiLatchPads() {
     if (dol_platform_available()) {
         ApplyKeyboardPlayer();
         dol_platform_pad_read(pads);
+        if (g_settings.keyboard_preset == 1 && !aurora_pcmenu_is_open()) {
+            const int kp = KeyboardPort();
+            if (kp >= 0 && kp < 4 && pads[kp].error == 0) {
+                int num_keys = 0;
+                if (const bool* ks = SDL_GetKeyboardState(&num_keys); ks != nullptr) {
+                    if (!StageLoaded()) {
+                        if (SDL_SCANCODE_LEFT < num_keys && ks[SDL_SCANCODE_LEFT])
+                            pads[kp].button |= 0x0001u;
+                        if (SDL_SCANCODE_RIGHT < num_keys && ks[SDL_SCANCODE_RIGHT])
+                            pads[kp].button |= 0x0002u;
+                        if (SDL_SCANCODE_DOWN < num_keys && ks[SDL_SCANCODE_DOWN])
+                            pads[kp].button |= 0x0004u;
+                        if (SDL_SCANCODE_UP < num_keys && ks[SDL_SCANCODE_UP])
+                            pads[kp].button |= 0x0008u;
+                    } else if ((SDL_SCANCODE_LCTRL < num_keys && ks[SDL_SCANCODE_LCTRL]) ||
+                               (SDL_SCANCODE_RCTRL < num_keys && ks[SDL_SCANCODE_RCTRL])) {
+                        pads[kp].substick_y = 127;
+                    }
+                }
+            }
+        }
         connected = ConnectedMask(pads);
+        for (uint32_t ch = 0; ch < 4; ch++)
+            g_host_pad_buttons[ch].store(pads[ch].button, std::memory_order_relaxed);
+    } else {
+        for (uint32_t ch = 0; ch < 4; ch++)
+            g_host_pad_buttons[ch].store(0u, std::memory_order_relaxed);
     }
     g_connected_mask = connected;
     g_si_latched = 0;
@@ -270,7 +299,26 @@ void SiLatchPads() {
             continue;
         }
         const DolPadState& p = pads[ch];
-        const uint32_t buttons = (p.button & 0x1F7Fu);
+        uint32_t buttons = (p.button & 0x1F7Fu);
+        if (!StageLoaded() && MenuEastIsBackForPort(ch)) {
+            const uint32_t b = buttons & 0x0200u;
+            const uint32_t x = buttons & 0x0400u;
+            buttons = (buttons & ~0x0600u) | (x >> 1) | (b << 1);
+        }
+        // Allow Esc as Back in all menus (and Pause/Back in-stage) whenever the PC settings overlay is closed.
+        if (dol_platform_available() && !aurora_pcmenu_is_open() && ch == uint32_t(KeyboardPort()) && p.error == 0) {
+            int num_keys = 0;
+            if (const bool* ks = SDL_GetKeyboardState(&num_keys);
+                ks != nullptr && SDL_SCANCODE_ESCAPE < num_keys && ks[SDL_SCANCODE_ESCAPE]) {
+                if (!StageLoaded()) {
+                    buttons |= 0x0200u;  // GameCube B (Back in all front-end menus & confirm popups)
+                } else if (Read32(0x8029C31Cu) == 6u) {
+                    buttons |= MenuEastIsBackForPort(ch) ? 0x0400u : 0x0200u;  // Back out of in-stage Pause/Quit
+                } else {
+                    buttons |= 0x1000u;  // Pause during stage gameplay
+                }
+            }
+        }
         g_si_in_h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
                         (uint8_t)(p.stick_y + 128);
         g_si_in_l[ch] = ((uint32_t)(uint8_t)(p.substick_x + 128) << 24) |
@@ -800,6 +848,10 @@ uint32_t ViCurrentLineRegs(uint64_t now) {
 }
 
 }  // namespace
+
+uint16_t HostPadButtons(uint32_t port) {
+    return port < 4u ? g_host_pad_buttons[port].load(std::memory_order_relaxed) : 0u;
+}
 
 void SetMemoryCardPath(const std::filesystem::path& path) { g_card_path = path; }
 
