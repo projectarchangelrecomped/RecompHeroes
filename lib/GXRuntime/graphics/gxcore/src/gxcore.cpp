@@ -27,6 +27,7 @@ bool g_ui_smooth = false;
 int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x upscale
 bool g_stage_active = false;
 bool g_hud_force_4x3 = false;
+bool g_split_screen = false;
 bool g_hide_ui_2d = false;
 bool g_interp_no_merge_3d = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
@@ -267,19 +268,23 @@ HdFontAtlasFn g_hd_font_atlas = nullptr;
 HdFontCellsFn g_hd_font_cells = nullptr;
 TextureDrawScaleFn g_texture_draw_scale = nullptr;
 namespace {
-std::unordered_map<std::uint32_t, std::pair<float, float>> g_ui_draw_scales;
+std::unordered_map<std::uint64_t, std::pair<float, float>> g_ui_draw_scales;
+std::uint64_t ui_scale_key(std::uint32_t address, std::uint8_t player) {
+  return static_cast<std::uint64_t>(address) | (static_cast<std::uint64_t>(player) << 32);
 }
-void set_ui_draw_scale(std::uint32_t address, float scale, float shift_x) {
+}
+void set_ui_draw_scale(std::uint32_t address, std::uint8_t player, float scale, float shift_x) {
+  const std::uint64_t k = ui_scale_key(address, player);
   if (scale == 1.f && shift_x == 0.f)
-    g_ui_draw_scales.erase(address);
+    g_ui_draw_scales.erase(k);
   else
-    g_ui_draw_scales[address] = {scale, shift_x};
+    g_ui_draw_scales[k] = {scale, shift_x};
 }
-float ui_draw_scale(std::uint32_t address, float* shift_x) {
+float ui_draw_scale(std::uint32_t address, std::uint8_t player, float* shift_x) {
   *shift_x = 0.f;
   if (g_ui_draw_scales.empty())
     return 1.f;
-  const auto it = g_ui_draw_scales.find(address);
+  const auto it = g_ui_draw_scales.find(ui_scale_key(address, player));
   if (it == g_ui_draw_scales.end())
     return 1.f;
   *shift_x = it->second.second;
@@ -1674,6 +1679,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   }
   // Projection (GC 6-param form; Dolphin VertexShaderManager layout).
   const float* pr = draw.projection;
+  const bool split_half_vp = g_split_screen &&
+                             (draw.transform_flags & ar::kDrawTransformViewportValid) != 0u &&
+                             draw.viewport[0] * 2.f >= 280.f && std::fabs(draw.viewport[1]) * 2.f >= 360.f;
   const bool full_viewport = (draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
                              draw.viewport[0] * 2.f >= g_perspective_min_width;
   // Widescreen 2D (menus, HUD, loading screens): the game lays 2D out for a 4:3 screen. Each 2D
@@ -1811,9 +1819,65 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   const bool still_tex = draw.texture.width == 640u && draw.texture.height == 480u;
   const bool picture_tex = (draw.texture.width == 512u || draw.texture.width == 1024u) &&
                            draw.texture.height == 512u && draw.texture.format == 6u;  // FMV frames
+  const auto split_player = [&](float ndcx_min, float ndcx_max, float ndcy_min, float ndcy_max) -> std::uint8_t {
+    if (!g_split_screen)
+      return 0u;
+    if ((draw.transform_flags & ar::kDrawTransformViewportValid) != 0u) {
+      const float vw = std::fabs(draw.viewport[0]) * 2.f;
+      const float vh = std::fabs(draw.viewport[1]) * 2.f;
+      if (vw > 2.f && vw < 480.f)
+        return (draw.viewport[3] - 342.f) >= 320.f ? 1u : 0u;
+      if (vh > 2.f && vh < 360.f)
+        return (draw.viewport[4] - 342.f) >= 224.f ? 1u : 0u;
+    }
+    if (bp_valid_[0x20] && bp_valid_[0x21]) {
+      const std::uint32_t s0 = bp_regs_[0x20], s1 = bp_regs_[0x21];
+      std::int32_t xoff = 0, yoff = 0;
+      if (bp_valid_[0x59]) {
+        const std::uint32_t o = bp_regs_[0x59];
+        xoff = static_cast<std::int32_t>(o & 0x3FFu) * 2 - 342;
+        yoff = static_cast<std::int32_t>((o >> 10) & 0x3FFu) * 2 - 342;
+      }
+      const std::int32_t top = static_cast<std::int32_t>(s0 & 0x7FFu) - 342 - yoff;
+      const std::int32_t left = static_cast<std::int32_t>((s0 >> 12) & 0x7FFu) - 342 - xoff;
+      const std::int32_t bottom = static_cast<std::int32_t>(s1 & 0x7FFu) - 342 - yoff;
+      const std::int32_t right = static_cast<std::int32_t>((s1 >> 12) & 0x7FFu) - 342 - xoff;
+      const std::int32_t w = right + 1 - left;
+      if (w > 0 && w < 480)
+        return (left + right) >= 640 ? 1u : 0u;
+      const std::int32_t h = bottom + 1 - top;
+      if (h > 0 && h < 360)
+        return (top + bottom) >= 448 ? 1u : 0u;
+    }
+    if (ndcx_min <= ndcx_max)
+      return (ndcx_min + ndcx_max) > 0.f ? 1u : 0u;
+    if (ndcy_min <= ndcy_max)
+      return (ndcy_min + ndcy_max) < 0.f ? 1u : 0u;
+    return 0u;
+  };
   float yz = 1.f;
   if (draw.projection_type == 1u) { // orthographic
     plan.ui_2d = true;
+    if (g_split_screen && draw.texture.width != 0u) {
+      float ndcx_min = 1e9f, ndcx_max = -1e9f;
+      float ndcy_min = 1e9f, ndcy_max = -1e9f;
+      for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
+        const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
+        std::uint32_t row = 0;
+        std::memcpy(&row, vx + 3, sizeof row);
+        if (row > 60u)
+          continue;
+        const float* m0 = c.transformmatrices[row];
+        const float* m1 = c.transformmatrices[row + 1u];
+        const float nx = pr[0] * (m0[0] * vx[0] + m0[1] * vx[1] + m0[2] * vx[2] + m0[3]) + pr[1];
+        const float ny = pr[2] * (m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3]) + pr[3];
+        ndcx_min = std::min(ndcx_min, nx);
+        ndcx_max = std::max(ndcx_max, nx);
+        ndcy_min = std::min(ndcy_min, ny);
+        ndcy_max = std::max(ndcy_max, ny);
+      }
+      plan.prompt_player = split_player(ndcx_min, ndcx_max, ndcy_min, ndcy_max);
+    }
     {  // debug: SH_SKIP_TEX=ortho drops the orthographic draws
       static const char* s_sk = std::getenv("SH_SKIP_TEX");
       if (s_sk != nullptr && std::strcmp(s_sk, "ortho") == 0)
@@ -1832,7 +1896,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                        g_perspective_x_scale, plan.vertex_count);
       }
     }
-    if (g_perspective_x_scale != 1.f && full_viewport) {
+    if (g_perspective_x_scale != 1.f && (full_viewport || split_half_vp)) {
       reset_ndc();
       float ndc_min = 1e9f, ndc_max = -1e9f;
       for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
@@ -1881,14 +1945,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     c.projection[2][3] = pr[5];
     c.projection[3][3] = 1.f;
   } else { // perspective
-    float xs = 1.f;
-    if (g_perspective_x_scale != 1.f &&
-        ((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-         draw.viewport[0] * 2.f >= g_perspective_min_width))
-      xs = g_perspective_x_scale;
-    if (((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-         draw.viewport[0] * 2.f >= g_perspective_min_width) &&
-        bp_valid_[0x40] && (bp_regs_[0x40] & 0x11u) == 0x11u)
+    const bool main_vp = full_viewport || split_half_vp;
+    float xs = (g_perspective_x_scale != 1.f && main_vp) ? g_perspective_x_scale : 1.f;
+    if (main_vp && bp_valid_[0x40] && (bp_regs_[0x40] & 0x11u) == 0x11u)
       ++g_world_draw_count;
     // Widescreen HUD (flat perspective plane, z ALWAYS) mapped like 2D; side elements anchored to the
     // edges in levels. Text sheets on a flat plane (LEQUAL) too (#96).
@@ -1968,7 +2027,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         }
       }
       if (hud && draw.texture.width != 0u) {
-        ui_scale = ui_draw_scale(draw.texture.address, &ui_shift);
+        plan.prompt_player = split_player(ndc_min, ndc_max, ndcy_min, ndcy_max);
+        ui_scale = ui_draw_scale(draw.texture.address, plan.prompt_player, &ui_shift);
         hud_ndc[0] = ndc_min, hud_ndc[1] = ndc_max, hud_ndc[2] = ndcy_min, hud_ndc[3] = ndcy_max;
       }
       if (hud && xs != 1.f) {
@@ -2002,7 +2062,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
         static std::uint32_t s_world_seen = 0;
         static auto s_world_time = std::chrono::steady_clock::now();
+        static bool s_was_stage = false;
         const auto hud_now = std::chrono::steady_clock::now();
+        if (g_stage_active && !s_was_stage) {
+          s_world_seen = g_world_draw_count;
+          s_world_time = hud_now - std::chrono::seconds(1);
+        }
+        s_was_stage = g_stage_active;
         if (g_world_draw_count != s_world_seen) {
           s_world_seen = g_world_draw_count;
           s_world_time = hud_now;
@@ -2060,7 +2126,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
               return true;
           return false;
         };
-        if (g_hud_widescreen && !touches) {
+        if (g_hud_widescreen && !g_hud_force_4x3 && !touches) {
           struct RowExt {
             float lo, hi;
             std::uint32_t n;
@@ -2128,10 +2194,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                          g_hud_widescreen ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
         }
-        if (g_hud_force_4x3) {
-          // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
-          // grows from a thin bar whose halves would otherwise drift apart)
-        } else if (movie_box) {
+        if (movie_box) {
           // video frame in 4:3, centred, side bars (option "Vídeos en 4:3")
           xs *= kMovieOverscan;
         } else if (movie_stretch) {
@@ -2150,6 +2213,36 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           edge_fill = touch_l ? -1 : 1;  // uniform mapping (xs, no shift) + edge strip below
         } else if (loading_screen && !touches) {
           // uniform, centred
+        } else if (loading_screen) {
+          // full-width loading bars / backdrop (touch_l && touch_r): fill window width
+          float a = xs, b = 0.f;
+          wide_2d_map(xs, ndc_min, ndc_max, &a, &b);
+          xs = a;
+          x_shift = b;
+        } else if (g_hud_force_4x3) {
+          // goal / results screen and 2P split HUD: plain 4:3, nothing anchored or pulled apart.
+          // Full-screen (or half-screen solid) dim/fade overlays in 2P still expand to fill the
+          // widescreen window (pause backdrop, fades, continue/results dim).
+          const bool split_full_overlay =
+              g_split_screen &&
+              ((touch_l && touch_r) ||
+               (touch_l != touch_r && draw.texture.width <= 8u && draw.texture.height <= 8u &&
+                ((touch_l && ndc_max >= -0.05f) || (touch_r && ndc_min <= 0.05f))));
+          if (split_full_overlay) {
+            float a = xs, b = 0.f;
+            wide_2d_map(xs, ndc_min, ndc_max, &a, &b);
+            xs = a;
+            x_shift = b;
+          } else if (full_viewport && g_split_screen && g_hud_widescreen && !touches &&
+                     ndc_max - ndc_min < 0.75f) {
+            const bool split_outer = center_y > 0.15f && (center < -0.53f || center > 0.40f);
+            if (split_outer || over_anchor()) {
+              const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
+              x_shift = center < 0.f ? -(edge - xs) : edge - xs;
+              if (split_outer && s_anchor_cur.size() < 256u)
+                s_anchor_cur.push_back({ndc_min, ndc_max, ndcy_min, ndcy_max});
+            }
+          }
         } else if (text_line || (panel_screen && !loading_screen)) {
           // whole line centred (wide_2d_map below would also do, but keep it explicit)
           float a = xs, b = 0.f;
@@ -3258,7 +3351,8 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
 
 namespace {
 bool same_plan_state(const DrawPlan& a, const DrawPlan& b) {
-  if (a.ui_2d != b.ui_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
+  if (a.ui_2d != b.ui_2d || a.prompt_player != b.prompt_player || a.tex_uv_unit != b.tex_uv_unit ||
+      a.viewport_valid != b.viewport_valid ||
       a.scissor_valid != b.scissor_valid || a.has_texture != b.has_texture || a.has_tlut != b.has_tlut ||
       a.texmap_mask != b.texmap_mask || a.tex_address != b.tex_address || a.tex_data != b.tex_data ||
       a.tex_size != b.tex_size || a.tex_format != b.tex_format || a.tex_width != b.tex_width ||
