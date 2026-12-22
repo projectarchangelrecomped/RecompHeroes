@@ -67,6 +67,9 @@ extern "C" struct AuroraRecompMenu {
   bool* menu_keep_bgm;  // Otros: music in Options and Save Files, as the PC release (runtime menu_bgm.cpp)
   bool* nitpick_team_blast_gate;  // Otros: formation gates do nothing during a Team Blast (no softlock)
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible
+  bool* jp_mouths;  // Otros > JP Version (runtime japanese.cpp): mouths of the scenes drawn by the game
+  bool* jp_logo;    // title logo
+  bool* jp_voices;  // short voices
   bool* cheat_f4;   // Otros > Trucos (debugHeroes): F4 free camera
   bool* cheat_f12;  // F12 full Team Blast
   bool* cheat_f5;   // F5 instant win

@@ -146,6 +146,7 @@ bool DvdInit(const std::filesystem::path& game_dir);
 extern std::filesystem::path g_game_dir;  // the exported disc (game/)
 bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
 std::filesystem::path DvdHostPath(const std::string& name);
+bool DvdFromMod(const std::string& name);  // that file comes from a mod
 struct DvdPerf {
     uint32_t opens, reads;
     double open_ms, seek_ms, read_ms;
@@ -158,6 +159,7 @@ constexpr uint32_t kAramHostBase = 0x01000000u;  // host-only ARAM above the rea
 constexpr uint32_t kWallAramSize = 0x8000u;  // dedicated tail for Amy's wall clip (anim_retarget.cpp)
 constexpr uint32_t kAramHostSize = 0x00200000u + kWallAramSize;
 uint8_t* AramPtr(uint32_t addr, uint32_t len);
+bool AxPlaying(uint32_t aram, uint32_t len);  // an ADPCM voice of the game is reading there
 uint16_t DspRead16(uint32_t offset);
 void DspWrite16(uint32_t offset, uint16_t value);
 void DspUpdate(uint64_t now_tb);
@@ -246,6 +248,10 @@ struct Settings {
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
+    // Otros > JP Version (japanese.cpp)
+    bool jp_mouths = false;  // mouths of the scenes drawn by the game
+    bool jp_logo = false;    // title logo
+    bool jp_voices = false;  // short voices and Team Chaotix's Team Blast song
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
@@ -300,6 +306,7 @@ void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-dete
 // ---- menus ----
 void OptionsHexInit();        // options_hex.cpp: PC hexagon
 void SyncGameLanguage(PPCContext& ctx, uint8_t* base);  // game language = the ini one, every frame
+void SyncJapaneseVoices();  // japanese.cpp: the short voices' bank = the option's, every frame
 // 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet. Set by the game thread (SyncGameLanguage), read by the
 // GX thread (menus drawn there): atomic, and read once through GameLanguageOr.
 extern std::atomic<int> g_game_language;
@@ -393,6 +400,12 @@ int ModsGet(int i);
 void ModsSet(int i, int on);
 int ModsNeedRestart();
 int ModsTexturePacksLoaded();
+
+// ---- pc_mods.cpp ----
+bool IsPcMod(const std::filesystem::path& mod);
+bool PcModFileWorks(const std::filesystem::path& file);  // a PC mod's file this game reads as it is
+bool IsJapaneseBank(const std::filesystem::path& pac, const std::filesystem::path& game_dir);
+void SetJapaneseVoices(bool on);  // japanese.cpp: a mod's voices are Japanese
 void ModsLoadTextures(const std::filesystem::path& mods_dir);  // after the renderer exists
 void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uint8_t>& dol);
 void ModsCheatsTick();  // once per retrace, game thread

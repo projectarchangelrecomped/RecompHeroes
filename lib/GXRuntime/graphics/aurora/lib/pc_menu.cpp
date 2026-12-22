@@ -460,7 +460,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       auto set = std::function<void(int)>([b](int x) { *b = x != 0; });
       v.push_back({label, desc, Kind::Toggle, get, set, {T("No"), T("Sí")}, 0, 0, 1});
     };
-    std::vector<Opt> fixes, better, modifiers, comfort, cheats;
+    std::vector<Opt> fixes, better, modifiers, comfort, japanese, cheats;
     add(fixes, m.nitpick_team_select, T("Arreglar párpados y alas de Rouge"),
         T("En el hardware original, Rouge presenta transparencias en los párpados y las alas durante unos fotogramas al cambiar a Team Dark en la selección de equipo del modo Desafío. Esto lo corrige."));
     add(better, m.nitpick_ring_lod, T("Anillos lejanos detallados"),
@@ -497,6 +497,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),
         T("En el juego original, los vídeos del final de cada historia y los créditos no se pueden saltar. Activado: [START] los salta y pasa directo a guardar la partida. Desactivado: como el juego original."));
+    add(japanese, m.jp_mouths, T("Bocas japonesas"),
+        T("Las bocas de las escenas hechas con el motor del juego se mueven como en la versión japonesa. No afecta a los vídeos."));
+    add(japanese, m.jp_logo, T("Logo japonés del título"),
+        T("La pantalla de título muestra el logo de la versión japonesa. Se aplica la próxima vez que se carga el título."));
+    add(japanese, m.jp_voices, T("Voces cortas en japonés"),
+        T("Voces de saltos, golpes, ataques... y canción del Team Blast de Team Chaotix. Los diálogos y los vídeos siguen en "
+          "inglés: el disco no los trae en japonés."));
     {  // Trucos (cheats.cpp): each key works only while its toggle is on
       add(cheats, m.cheat_f4, T("F4 para cámara libre"),
           T("En las fases, separa la cámara del personaje y la maneja el mando 1: stick izquierdo para moverla, stick "
@@ -524,6 +531,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         {T("Mejoras"), T("Cosas que el juego original no tenía."), &better},
         {T("Modificadores"), T("Cambios en las fases: movimientos y velocidad."), &modifiers},
         {T("Comodidad"), T("Cambios varios respecto al juego original: menús, animaciones, comportamientos, etc."), &comfort},
+        {T("JP Version"), T("Partes de la versión japonesa que vienen en el disco."), &japanese},
         {T("Trucos"), T("Cada truco funciona solo con su opción activada."), &cheats},
     };
     constexpr int kSecs = static_cast<int>(sizeof(secs) / sizeof(secs[0]));

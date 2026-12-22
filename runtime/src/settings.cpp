@@ -192,6 +192,10 @@ const char kDefaultIni[] =
     "nitpick_team_blast_gate = false\n"
     "; chao_voices: en las fases especiales se oyen las voces de los Chao de la nave\n"
     "chao_voices = false\n"
+    "; jp_mouths, jp_logo, jp_voices: bocas de las escenas, logo del titulo y voces cortas de la version japonesa\n"
+    "jp_mouths = false\n"
+    "jp_logo = false\n"
+    "jp_voices = false\n"
     "; metal_shine: reflejos de metal y cristal: off como en GameCube, full como en PC y Xbox, half la mitad de full\n"
     "metal_shine = off\n"
     "; full_speed_moveset: Amy y Espio con todos los movimientos de velocidad\n"
@@ -454,6 +458,12 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.nitpick_team_blast_gate = ParseBool(it->second);
     if (auto it = kv.find("chao_voices"); it != kv.end())
         s.chao_voices = ParseBool(it->second);
+    if (auto it = kv.find("jp_mouths"); it != kv.end())
+        s.jp_mouths = ParseBool(it->second);
+    if (auto it = kv.find("jp_logo"); it != kv.end())
+        s.jp_logo = ParseBool(it->second);
+    if (auto it = kv.find("jp_voices"); it != kv.end())
+        s.jp_voices = ParseBool(it->second);
     if (auto it = kv.find("metal_shine"); it != kv.end())
         s.metal_shine = int(std::find(std::begin(kMetalShine), std::end(kMetalShine), it->second) - kMetalShine) % int(std::size(kMetalShine));
     if (auto it = kv.find("full_speed_moveset"); it != kv.end())
@@ -621,6 +631,9 @@ void SettingsSave() {
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
+        {"jp_mouths", s.jp_mouths ? "true" : "false"},
+        {"jp_logo", s.jp_logo ? "true" : "false"},
+        {"jp_voices", s.jp_voices ? "true" : "false"},
         {"metal_shine", std::string(kMetalShine[std::clamp(s.metal_shine, 0, int(std::size(kMetalShine)) - 1)])},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
@@ -804,6 +817,9 @@ void SettingsApplyRenderer() {
             .menu_keep_bgm = &g_settings.menu_keep_bgm,
             .nitpick_team_blast_gate = &g_settings.nitpick_team_blast_gate,
             .chao_voices = &g_settings.chao_voices,
+            .jp_mouths = &g_settings.jp_mouths,
+            .jp_logo = &g_settings.jp_logo,
+            .jp_voices = &g_settings.jp_voices,
             .cheat_f4 = &g_settings.cheat_f4,
             .cheat_f12 = &g_settings.cheat_f12,
             .cheat_f5 = &g_settings.cheat_f5,

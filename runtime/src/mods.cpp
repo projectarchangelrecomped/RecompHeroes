@@ -100,6 +100,7 @@ struct ModEntry {
     bool on = false;
     bool tex_loaded = false;
     aurora::texture::ReplacementGroup group;
+    bool pc = false;  // made for the PC release: only some of its files are used
     std::string desc;
 };
 std::filesystem::path g_mods_dir;
@@ -128,19 +129,23 @@ aurora::texture::ReplacementGroup LoadTexturePack(const std::filesystem::path& m
 
 // Mod description in the PC menu, in the game language (0 en, 1 de, 2 fr, 3 es, 4 it).
 void DescribeMod(ModEntry& m) {
-    static const char* const kText[5][5] = {
+    static const char* const kText[5][6] = {
         {"Texture pack (%d). Applies instantly. ", "Replaces game files (%d): restart the game. ",
-         "Gecko codes (%d): restart the game. ", "Nothing to load in this folder. ", "Folder: "},
+         "Gecko codes (%d): restart the game. ", "Nothing to load in this folder. ", "Folder: ",
+         "Made for the PC version: only its voices, music and videos are used. "},
         {"Texturpaket (%d). Wird sofort \xc3\xbc" "bernommen. ", "Ersetzt Spieldateien (%d): Spiel neu starten. ",
-         "Gecko-Codes (%d): Spiel neu starten. ", "In diesem Ordner gibt es nichts zu laden. ", "Ordner: "},
+         "Gecko-Codes (%d): Spiel neu starten. ", "In diesem Ordner gibt es nichts zu laden. ", "Ordner: ",
+         "F\xc3\xbcr die PC-Version: Nur Stimmen, Musik und Videos werden verwendet. "},
         {"Pack de textures (%d). S'applique imm\xc3\xa9" "diatement. ",
          "Remplace des fichiers du jeu (%d) : red\xc3\xa9" "marre le jeu. ",
-         "Codes Gecko (%d) : red\xc3\xa9" "marre le jeu. ", "Rien \xc3\xa0 charger dans ce dossier. ", "Dossier : "},
+         "Codes Gecko (%d) : red\xc3\xa9" "marre le jeu. ", "Rien \xc3\xa0 charger dans ce dossier. ", "Dossier : ",
+         "Con\xc3\xa7u pour la version PC : seules ses voix, sa musique et ses vid\xc3\xa9os sont utilis\xc3\xa9" "es. "},
         {"Pack de texturas (%d). Se aplica al momento. ", "Cambia archivos del juego (%d): hay que reiniciar el juego. ",
          "C\xc3\xb3" "digos Gecko (%d): hay que reiniciar el juego. ", "No hay nada que cargar en esta carpeta. ",
-         "Carpeta: "},
+         "Carpeta: ", "Hecho para la versi\xc3\xb3n de PC: solo se usan sus voces, m\xc3\xbasica y v\xc3\xad" "deos. "},
         {"Pacchetto di texture (%d). Si applica subito. ", "Sostituisce file del gioco (%d): riavvia il gioco. ",
-         "Codici Gecko (%d): riavvia il gioco. ", "Niente da caricare in questa cartella. ", "Cartella: "},
+         "Codici Gecko (%d): riavvia il gioco. ", "Niente da caricare in questa cartella. ", "Cartella: ",
+         "Creato per la versione PC: si usano solo voci, musica e video. "},
     };
     const auto& t = kText[std::clamp(g_settings.language, 0, 4)];
     std::string d;
@@ -152,6 +157,8 @@ void DescribeMod(ModEntry& m) {
     if (m.files) {
         std::snprintf(buf, sizeof buf, t[1], m.files);
         d += buf;
+        if (m.pc)
+            d += t[5];
     }
     if (m.codes) {
         std::snprintf(buf, sizeof buf, t[2], m.codes);
@@ -182,6 +189,7 @@ void ScanMods() {
         m.underscore = m.name[0] == '_';
         if (m.underscore)
             m.name.erase(0, 1);
+        m.pc = IsPcMod(dir);
         for (auto it = std::filesystem::recursive_directory_iterator(
                  dir, std::filesystem::directory_options::skip_permission_denied, ec);
              it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
@@ -198,6 +206,8 @@ void ScanMods() {
                 std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
                 if (Lower(text).find("[gecko") != std::string::npos)
                     m.codes++;
+            } else if (m.pc) {
+                m.files += PcModFileWorks(it->path());
             } else if (ext != ".txt" && ext != ".md" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" &&
                        ext != ".dds" && ext != ".url" && ext != ".pdf" && ext != ".json" && ext != ".gif" &&
                        ext != ".webp" && ext != ".htm" && ext != ".html") {

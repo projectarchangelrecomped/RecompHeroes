@@ -125,12 +125,21 @@ void Put32(uint8_t* p, uint32_t v) {
     p[3] = (uint8_t)v;
 }
 
+// Voices in an .afs (0: not one). The game asks for them by number.
+uint32_t AfsCount(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    uint8_t h[8] = {};
+    in.read(reinterpret_cast<char*>(h), sizeof h);
+    return in && h[0] == 'A' && h[1] == 'F' && h[2] == 'S' ? uint32_t(h[4] | h[5] << 8 | h[6] << 16) | uint32_t(h[7]) << 24 : 0;
+}
+
 // Disc file mods: every file under mods\<mod>\ whose path ends like a disc file (files\...,
 // <anything>\files\..., or the bare disc path) replaces that file, at any size: it gets a new
 // offset past the end of the disc in the FST the game sees. Code (main.dol, .rel modules) is
 // recompiled into the executable and cannot be swapped; Dolphin texture packs (tex1_*) are not
-// disc files.
-void ApplyFileMods(const std::filesystem::path& mods_dir) {
+// disc files. Of a mod made for the PC release only the files that are the same on both are used; if
+// its voices are Japanese, the disc's Japanese short voices and mouths go with them (japanese.cpp).
+void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir) {
     std::error_code ec;
     if (!std::filesystem::is_directory(mods_dir, ec) || g_fst.size() < 12)
         return;
@@ -165,8 +174,10 @@ void ApplyFileMods(const std::filesystem::path& mods_dir) {
     uint64_t next = (disc_end + 0x7FFFu) & ~0x7FFFull;
     const std::vector<std::filesystem::path> mods = ModsEnabled(mods_dir);  // later mods win
     g_override.assign(count, {});
+    bool japanese = false;
     for (const auto& mod : mods) {
-        int replaced = 0;
+        const bool pc = IsPcMod(mod);
+        int replaced = 0, skipped = 0;
         for (auto it = std::filesystem::recursive_directory_iterator(
                  mod, std::filesystem::directory_options::skip_permission_denied, ec);
              it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
@@ -178,6 +189,12 @@ void ApplyFileMods(const std::filesystem::path& mods_dir) {
             const std::wstring fname = LowerW(file.filename().wstring());
             if (fname.rfind(L"tex1_", 0) == 0)
                 continue;
+            if (pc && !PcModFileWorks(file)) {
+                if (fname == L"bank3e.pac")
+                    japanese = IsJapaneseBank(file, game_dir);
+                ++skipped;
+                continue;
+            }
             std::vector<std::wstring> parts;
             for (const auto& part : file.lexically_relative(mod))
                 parts.push_back(LowerW(part.wstring()));
@@ -200,6 +217,11 @@ void ApplyFileMods(const std::filesystem::path& mods_dir) {
             const auto size = std::filesystem::file_size(file, ec);
             if (ec || size >= 0x80000000ull || next + size >= 0xFFFF0000ull)
                 continue;
+            if (ext == L".afs" && AfsCount(file) != AfsCount(game_dir / "files" / "SH_VOICE_E.afs")) {
+                Log("mod \"%s\": %s no tiene las voces de este juego, se ignora", mod.filename().string().c_str(),
+                    file.filename().string().c_str());
+                continue;
+            }
             uint8_t* e = &g_fst[entry * 12];
             Put32(e + 4, (uint32_t)next);
             Put32(e + 8, (uint32_t)size);
@@ -209,7 +231,12 @@ void ApplyFileMods(const std::filesystem::path& mods_dir) {
         }
         if (replaced)
             Log("mod \"%s\": %d archivos del disco", mod.filename().string().c_str(), replaced);
+        if (pc)
+            Log("mod \"%s\": de la version de PC, %d archivos que solo valen alli", mod.filename().string().c_str(), skipped);
     }
+    if (japanese)
+        Log("mods: voces en japones");
+    SetJapaneseVoices(japanese);
 }
 }  // namespace
 
@@ -219,7 +246,7 @@ bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::pa
     if (!ReadAll(game_dir / "sys" / "fst.bin", &g_fst))
         return false;
     if (mods)
-        ApplyFileMods(mods_dir);
+        ApplyFileMods(game_dir, mods_dir);
     return true;
 }
 
@@ -330,6 +357,11 @@ std::filesystem::path DvdHostPath(const std::string& name) {
         if (LowerW(f.path.filename().wstring()) == want)
             return f.path;
     return {};
+}
+
+bool DvdFromMod(const std::string& name) {
+    const std::filesystem::path file = DvdHostPath(name);
+    return !file.empty() && std::find(g_override.begin(), g_override.end(), file) != g_override.end();
 }
 
 bool DvdRead(uint64_t offset, void* out, uint32_t length) {

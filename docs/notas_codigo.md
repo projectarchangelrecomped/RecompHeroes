@@ -434,6 +434,34 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
   enemy with a shield and Team Sonic. In good light it changes little (characters, the special stages' balls).
 ```
 
+## jp_version
+
+`runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > JP Version), all off by default
+
+```
+What the USA disc has of the Japanese release:
+  eventNNNN.scr, the 42 scenes drawn by the game with Japanese mouths (eventNNNN_e.scr in English). Records of 5 s16 at
+    0x2150 {scene, character, frame, eyelid or -1, mouth or -1}; 32 of the 42 differ, 1127 of 1229 records only in the
+    mouth. The game adds "_e" for every language but Japanese.
+  advertise/<language>/adv_title.one, the title with the Japanese logo and "Press START" in that language. The USA code
+    names adv_title_us.one, the same with the English logo.
+  SE_VOICE_J.mlt, 117 short voices (jumps, hits, attacks), in the same order as SE_VOICE_E.mlt.
+  SNG_TBSFA4J.adx, the song of Team Chaotix's Team Blast (SNG_TBSFA4E.adx in English).
+Dialogue (SH_VOICE_E.afs, 4815 voices) and the videos are in English only.
+Scripts and title: DVDConvertPathToEntrynum gets the other name, so a change is in place the next time the file loads. A
+  file replaced by a mod is never swapped.
+The song: the game picks it by its voice language, MODESWITCH +0x14 (0 Japanese, 1 English), in fn_80098730, and
+  fn_80093290 ends the Team Blast with it: 540 frames in English, 760 in Japanese. The byte is Japanese only while those
+  two run: the dialogue archive reads it too. The song that started decides, not a later change.
+Sound banks have fixed slots in ARAM (library state +0x52F8: address and room, +0x5378: tables and size; short voices =
+  slot 3). fn_800B5EBC loads the English bank there once, at boot. Both banks have tables of the same size and layout,
+  so the other one is written over it, samples and tables, from the file on disc (or the mod that replaces it).
+Only while no voice of the slot sounds (AxPlaying): its decoder keeps the old coefficients. They last under 1.4 s, so
+  a change made in the menu is in place right away, without stopping any sound.
+.mlt: "gcaxMLT ", "gcaxMLTM" (list of banks), "gcaxMPB " > "gcaxMPBW" samples (DSP ADPCM) + "gcaxMPBP" tables. The
+  tables say 44100 Hz; the game plays them at 22050.
+```
+
 ## stick_options
 
 `runtime/src/stick_options.cpp`
@@ -758,6 +786,23 @@ Codes listed under [Gecko_Enabled] run; with no such section every code of the f
 They are applied once per retrace on the game thread, like Dolphin. Memory writes and
 conditions work; code patches (writes into the executable's code, C2 assembly inserts) cannot:
 the game's code is recompiled to native code and never read back from memory.
+```
+
+## pc_mods
+
+`runtime/src/pc_mods.cpp`, `runtime/src/dvd.cpp` (ApplyFileMods)
+
+```
+Mods of the PC release (Reloaded-II): recognized by ModConfig.json or a dvdroot folder. Of them only .adx, .afs and .sfd
+  are used, CRI's formats are the same everywhere; models, textures, collisions, texts and sound banks (.pac) are laid
+  out for the PC, so they are left out instead of crashing the game. The mod list says so. GameCube mods: unchanged.
+.afs: must have as many voices as the disc's (4815, SH_VOICE_E.afs): the game asks for them by number.
+Japanese voices: SH_VOICE_E carries no language, so the mod's bank3e.pac tells. It holds the short voices, the same 117
+  as SE_VOICE_J / SE_VOICE_E.mlt: its clip lengths, sorted, are compared with both. Seconds apart, summed over the clips:
+  Xbox J 8.7 E 12.6, PC Japanese J 7.6 E 11.5, PC English J 4.1 E 2.6. Then the disc's Japanese mouths, short voices and
+  song go with the mod, with no option to turn on (japanese.cpp).
+.pac: {count, table offset, data size, data offset}, 16 bytes per clip {bank, id, data offset}, then a WAVEFORMAT; PCM16.
+Xbox videos: 720x480 MPEG-1 at 16 Mbit/s with 4 or 5 tracks of 48 kHz ADX, the first one is the mod's language.
 ```
 
 ## gxcore_draw texture cache key
