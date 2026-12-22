@@ -158,6 +158,7 @@ constexpr uint32_t kAramHostBase = 0x01000000u;  // host-only ARAM above the rea
 constexpr uint32_t kWallAramSize = 0x8000u;  // dedicated tail for Amy's wall clip (anim_retarget.cpp)
 constexpr uint32_t kAramHostSize = 0x00200000u + kWallAramSize;
 uint8_t* AramPtr(uint32_t addr, uint32_t len);
+bool AxPlaying(uint32_t aram, uint32_t len);  // an ADPCM voice of the game is reading there
 uint16_t DspRead16(uint32_t offset);
 void DspWrite16(uint32_t offset, uint16_t value);
 void DspUpdate(uint64_t now_tb);
@@ -204,6 +205,7 @@ struct Settings {
     int sfx_volume = 100;
     int voice_volume = 100;
     int video_volume = 100;  // videos (music and voices in one track)
+    int voice_language = 0;  // characters' short voices: 0 English (original), 1 Japanese
     // Text
     int language = 0;             // 0 en, 1 de, 2 fr, 3 es, 4 it
     bool hd_font = false;         // texts redrawn in HD (Nunito)
@@ -300,6 +302,7 @@ void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-dete
 // ---- menus ----
 void OptionsHexInit();        // options_hex.cpp: PC hexagon
 void SyncGameLanguage(PPCContext& ctx, uint8_t* base);  // game language = the ini one, every frame
+void SyncVoiceLanguage();  // voice_language.cpp: short voices = the ini language, every frame
 // 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet. Set by the game thread (SyncGameLanguage), read by the
 // GX thread (menus drawn there): atomic, and read once through GameLanguageOr.
 extern std::atomic<int> g_game_language;

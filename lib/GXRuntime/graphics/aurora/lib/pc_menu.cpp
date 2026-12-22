@@ -410,6 +410,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     snd.opts.push_back({T("Vídeos"), T("Volumen de los vídeos (su música y sus voces van juntas)."), Kind::Slider, g, s,
                         {}, 0, 100, 5});
   }
+  if (m.voice_language != nullptr) {
+    auto [g, s] = integer(m.voice_language);
+    snd.opts.push_back({T("Idioma de las voces"),
+                        T("Idioma de las voces cortas de los personajes (saltos, golpes, ataques...). Los diálogos y los "
+                          "vídeos siguen en inglés: el disco no los trae en japonés."),
+                        Kind::Choice, g, s, {"ENG", "JP"}, 0, 0, 1});
+  }
   cats.push_back(std::move(snd));
 
   if (m.language != nullptr) {

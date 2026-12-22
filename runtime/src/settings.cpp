@@ -136,6 +136,8 @@ const char kDefaultIni[] =
     "sfx_volume = 100\n"
     "voice_volume = 100\n"
     "video_volume = 100\n"
+    "; voice_language: voces cortas de los personajes: en (original) o jp\n"
+    "voice_language = en\n"
     "; language: idioma del juego: en, de, fr, es, it o auto (el de Windows)\n"
     "language = auto\n"
     "; buttons: iconos de botones: auto (segun el mando), gamecube, xbox o playstation\n"
@@ -494,6 +496,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.voice_volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("video_volume"); it != kv.end())
         s.video_volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
+    if (auto it = kv.find("voice_language"); it != kv.end())
+        s.voice_language = it->second == "jp" ? 1 : 0;
     if (auto it = kv.find("vsync"); it != kv.end()) {  // true / false: the old switch, false being fast (mailbox)
         const std::string& v = it->second;
         s.vsync = v == "on" ? 0 : v == "off" ? 1 : v == "fast" ? 2 : ParseBool(v) ? 0 : 2;
@@ -594,6 +598,7 @@ void SettingsSave() {
         {"sfx_volume", std::to_string(s.sfx_volume)},
         {"voice_volume", std::to_string(s.voice_volume)},
         {"video_volume", std::to_string(s.video_volume)},
+        {"voice_language", s.voice_language == 1 ? "jp" : "en"},
         {"language", kLanguageCodes[std::clamp(s.language, 0, 4)]},
         {"buttons", std::array<const char*, 4>{"auto", "gamecube", "xbox", "playstation"}[std::clamp(s.button_style, 0, 3)]},
         {"mods", s.mods ? "true" : "false"},
@@ -761,6 +766,7 @@ void SettingsApplyRenderer() {
             .sfx_volume = &g_settings.sfx_volume,
             .voice_volume = &g_settings.voice_volume,
             .video_volume = &g_settings.video_volume,
+            .voice_language = &g_settings.voice_language,
             .hud_filter = &g_settings.hud_filter,
             .apply = &MenuApply,
             .save = &SettingsSave,
