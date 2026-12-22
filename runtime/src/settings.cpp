@@ -192,8 +192,8 @@ const char kDefaultIni[] =
     "nitpick_team_blast_gate = false\n"
     "; chao_voices: en las fases especiales se oyen las voces de los Chao de la nave\n"
     "chao_voices = false\n"
-    "; metal_shine: el metal de color (Metal Overlord) refleja tambien la luz blanca, como en PC\n"
-    "metal_shine = false\n"
+    "; metal_shine: reflejos de metal y cristal: off como en GameCube, full como en PC y Xbox, half la mitad de full\n"
+    "metal_shine = off\n"
     "; full_speed_moveset: Amy y Espio con todos los movimientos de velocidad\n"
     "full_speed_moveset = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
@@ -236,6 +236,7 @@ std::string Trim(std::string s) {
 
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
+constexpr std::string_view kMetalShine[] = {"off", "full", "half"};
 constexpr std::string_view kMouseModes[] = {"off", "buttons", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
@@ -454,7 +455,7 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("chao_voices"); it != kv.end())
         s.chao_voices = ParseBool(it->second);
     if (auto it = kv.find("metal_shine"); it != kv.end())
-        s.metal_shine = ParseBool(it->second);
+        s.metal_shine = int(std::find(std::begin(kMetalShine), std::end(kMetalShine), it->second) - kMetalShine) % int(std::size(kMetalShine));
     if (auto it = kv.find("full_speed_moveset"); it != kv.end())
         s.full_speed_moveset = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
@@ -620,7 +621,7 @@ void SettingsSave() {
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
-        {"metal_shine", s.metal_shine ? "true" : "false"},
+        {"metal_shine", std::string(kMetalShine[std::clamp(s.metal_shine, 0, int(std::size(kMetalShine)) - 1)])},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
         {"steady_speed", s.steady_speed ? "true" : "false"},

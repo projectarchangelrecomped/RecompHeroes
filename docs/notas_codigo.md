@@ -417,17 +417,21 @@ SH_PADMOUSE: scripted mouse (add_test_mouse).
 
 ## metal_shine
 
-`runtime/src/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos, off by default)
+`runtime/src/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos): `off` (default), `full` (PC/Xbox), `half`
 
 ```
-Metal Overlord's blue armour (EN_METALSONIC2ND) has the same reflection in the GameCube files as in the PC ones:
-  env_chmx at 80 %. RenderWare's GameCube driver lights it with the mesh's own channel, whose colour is the
-  material's: on a pure blue only the blue of the reflection is left, over a blue that is already full.
-fn_80140E04 (mesh, display list, frame, lighting) draws a mesh with an environment map. On, for a mesh lit with a
-  material colour that is not white, a second channel (COLOR1A1) carries the same light and ambient on a white
-  material, and the reflection's TEV stage takes it. It is set in the GXCallDisplayList hook: right before the draw,
-  after the game has set its stages. The channel count goes back to 1 after it.
-White materials are the same either way, so they are left alone.
+A material with an environment map (RenderWare MatFX) has a reflection texture and a strength. The GameCube code
+  multiplies that reflection by the mesh's lit colour, which has the material's in it, before adding it: on pure blue
+  (Metal Madness, Metal Overlord) or black (the glass of Bullet Station's capsules) nothing is left of it, and in the
+  shade it goes grey (the spikes of the balls and of both bosses). On PC and Xbox it is added as it is.
+fn_80140E04 (mesh, display list, frame, lighting) draws those meshes, all of them: 1273 models. It sets up a
+  reflection without light (2 TEV stages) and, right after and with no condition, the lit one over it (3 stages).
+On, the reflection's stage takes its colour from a second channel (COLOR1A1) without light: white for `full`, which
+  leaves the reflection as it is, and 50 % grey for `half`. The channel is set before the function and the stage in the
+  GXCallDisplayList hook: right before the draw, after the game has set its stages. The strength is applied in the
+  third stage, untouched. The channel count goes back to 1 after it.
+Seen in the game with it off and on: both bosses, spike balls, weights, the special stages' balls, the capsules, an
+  enemy with a shield and Team Sonic. In good light it changes little (characters, the special stages' balls).
 ```
 
 ## stick_options

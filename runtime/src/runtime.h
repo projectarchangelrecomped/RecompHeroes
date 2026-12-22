@@ -240,7 +240,7 @@ struct Settings {
     bool pause_modern = false;          // pause menu on a controller: A chooses, START / Back close it
     bool skip_ending_credits = false;   // START skips the ending videos and credits
     bool nitpick_team_blast_homing = false;  // Speed characters can homing-attack Team Blast capsules
-    bool metal_shine = false;  // coloured metal reflects white light too (metal_shine.cpp)
+    int metal_shine = 0;  // reflections of metal and glass: 0 as on GameCube, 1 full, 2 half (metal_shine.cpp)
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)

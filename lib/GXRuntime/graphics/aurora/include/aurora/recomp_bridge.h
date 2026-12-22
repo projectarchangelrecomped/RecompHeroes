@@ -71,7 +71,7 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_f12;  // F12 full Team Blast
   bool* cheat_f5;   // F5 instant win
   bool* cheat_f10;  // F10 hide HUD
-  bool* metal_shine;  // Otros > Arreglos: coloured metal reflects white light too (runtime metal_shine.cpp)
+  int* metal_shine;   // Otros > Arreglos: metal and glass reflections, 0 off, 1 full, 2 half (runtime metal_shine.cpp)
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
