@@ -468,7 +468,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     if (m.metal_shine != nullptr) {
       auto [g, s] = integer(m.metal_shine);
       fixes.push_back({T("Restaurar reflejos metálicos"),
-                       T("En GameCube, la luz y el color del objeto apagan los reflejos del metal y el cristal: Metal Overlord se ve mate y los pinchos, grises. Completo: brillan como en PC y Xbox. Mitad: la mitad de ese brillo."),
+                       T("No: como en GameCube, los reflejos se ven mate, excepto en los personajes. Completo (PC/Xbox): reflejos completos, como en PC/Xbox. Mitad: opción propia de la Recomp, el reflejo completo pero no tan brillante."),
                        Kind::Choice, g, s, {T("No"), T("Completo (PC/Xbox)"), T("Mitad")}, 0, 0, 1});
     }
     add(fixes, m.nitpick_team_blast_homing, T("Homing Attack en ciertas cápsulas"),
@@ -2365,7 +2365,7 @@ void draw(const AuroraRecompMenu* mp) {
       const float k = 1.3f * s;
       const float tw = text_w(warn, k), h = 46.f * s;
       const ImVec2 b = P(L.bw - 40.f, 30.f) + ImVec2(0.f, h), a(b.x - tw - 44.f * s, b.y - h);
-      capsule(dl, a, b, rgba(170, 20, 20, 0.94f * cA), rgba(255, 220, 60, (0.63f + 0.37f * pulse) * cA), 3.f * s);
+      dl->AddRectFilled(a, b, rgba(170, 20, 20, 0.94f * cA));
       text(dl, ImVec2(a.x + 22.f * s, (a.y + b.y) * 0.5f - mid_off(k)), k, rgba(255, 255, 255, cA), warn);
     }
   }
