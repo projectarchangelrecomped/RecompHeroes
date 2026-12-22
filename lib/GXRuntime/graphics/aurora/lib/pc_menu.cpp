@@ -465,6 +465,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el hardware original, Rouge presenta transparencias en los párpados y las alas durante unos fotogramas al cambiar a Team Dark en la selección de equipo del modo Desafío. Esto lo corrige."));
     add(better, m.nitpick_ring_lod, T("Anillos lejanos detallados"),
         T("A partir de cierta distancia, el juego original cambia los anillos por un modelo de pocos polígonos por rendimiento, que a resolución alta se ve plano y con aristas. Activado: todos los anillos usan el modelo completo, estén cerca o lejos. Desactivado: como el juego original."));
+    add(fixes, m.metal_shine, T("Brillo en metales de color"),
+        T("En el juego original de GameCube, el metal de color casi no refleja la luz: la armadura azul de Metal Overlord se ve mate. Activado: brilla, como en la versión de PC."));
     add(fixes, m.nitpick_team_blast_homing, T("Homing Attack en ciertas cápsulas"),
         T("En el juego original, el Homing Attack no fija algunas cápsulas concretas."));
     add(fixes, m.nitpick_team_blast_gate, T("Arreglar Team Blast junto a transformadores"),

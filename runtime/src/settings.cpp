@@ -192,6 +192,8 @@ const char kDefaultIni[] =
     "nitpick_team_blast_gate = false\n"
     "; chao_voices: en las fases especiales se oyen las voces de los Chao de la nave\n"
     "chao_voices = false\n"
+    "; metal_shine: el metal de color (Metal Overlord) refleja tambien la luz blanca, como en PC\n"
+    "metal_shine = false\n"
     "; full_speed_moveset: Amy y Espio con todos los movimientos de velocidad\n"
     "full_speed_moveset = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
@@ -451,6 +453,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.nitpick_team_blast_gate = ParseBool(it->second);
     if (auto it = kv.find("chao_voices"); it != kv.end())
         s.chao_voices = ParseBool(it->second);
+    if (auto it = kv.find("metal_shine"); it != kv.end())
+        s.metal_shine = ParseBool(it->second);
     if (auto it = kv.find("full_speed_moveset"); it != kv.end())
         s.full_speed_moveset = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
@@ -616,6 +620,7 @@ void SettingsSave() {
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
+        {"metal_shine", s.metal_shine ? "true" : "false"},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
         {"steady_speed", s.steady_speed ? "true" : "false"},
@@ -802,6 +807,7 @@ void SettingsApplyRenderer() {
             .cheat_f12 = &g_settings.cheat_f12,
             .cheat_f5 = &g_settings.cheat_f5,
             .cheat_f10 = &g_settings.cheat_f10,
+            .metal_shine = &g_settings.metal_shine,
             .full_speed_moveset = &g_settings.full_speed_moveset,
             .pal60_speed = &g_settings.pal60_speed,
             .rumble_strength = &g_settings.rumble_strength,

@@ -415,6 +415,21 @@ The cursor is captured (SDL relative mode) in a stage unless off or type A, and 
 SH_PADMOUSE: scripted mouse (add_test_mouse).
 ```
 
+## metal_shine
+
+`runtime/src/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos, off by default)
+
+```
+Metal Overlord's blue armour (EN_METALSONIC2ND) has the same reflection in the GameCube files as in the PC ones:
+  env_chmx at 80 %. RenderWare's GameCube driver lights it with the mesh's own channel, whose colour is the
+  material's: on a pure blue only the blue of the reflection is left, over a blue that is already full.
+fn_80140E04 (mesh, display list, frame, lighting) draws a mesh with an environment map. On, for a mesh lit with a
+  material colour that is not white, a second channel (COLOR1A1) carries the same light and ambient on a white
+  material, and the reflection's TEV stage takes it. It is set in the GXCallDisplayList hook: right before the draw,
+  after the game has set its stages. The channel count goes back to 1 after it.
+White materials are the same either way, so they are left alone.
+```
+
 ## stick_options
 
 `runtime/src/stick_options.cpp`
