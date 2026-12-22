@@ -119,6 +119,7 @@ uint32_t RetracesSkipped();  // devices.cpp: retraces dropped because the game w
 inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)
 void Pal60ModeFrame();  // hle.cpp: per game frame, PAL EUR MODESWITCH +0x11 (pal60_speed)
 void TeamBlastGateFrame();      // team_blast_homing.cpp: per game frame, nitpick_team_blast_gate
+void UncappedComboFrame();      // uncapped_combo.cpp: per game frame, uncapped_combo
 void TeamBlastHomingUnlinked();  // team_blast_homing.cpp: a REL unlinked (stage gone: forget the capsules)
 void DevicesInit();
 void DevicesUpdate(uint64_t now_tb);  // fire due timed events
@@ -235,6 +236,7 @@ struct Settings {
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
+    bool uncapped_combo = false;  // manual enemy kill chain uncapped past 5 (+500/kill, P06-style)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)

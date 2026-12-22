@@ -332,6 +332,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
 #endif
     g_present_count++;
     sh::TeamBlastGateFrame();
+    sh::UncappedComboFrame();
     sh::CheatsFrame(ctx);
     sh::MovesetFrame();
     sh::Pal60ModeFrame();

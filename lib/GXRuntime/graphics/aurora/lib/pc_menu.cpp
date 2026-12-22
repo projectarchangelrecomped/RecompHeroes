@@ -445,6 +445,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
     add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120 %)"),
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
+    add(modifiers, m.uncapped_combo, T("Combo de enemigos sin límite"),
+        T("En el juego original, la bonificación por derrotar enemigos seguidos se limita a 5 (2000 puntos). Activado: suma +500 por cada enemigo manual adicional (6 = 2500, 7 = 3000...). El Team Blast sigue limitado a 2000. Desactivado: como el juego original."));
     add(better, m.two_player_60, T("2 jugadores a 60 FPS"),
         T("En el modo 2 jugadores, el juego original baja a 30 fotogramas por segundo. Esta opción activa los 60 FPS en ese modo."));
     add(better, m.steady_speed, T("Velocidad constante con PC lento"),

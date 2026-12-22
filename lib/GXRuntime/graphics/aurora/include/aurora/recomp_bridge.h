@@ -66,6 +66,7 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_f10;  // F10 hide HUD
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
+  bool* uncapped_combo;  // Otros > Modificadores: uncapped enemy combo bonus past 5 (runtime uncapped_combo.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
   bool* cheat_rings999;  // Otros > Trucos: always 999 rings
   bool* cheat_moonjump;  // moon jump (A held in the air)
