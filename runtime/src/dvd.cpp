@@ -179,7 +179,7 @@ void ApplyFileMods(const std::filesystem::path& mods_dir) {
             if (fname.rfind(L"tex1_", 0) == 0)
                 continue;
             std::vector<std::wstring> parts;
-            for (const auto& part : std::filesystem::relative(file, mod, ec))
+            for (const auto& part : file.lexically_relative(mod))
                 parts.push_back(LowerW(part.wstring()));
             uint32_t entry = 0;
             for (size_t k = 0; k < parts.size() && entry == 0; k++) {

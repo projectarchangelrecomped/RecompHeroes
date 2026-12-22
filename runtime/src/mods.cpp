@@ -5,6 +5,7 @@
 //  - Mods are applied in name order; a later mod wins over an earlier one.
 // The button icons stay ours: a pack's Xbox / PlayStation button sets are skipped, and our button
 // art (button_icons.cpp) takes priority over any pack texture.
+#include "ppc_recomp_shared.h"
 #include "runtime.h"
 
 #include <aurora/texture.hpp>
@@ -115,11 +116,7 @@ aurora::texture::ReplacementGroup LoadTexturePack(const std::filesystem::path& m
     aurora::texture::ReplacementOptions opt;
     opt.priority = priority;
     opt.accept = [mod](const std::filesystem::path& file) {
-        std::error_code rec;
-        const auto rel = std::filesystem::relative(file.parent_path(), mod, rec);
-        if (rec)
-            return true;
-        for (const auto& part : rel) {
+        for (const auto& part : file.parent_path().lexically_relative(mod)) {
             const std::string raw = part.string();
             if (IsOtherGameFolder(raw) || IsButtonSetFolder(Lower(raw)))
                 return false;
@@ -250,10 +247,37 @@ void ModsLoadTextures(const std::filesystem::path& mods_dir) {
         }
         if (m.textures == 0)
             continue;
+        const double t0 = PerfSeconds();
         m.group = LoadTexturePack(m.dir, ModPriority(m));
         m.tex_loaded = true;
-        Log("mod \"%s\": %zu textures", m.name.c_str(), m.group.registrations.size());
+        Log("mod \"%s\": %zu textures (%.0f ms)", m.name.c_str(), m.group.registrations.size(),
+            (PerfSeconds() - t0) * 1000.0);
     }
+}
+
+// A texture the game has added to a dictionary (r4 = RwTexture), its texels already in memory.
+// RwTexture +0x00 raster. RwRaster +0x0C width, +0x10 height, +0x14 depth, +0x23 format (0x20 / 0x40:
+// 8 / 4-bit palette). The raster's GameCube data (offset at r13 - 0x6318): +0x0C GX format, +0x1C
+// texels, +0x20 palette.
+void ModsPrefetchTexture(PPCContext& ctx, uint32_t texture) {
+    const uint32_t raster = IsGuestRam(texture, 4) ? Read32(texture) : 0;
+    const uint32_t ext = raster + Read32(uint32_t(ctx.r[13]) + 0xFFFF9CE8u);
+    if (!IsGuestRam(raster, 0x28) || !IsGuestRam(ext, 0x34))
+        return;
+    const uint32_t w = Read32(raster + 0x0C), h = Read32(raster + 0x10), depth = Read32(raster + 0x14);
+    const uint32_t format = Read32(ext + 0x0C), texels = Read32(ext + 0x1C), palette = Read32(ext + 0x20);
+    if (w == 0 || h == 0 || w > 1024 || h > 1024 || format > 0xE)
+        return;
+    const bool wide = format == 0x1 || format == 0x2 || format == 0x9;    // 8x4 texel tiles: I8, IA4, C8
+    const bool nibble = format == 0x0 || format == 0x8 || format == 0xE;  // 8x8 tiles: I4, C4, CMPR
+    const uint32_t tw = wide || nibble ? 8 : 4, th = nibble ? 8 : 4;
+    const uint32_t bytes = (w + tw - 1) / tw * ((h + th - 1) / th) * (format == 0x6 ? 64 : 32);
+    if (!IsGuestRam(texels, bytes))
+        return;
+    const bool indexed = (Read32(raster + 0x20) & 0x60u) != 0;
+    const uint32_t colours = indexed && depth <= 8 ? 2u << depth : 0;
+    const void* tlut = colours != 0 && IsGuestRam(palette, colours) ? GuestPtr(palette, colours) : nullptr;
+    aurora::texture::prefetch_replacement(w, h, format, GuestPtr(texels, bytes), bytes, tlut, tlut ? colours : 0);
 }
 
 int ModsTexturePacksLoaded() {
@@ -534,3 +558,11 @@ void ModsCheatsTick() {
 }
 
 }  // namespace sh
+
+PPC_EXTERN_FUNC(sub_801A4B3C_orig);
+// RwTexDictionaryAddTexture (r3 = dictionary, r4 = texture).
+void wrap_fn_801A4B3C(PPCContext& ctx, uint8_t* base) {
+    const uint32_t texture = uint32_t(ctx.r[4]);
+    sub_801A4B3C_orig(ctx, base);
+    sh::ModsPrefetchTexture(ctx, texture);
+}

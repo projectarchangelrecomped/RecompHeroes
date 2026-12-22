@@ -4,6 +4,7 @@
 #include "gxcore_draw.hpp"
 #include "pipeline_cache.hpp"
 #include "texture_replacement.hpp"
+#include "pack_stream.hpp"
 
 #include "../webgpu/gpu.hpp"
 #include "../gx/gx.hpp" // UseReversedZ + set_logical_viewport (substrate glue)
@@ -339,6 +340,47 @@ struct AddrSlot {
   }
 };
 absl::flat_hash_map<uint32_t, AddrSlot> g_textureAddrKey;
+
+// Cached game textures waiting for their texture pack file (its registration id).
+absl::flat_hash_map<uint64_t, std::vector<TextureKey>> g_packWaiting;
+
+void clear_texture_cache() {
+  for (HdAtlasSlot& s : g_hdAtlas)
+    s = {};
+  g_texPool.clear();
+  g_textureCache.clear();
+  g_textureAddrKey.clear();
+  g_packWaiting.clear();
+}
+
+// Once per game frame: the pack textures that have arrived take the place of the game's, and those
+// dropped to save video memory leave the cache (loaded again if they are drawn again).
+void update_pack_textures() {
+  static std::vector<pack_stream::Finished> s_ready;
+  static std::vector<TextureHandle> s_evicted;
+  s_ready.clear();
+  s_evicted.clear();
+  pack_stream::frame(g_texSeq, s_ready, s_evicted);
+  for (auto& [id, handle] : s_ready) {
+    const auto waiting = g_packWaiting.find(id);
+    if (waiting == g_packWaiting.end())
+      continue;
+    if (handle)
+      for (const TextureKey& key : waiting->second)
+        if (const auto it = g_textureCache.find(key); it != g_textureCache.end()) {
+          TextureHandle own = std::move(it->second);
+          it->second = handle;
+          retire_texture(std::move(own));
+          ++gxc::g_pack_texture_hits;
+        }
+    g_packWaiting.erase(waiting);
+  }
+  if (!s_evicted.empty()) {
+    const absl::flat_hash_set<TextureHandle> evicted(s_evicted.begin(), s_evicted.end());
+    absl::erase_if(g_textureCache, [&](const auto& entry) { return evicted.contains(entry.second); });
+    s_evicted.clear();
+  }
+}
 TextureCacheStats g_textureCacheStats;
 
 // EFB copy-to-texture destinations (63/S16): dest guest address -> resolved EFB
@@ -907,11 +949,7 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
 }
 
 void reset_texture_cache() {
-  for (HdAtlasSlot& s : g_hdAtlas)
-    s = {};
-  g_texPool.clear();
-  g_textureCache.clear();
-  g_textureAddrKey.clear();
+  clear_texture_cache();
   g_efbCopyTextures.clear();
   g_textureCacheStats = {};
 }
@@ -1554,16 +1592,13 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         tsize = total;
     }
     const uint32_t size = std::min(tsize, available);
-    // Replacement set changed (e.g. button style): drop every cached decode.
-    static unsigned s_replace_gen = 0;
-    const unsigned generation = gxc::g_texture_replace_generation.load();
+    // Replacement set changed (e.g. button style, a texture pack on or off): drop every cached decode.
+    static uint64_t s_replace_gen = 0;
+    const uint64_t generation =
+        uint64_t(texture_replacement::generation()) << 32 | gxc::g_texture_replace_generation.load();
     if (s_replace_gen != generation) {
       s_replace_gen = generation;
-      for (HdAtlasSlot& s : g_hdAtlas)
-        s = {};
-      g_texPool.clear();
-      g_textureCache.clear();
-      g_textureAddrKey.clear();
+      clear_texture_cache();
     }
     // Hash the actual source texels (+ TLUT for CI) so a content change under an
     // unchanged guest identity is a distinct cache entry — see TextureKey.
@@ -1580,6 +1615,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     if (g_texHashFrame != s_seqFrame) {
       s_seqFrame = g_texHashFrame;
       ++g_texSeq;
+      update_pack_textures();
     }
     uint64_t content_hash;
     bool from_prehash = false;  // hashed ahead on the present thread: the texels may have changed since
@@ -1729,6 +1765,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     g_texPerfMs[0] += std::chrono::duration<double, std::milli>(perf_t1 - perf_t0).count();
     auto perf_t2 = perf_t1;
     bool gen_done = false;  // mips of our own (AF extras)
+    uint64_t pack_pending = 0;  // texture pack file on its way: this decode is drawn meanwhile
     TextureHandle handle;
     if (!decoded.empty()) {
       if ((width == 512u || width == 1024u) && height == 512u && format == 6u)  // FMV frame
@@ -1821,15 +1858,14 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       perf_t2 = PerfClock::now();
       g_texPerfMs[1] += std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
       // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
-      std::optional<TextureHandle> pack;
-      bool pack_family_miss = false;
+      texture_replacement::PackTexture pack;
       if (!own_replacement && texture_replacement::has_source_replacements())
         pack = texture_replacement::find_replacement_raw(
             width, height, format, bytes, std::min(gx_level_size(format, width, height), size),
-            tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u,
-            &pack_family_miss);
-      if (pack.has_value() && *pack) {
-        handle = *pack;
+            tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u);
+      pack_pending = pack.pendingId;
+      if (pack.handle) {
+        handle = std::move(pack.handle);
         ++gxc::g_pack_texture_hits;
         // Debug: SH_PACK_LOG=1 lists the guest textures a texture pack replaced (pack_hits.txt), with
         // the Dolphin hash of the pack file name.
@@ -1841,7 +1877,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                        handle->size.width, handle->size.height, handle->mipCount),
               std::fflush(s_pack_log);
       } else {
-        if (pack_family_miss && up_w == width && up_h == height &&
+        if (pack.familyMiss && up_w == width && up_h == height &&
             decoded.size() >= size_t(width) * height * 4u) {
           // The pack has this texture's siblings but not it (dialog texts baked in the pack's
           // language; ours is another one): smooth 4x (level 0) with the pack's HD letters.
@@ -1946,6 +1982,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     if (handle)
       handle->lastUse = g_texSeq;
     g_textureCache.emplace(key, handle);
+    if (pack_pending != 0u)
+      g_packWaiting[pack_pending].push_back(key);
     g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
     return handle;
   };

@@ -798,6 +798,31 @@ in-between presents replay the current game frame's draws); the new texels are u
 frame's packet, ordered after every earlier frame's draws. SH_TEX_RECYCLE=0 turns it off.
 ```
 
+## texture pack streaming
+
+`lib/GXRuntime/graphics/aurora/lib/gfx/pack_stream.cpp`
+
+```
+Texture packs (mods\): files read, decoded and uploaded off the render thread. Before, a pack
+texture was read, inflated (PNG) and uploaded inside the draw that used it first: ~80-100 of them
+in the first frame of a stage, 0.6-1.1 s with a PNG pack, long enough to starve the music.
+1. RwTexDictionaryAddTexture (fn_801A4B3C, wrapped in mods.cpp) tells every texture the game loads:
+   same Dolphin key as the draws, and its file is queued. A stage's whole set (370-400 files,
+   ~200 MB decoded) is in video memory ~0.2 s later, under the loading screen.
+2. A file still missing when its texture is drawn goes first in the queue; the game's own texture is
+   drawn meanwhile and swapped once a game frame (update_pack_textures).
+3. Workers (a third of the CPU threads, 1-6, below normal priority) only read and decode: they never
+   take Dawn's device lock, which a preempted low-priority thread would hold against the renderer.
+   One uploader thread creates the textures and submits the copies through two 8 MB staging buffers,
+   each reused once the GPU has read it: that wait paces the uploads.
+Budget: 45 % of a dedicated card's memory (4 GB at most), a quarter of a shared one's (2 GB). Over
+it, what was drawn longest ago leaves (down to 70 %); nothing is loaded ahead past it; if what is on
+screen alone fills it, new images come in at half size instead of paging video memory.
+Tests: SH_PACK_LOG=1 (pack_stream.txt, a line per burst), SH_PACK_VRAM_MB=<n> (budget).
+2026-12-22, worst frame entering a stage, PNG pack: Casino Park 657 -> 49 ms, Bingo Highway 697 ->
+54, Power Plant 1100 -> 58 (75 ms in Casino Park without mods); 4 CPU threads, Power Plant 751 -> 76.
+```
+
 ## gxcore_draw encoder dedup
 
 `lib/GXRuntime/graphics/aurora/lib/gfx/gxcore_draw.cpp`
