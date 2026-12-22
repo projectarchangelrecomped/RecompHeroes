@@ -182,6 +182,8 @@ const char kDefaultIni[] =
     "full_speed_moveset = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
     "pal60_speed = false\n"
+    "; uncapped_combo: bonus de combo de enemigos sin limite tras 5 (+500 por enemigo extra manual; Team Blast sigue en 2000)\n"
+    "uncapped_combo = false\n"
     "; steady_speed: 1 jugador por debajo de 60 FPS sin camara lenta (la logica recupera los fotogramas perdidos)\n"
     "steady_speed = false\n"
     "; rumble_strength: fuerza de la vibracion del mando 0-100 (0 = sin vibracion; el juego la pide si esta activada en sus Opciones)\n"
@@ -432,6 +434,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.full_speed_moveset = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
         s.pal60_speed = ParseBool(it->second);
+    if (auto it = kv.find("uncapped_combo"); it != kv.end())
+        s.uncapped_combo = ParseBool(it->second);
     if (auto it = kv.find("steady_speed"); it != kv.end())
         s.steady_speed = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
@@ -582,6 +586,7 @@ void SettingsSave() {
         {"chao_voices", s.chao_voices ? "true" : "false"},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
+        {"uncapped_combo", s.uncapped_combo ? "true" : "false"},
         {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
@@ -761,6 +766,7 @@ void SettingsApplyRenderer() {
             .cheat_f10 = &g_settings.cheat_f10,
             .full_speed_moveset = &g_settings.full_speed_moveset,
             .pal60_speed = &g_settings.pal60_speed,
+            .uncapped_combo = &g_settings.uncapped_combo,
             .rumble_strength = &g_settings.rumble_strength,
             .cheat_rings999 = &g_settings.cheat_rings999,
             .cheat_moonjump = &g_settings.cheat_moonjump,
