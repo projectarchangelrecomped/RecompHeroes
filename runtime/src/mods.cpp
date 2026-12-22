@@ -95,7 +95,7 @@ struct ModEntry {
     std::string name;         // folder name shown in the menu (without a leading '_')
     bool underscore = false;  // folder disabled by its '_' prefix
     int textures = 0, files = 0, codes = 0;  // tex1_ files, other files, Gecko inis
-    bool boot_on = false;  // loaded when the game started
+    bool boot_on = false;  // on when the game started
     bool on = false;
     bool tex_loaded = false;
     aurora::texture::ReplacementGroup group;
@@ -208,7 +208,7 @@ void ScanMods() {
             }
         }
         m.on = !m.underscore && !IsDisabledInIni(m.name);
-        m.boot_on = g_boot_mods && m.on;
+        m.boot_on = m.on;
         DescribeMod(m);
         g_mod_list.push_back(std::move(m));
     }
@@ -311,13 +311,10 @@ void ModsSet(int i, int on_value) {
 int ModsNeedRestart() {
     if (g_settings.mods != g_boot_mods)
         return 1;
-    for (const auto& m : g_mod_list) {
-        if (m.on == m.boot_on)
-            continue;
-        if (!g_boot_mods || m.files || m.codes)
-            return 1;
-    }
-    return 0;
+    if (!g_boot_mods)
+        return 0;  // no mod is loaded, nor will be
+    return std::any_of(g_mod_list.begin(), g_mod_list.end(),
+                       [](const ModEntry& m) { return m.on != m.boot_on && (m.files || m.codes); });
 }
 
 // ---- Gecko codes from mod ini files ([Gecko_Enabled]); memory writes only, no code patches ----
