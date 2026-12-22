@@ -138,7 +138,8 @@ uint32_t AfsCount(const std::filesystem::path& file) {
 // offset past the end of the disc in the FST the game sees. Code (main.dol, .rel modules) is
 // recompiled into the executable and cannot be swapped; Dolphin texture packs (tex1_*) are not
 // disc files. Of a mod made for the PC release only the files that are the same on both are used; if
-// its voices are Japanese, the disc's Japanese short voices and mouths go with them (japanese.cpp).
+// its voices are Japanese, the disc's Japanese short voices and mouths go with them, and its title logo if the mod changes
+// the title (japanese.cpp).
 void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir) {
     std::error_code ec;
     if (!std::filesystem::is_directory(mods_dir, ec) || g_fst.size() < 12)
@@ -174,9 +175,10 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
     uint64_t next = (disc_end + 0x7FFFu) & ~0x7FFFull;
     const std::vector<std::filesystem::path> mods = ModsEnabled(mods_dir);  // later mods win
     g_override.assign(count, {});
-    bool japanese = false;
+    bool japanese = false, japanese_logo = false;
     for (const auto& mod : mods) {
         const bool pc = IsPcMod(mod);
+        bool title = false;
         int replaced = 0, skipped = 0;
         for (auto it = std::filesystem::recursive_directory_iterator(
                  mod, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -192,6 +194,7 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
             if (pc && !PcModFileWorks(file)) {
                 if (fname == L"bank3e.pac")
                     japanese = IsJapaneseBank(file, game_dir);
+                title |= fname == L"adv_title_us.one";
                 ++skipped;
                 continue;
             }
@@ -231,12 +234,14 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
         }
         if (replaced)
             Log("mod \"%s\": %d archivos del disco", mod.filename().string().c_str(), replaced);
+        if (title)
+            japanese_logo = japanese;
         if (pc)
             Log("mod \"%s\": de la version de PC, %d archivos que solo valen alli", mod.filename().string().c_str(), skipped);
     }
     if (japanese)
         Log("mods: voces en japones");
-    SetJapaneseVoices(japanese);
+    SetJapaneseMod(japanese, japanese && japanese_logo);
 }
 }  // namespace
 

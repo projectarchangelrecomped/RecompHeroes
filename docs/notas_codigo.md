@@ -800,7 +800,8 @@ Mods of the PC release (Reloaded-II): recognized by ModConfig.json or a dvdroot 
 Japanese voices: SH_VOICE_E carries no language, so the mod's bank3e.pac tells. It holds the short voices, the same 117
   as SE_VOICE_J / SE_VOICE_E.mlt: its clip lengths, sorted, are compared with both. Seconds apart, summed over the clips:
   Xbox J 8.7 E 12.6, PC Japanese J 7.6 E 11.5, PC English J 4.1 E 2.6. Then the disc's Japanese mouths, short voices and
-  song go with the mod, with no option to turn on (japanese.cpp).
+  song go with the mod, with no option to turn on (japanese.cpp). If the mod also has its own adv_title_us.one (Japanese
+  Import), the disc's Japanese title logo too. Menus and texts stay in the player's language.
 .pac: {count, table offset, data size, data offset}, 16 bytes per clip {bank, id, data offset}, then a WAVEFORMAT; PCM16.
 Xbox videos: 720x480 MPEG-1 at 16 Mbit/s with 4 or 5 tracks of 48 kHz ADX, the first one is the mod's language.
 ```

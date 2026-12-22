@@ -1,5 +1,6 @@
 // Otros > JP Version: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod with
-// Japanese voices (pc_mods.cpp) brings the mouths and the short voices too.
+// Japanese voices (pc_mods.cpp) brings the mouths and the short voices too, and the logo if it changes the
+// title.
 // Notas: docs/notas_codigo.md#jp_version
 #include <cstdint>
 #include <cstring>
@@ -24,6 +25,7 @@ constexpr uint32_t kModeSwitch = 0x8042C180u, kVoiceLanguage = 0x14u;  // the ga
 constexpr const char* kSong = "SNG_TBSFA4E.adx";  // Team Chaotix's Team Blast, in English
 
 bool g_mod_voices = false;     // a mod's voices are Japanese
+bool g_mod_logo = false;       // and so is its title logo
 bool g_song_japanese = false;  // the Team Blast song playing or last played
 
 struct Bank {
@@ -76,13 +78,16 @@ std::string JapanesePath(std::string_view path) {
     constexpr std::string_view kScript = "_e.scr", kTitle = "_us.one";
     if (ends(kScript) && path.find("event") != path.npos && (g_settings.jp_mouths || g_mod_voices))
         return std::string(path.substr(0, path.size() - kScript.size())) + ".scr";
-    if (ends(kTitle) && path.find("adv_title") != path.npos && g_settings.jp_logo)  // each language has its own
+    if (ends(kTitle) && path.find("adv_title") != path.npos && (g_settings.jp_logo || g_mod_logo))  // each language has its own
         return std::string(path.substr(0, path.size() - kTitle.size())) + ".one";
     return {};
 }
 }  // namespace
 
-void SetJapaneseVoices(bool on) { g_mod_voices = on; }
+void SetJapaneseMod(bool voices, bool logo) {
+    g_mod_voices = voices;
+    g_mod_logo = logo;
+}
 
 void SyncJapaneseVoices() {
     static bool s_japanese = false;    // the bank now in place; the game loads the English one at boot

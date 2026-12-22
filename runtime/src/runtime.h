@@ -405,7 +405,7 @@ int ModsTexturePacksLoaded();
 bool IsPcMod(const std::filesystem::path& mod);
 bool PcModFileWorks(const std::filesystem::path& file);  // a PC mod's file this game reads as it is
 bool IsJapaneseBank(const std::filesystem::path& pac, const std::filesystem::path& game_dir);
-void SetJapaneseVoices(bool on);  // japanese.cpp: a mod's voices are Japanese
+void SetJapaneseMod(bool voices, bool logo);  // japanese.cpp: what a mod has in Japanese
 void ModsLoadTextures(const std::filesystem::path& mods_dir);  // after the renderer exists
 void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uint8_t>& dol);
 void ModsCheatsTick();  // once per retrace, game thread
