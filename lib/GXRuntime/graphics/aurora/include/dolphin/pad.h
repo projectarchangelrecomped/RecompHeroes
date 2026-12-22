@@ -230,6 +230,19 @@ void PADSetMenuButtonStyle(int style);
 // The menus' layout of the controller with this SDL joystick id (any port or none).
 const PADButtonMapping* PADGetMenuButtonMappingsForId(u32 sdlJoystickId, u32* buttonCount);
 
+/* Controls of the 2004 PC release in the stages (pc_controls.cpp), on the port with the keyboard. keys: its
+   keys instead of the player's bindings. mouse: PAD_PC_MOUSE_*. sensitivity: 1 = the PC release's. */
+#define PAD_PC_MOUSE_OFF 0
+#define PAD_PC_MOUSE_CAMERA 1  // the mouse turns the camera; not in the PC release
+#define PAD_PC_MOUSE_TYPE_A 2  // left button held: towards the cursor
+#define PAD_PC_MOUSE_TYPE_B 3  // left button held: dragging tilts the stick
+void PADSetPcControls(BOOL keys, int mouse, f32 sensitivity, BOOL invertX);
+s32 PADTakePcCameraTurn(void);           // Camera: turn of the view since the last call, 65536 = 360 degrees, right > 0
+BOOL PADPcControlsUsed(void);            // one of its keys, a mouse button or the wheel in use
+s32 PADGetPcKey(PADButton button);       // main key of a button / a stick direction, PAD_KEY_INVALID with keys off
+s32 PADGetPcAxisKey(PADAxis axis);
+const char* PADGetPcMouseName(PADButton button);  // "LMB", "RMB"..., NULL without one or with the mouse off
+
 PADDeadZones* PADGetDeadZones(u32 port);
 /* Recomp: radial dead zone of every controller's left / right stick, percent 0..50 of the travel (the
    rest rescaled to the full range); < 0 = the per-axis dead zones above, as before. gameMinimum: the

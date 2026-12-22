@@ -215,6 +215,9 @@ struct Settings {
     int deadzone_right = -1;
     bool invert_camera_x = false;
     bool invert_camera_y = false;
+    bool pc_keys = false;         // the 2004 PC release's keys in the stages
+    int mouse = 0;                // PAD_PC_MOUSE_*: 0 off, 1 camera, 2 / 3 the PC release's types A / B
+    int mouse_sensitivity = 100;  // percent, 10..300
     bool pad_led = true;          // controller light bar in the team's colours
     // Logros
     bool retroachievements = true;   // RetroAchievements on: signs in (no connection until then), unlocks, popups
@@ -268,6 +271,7 @@ int UpdateWindow(const std::string& version, const std::string& page_url, Update
 void StickOptionsBefore();  // stick_options.cpp: before the host pad read
 void StickScripted(int& x, int& y, bool c_stick);
 void CameraInvert(int& cx, int& cy);
+void PcControlsBefore();    // pc_controls.cpp: before the host pad read
 bool StickRadial(bool c_stick);  // that stick uses our radial dead zone
 void PadLedFrame();              // pad_led.cpp
 void PadLedNoteStory(uint32_t task);

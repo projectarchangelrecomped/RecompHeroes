@@ -167,6 +167,8 @@ bool KeyboardActive() {
     u32 n = 0;
     if (keys == nullptr)
         return false;
+    if (PADPcControlsUsed())
+        return true;
     // The keys the menus and the stages always read (pad.cpp menu_keyboard; Enter is START in the stages).
     static constexpr SDL_Scancode kFixed[] = {
         SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE,
@@ -224,7 +226,8 @@ bool Player1Keyboard() { return g_cur[0] == kKeyboard; }
 
 // Name of the key bound to a GameCube button on the keyboard's port ("" if none): "X", "Esc", "Enter".
 std::string KeyNameFor(uint32_t pad_button) {
-    const int sc = KeyFor(u32(g_kb_port), PADButton(pad_button));
+    const int pc = PADGetPcKey(PADButton(pad_button));
+    const int sc = pc > 0 ? pc : KeyFor(u32(g_kb_port), PADButton(pad_button));
     if (sc <= 0)
         return {};
     return key_prompt::label(sc);

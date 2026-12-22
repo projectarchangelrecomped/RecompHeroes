@@ -332,6 +332,24 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                          T("Invierte el eje vertical de la cámara."),
                          Kind::Toggle, gy, sy, {T("No"), T("Sí")}, 0, 0, 1});
   }
+  if (m.pc_keys != nullptr && m.mouse != nullptr && m.mouse_sensitivity != nullptr) {
+    auto [gk, sk] = toggle(m.pc_keys);
+    pads.opts.push_back({T("Teclas de PC (2004)"),
+                         T("Usa en las fases las teclas del Sonic Heroes de PC: flechas o T, F, G, H para moverte, A o "
+                         "Espacio para saltar, X acción, D y S cambian de formación, Z Team Blast, Mayús y Ctrl giran la "
+                         "cámara y Tab pausa. Sustituyen a las teclas de abajo."),
+                         Kind::Toggle, gk, sk, {T("No"), T("Sí")}, 0, 0, 1});
+    auto [gm, sm] = integer(m.mouse);
+    pads.opts.push_back({T("Ratón"),
+                         T("Cámara: el ratón gira la cámara, clic izquierdo salta, derecho acción, la rueda cambia de "
+                         "formación y su clic es Team Blast. PC 2004: mantén el clic izquierdo para moverte, hacia el "
+                         "cursor (A) o arrastrando (B), y pulsa también el derecho para saltar."),
+                         Kind::Choice, gm, sm, {T("No"), T("Cámara"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
+    auto [gs, ss] = integer(m.mouse_sensitivity);
+    pads.opts.push_back({T("Sensibilidad del ratón"),
+                         T("Velocidad del ratón al girar la cámara y en el tipo B de PC 2004 (100: la original)."),
+                         Kind::Slider, gs, ss, {}, 10, 300, 10});
+  }
   if (m.rumble_strength != nullptr) {
     auto [g, s] = integer(m.rumble_strength);
     s = [p = m.rumble_strength](int v) {
@@ -1714,8 +1732,8 @@ void draw(const AuroraRecompMenu* mp) {
   };
   auto bind_press = [&](const Opt& o, int col) {
     ctl::g_col = col;
-    if (col == 0 && !ctl::pad_action(o.bind)) {
-      snd(1);  // a stick direction: fixed on the controller
+    if (!ctl::bindable(o.bind, col)) {
+      snd(1);  // a stick direction on the controller, or the PC release's keys
       return;
     }
     ctl::begin_capture(o.bind, col, now);
@@ -1821,7 +1839,7 @@ void draw(const AuroraRecompMenu* mp) {
           ctl::g_col = 1;
           snd(1);
         }
-        if (pressed({ImGuiKey_Delete}, false) && (ctl::g_col == 1 || ctl::pad_action(o.bind))) {
+        if (pressed({ImGuiKey_Delete}, false) && ctl::bindable(o.bind, ctl::g_col)) {
           ctl::assign(o.bind, ctl::g_col, ctl::g_col == 0 ? static_cast<int>(ctl::kNone) : PAD_KEY_INVALID);
           ctl::store(m);
           ctl::apply();
@@ -2168,12 +2186,7 @@ void draw(const AuroraRecompMenu* mp) {
               const char* none = "-";
               text(dl, ImVec2(c.x - text_w(none, k) * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, 0.6f * a), none);
             }
-          } else if (ctl::g_key[opt.bind] > 0) {
-            float kh = ih * 0.9f;
-            const float w = ctl::key_icon(dl, ctl::g_key[opt.bind], c, kh, a, true);
-            if (w > 196.f * s)
-              kh *= 196.f * s / w;
-            ctl::key_icon(dl, ctl::g_key[opt.bind], c, kh, a);
+          } else if (ctl::keyboard_icons(dl, opt.bind, c, ih * 0.9f, 196.f * s, a) > 0.f) {
           } else {
             const char* none = "-";
             text(dl, ImVec2(c.x - text_w(none, k) * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, 0.6f * a), none);

@@ -7,6 +7,10 @@
 #include <string>
 
 namespace key_prompt {
+// The mouse buttons' prompts (PADGetPcMouseName: "LMB", "RMB", "MMB", "LMB+RMB"): the blank cap in this pink.
+inline constexpr unsigned char kMouseCap[3] = {240, 138, 214};
+inline bool is_mouse(const std::string& label) { return label.size() >= 3 && label.ends_with("MB"); }
+
 // Fixed legends (layout independent): nullptr for the keys whose legend comes from the layout.
 inline const char* fixed_name(int sc) {
   switch (sc) {

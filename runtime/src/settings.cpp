@@ -152,6 +152,12 @@ const char kDefaultIni[] =
     ";   teclas: primera persona del juego; L/R no cambian)\n"
     "invert_camera_x = false\n"
     "invert_camera_y = false\n"
+    "; pc_keys: en las fases, las teclas del Sonic Heroes de PC de 2004 en lugar de controls_keys\n"
+    "pc_keys = false\n"
+    "; mouse: raton en las fases: off, camera (gira la camara), pc_a o pc_b (tipos A y B del PC de 2004)\n"
+    "mouse = off\n"
+    "; mouse_sensitivity: velocidad del raton en % (10 a 300) en camera y pc_b\n"
+    "mouse_sensitivity = 100\n"
     "; mods: carga la carpeta mods\\ (packs de texturas de Dolphin y archivos del disco)\n"
     "mods = false\n"
     "; nitpicks: detalles del juego original que se pueden pulir (false = como en la consola)\n"
@@ -220,6 +226,7 @@ std::string Trim(std::string s) {
 
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
+constexpr std::string_view kMouseModes[] = {"off", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
 // Dead zone: "original" (or anything not a number) = -1, else percent 0..50 ("15" or "15%").
@@ -408,6 +415,12 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.invert_camera_x = ParseBool(it->second);
     if (auto it = kv.find("invert_camera_y"); it != kv.end())
         s.invert_camera_y = ParseBool(it->second);
+    if (auto it = kv.find("pc_keys"); it != kv.end())
+        s.pc_keys = ParseBool(it->second);
+    if (auto it = kv.find("mouse"); it != kv.end())
+        s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % 4;
+    if (auto it = kv.find("mouse_sensitivity"); it != kv.end())
+        s.mouse_sensitivity = std::clamp(std::atoi(it->second.c_str()), 10, 300);
     if (auto it = kv.find("skip_intro"); it != kv.end())
         s.skip_intro = ParseBool(it->second);
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
@@ -573,6 +586,9 @@ void SettingsSave() {
         {"deadzone_right", DeadZoneName(s.deadzone_right)},
         {"invert_camera_x", s.invert_camera_x ? "true" : "false"},
         {"invert_camera_y", s.invert_camera_y ? "true" : "false"},
+        {"pc_keys", s.pc_keys ? "true" : "false"},
+        {"mouse", std::string(kMouseModes[std::clamp(s.mouse, 0, 3)])},
+        {"mouse_sensitivity", std::to_string(s.mouse_sensitivity)},
         {"skip_intro", s.skip_intro ? "true" : "false"},
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
@@ -747,6 +763,9 @@ void SettingsApplyRenderer() {
             .deadzone_right = &g_settings.deadzone_right,
             .invert_camera_x = &g_settings.invert_camera_x,
             .invert_camera_y = &g_settings.invert_camera_y,
+            .pc_keys = &g_settings.pc_keys,
+            .mouse = &g_settings.mouse,
+            .mouse_sensitivity = &g_settings.mouse_sensitivity,
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,

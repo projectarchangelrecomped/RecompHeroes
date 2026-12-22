@@ -371,6 +371,42 @@ becomes a freshly formatted 59-block card (serial built the way CARDFormat does 
 our SRAM reports, so the game's VerifyID accepts it).
 ```
 
+## pc_controls
+
+`lib/GXRuntime/graphics/aurora/lib/dolphin/pad/pc_controls.cpp`, `runtime/src/pc_controls.cpp`
+
+```
+Controles: the 2004 PC release's keys (pc_keys) and mouse (mouse, mouse_sensitivity), in the stages, on the
+port with the keyboard. Read from its manual and from Tsonic_win.exe; nothing of it is needed or shipped.
+  Keys (one-player table at 0x8CB190, both sets at once; the first one is the prompts'):
+    move arrows / T G F H    jump A, Space, End            action X, Esc, Delete
+    formation right (X) D, B, Home; left (Y) S, Y, Insert  Team Blast Z, Page Up, Page Down
+    camera left Shift, right Ctrl    look I K J L / numeric pad    pause Tab (Enter always)
+    By position, not by letter: the French and German tables there are these keys on their layouts.
+    Its two-player tables (both players on one keyboard) are not here: one port has the keyboard.
+  Mouse, PC release (types A and B, Mouse_Assign's defaults):
+    left held = move    left + right = jump    right alone = action    wheel click = Team Blast
+    wheel up / down = formation left / right, with right held = camera left / right    all three = pause
+    Type A: the stick is the cursor from the window's centre (dead zone 0.025, then x4).
+    Type B: dragging adds 0.006 per count to the stick; it stays when the button is let go, and dragging
+      against it stops that axis first. A movement key clears it.
+    Both: x128, minus 40 per axis, length up to 60, /60; written as the raw stick that PADClamp (min 15)
+      and the game (full at 64) turn into the same value.
+    The wheel lasts one read there; here each notch is one pressed and one released read, two waiting at most.
+    That release never turns the camera by moving the mouse (only right button + wheel).
+  Mouse, Camera (ours): moving turns the camera 0.05 degrees per count, left jump, right action, wheel
+    click Team Blast, wheel formation. The follow camera (SARATOGA, 801348D0) turns by (analog R - analog L)
+    x 5 / 65536 each frame, so the turn is added to the analog R / L of the game's pad (+0x10 / +0x12, 16 bit:
+    faster than a trigger allows) in a wrap of periConvertPadData. The digital L / R go with it: 80134728 looks
+    at them to hand a stage's scripted camera to the player. R takes the camera around to the right, so the
+    view turns left: the mouse to the right is L. Left-right only: that camera has no pitch.
+  Menus outside the stages: the buttons' A and B, wheel up / down; type B's stick does not stay. The pause menu
+    reads the mouse itself (pause_options.cpp).
+  The cursor is captured (SDL relative mode) in a stage with Camera or type B, and free in the pause, the PC
+    menu, the menus and without the focus.
+  SH_PADMOUSE: scripted mouse (add_test_mouse).
+```
+
 ## stick_options
 
 `runtime/src/stick_options.cpp`

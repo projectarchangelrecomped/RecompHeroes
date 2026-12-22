@@ -2,6 +2,7 @@
 #include "../../device.hpp"
 #include "../../internal.hpp"
 #include "../../fs_helper.hpp"
+#include "pc_controls.hpp"
 #include <dolphin/pad.h>
 #include <dolphin/si.h>
 #include <SDL3/SDL_mouse.h>
@@ -962,6 +963,8 @@ u32 PADRead(PADStatus* status) {
   g_suppressHeldOnRead = false;
   const bool schemeChanged = g_menuSchemeChanged.exchange(false, std::memory_order_relaxed);
 
+  aurora::pc_controls::begin_read();
+  auto mouseContext = aurora::pc_controls::Context::Idle;
   uint32_t rumbleSupport = 0;
   for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
     memset(&status[i], 0, sizeof(PADStatus));
@@ -1007,6 +1010,10 @@ u32 PADRead(PADStatus* status) {
     };
     if (g_keyboardBindings[i].m_mappingsSet && menu) {
       menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
+    } else if (g_keyboardBindings[i].m_mappingsSet && aurora::pc_controls::keys_on()) {
+      aurora::pc_controls::add_keys(status[i], kbState, numKeys);
+      if ((scheme & PAD_MENU_ADD_KEYS) != 0u && back)
+        status[i].button &= ~PAD_BUTTON_B;  // Esc only closes the pause menu, as fixed_key
     } else if (g_keyboardBindings[i].m_mappingsSet) {
       std::ranges::for_each(
           g_keyboardBindings[i].m_buttonMapping, [&](const PADKeyButtonBinding& mapping) {
@@ -1073,6 +1080,8 @@ u32 PADRead(PADStatus* status) {
       status[i].substickY = static_cast<s8>(std::clamp(static_cast<int>(status[i].substickY) + ry, -127, 127));
       status[i].triggerLeft = static_cast<u8>(std::min(static_cast<int>(status[i].triggerLeft) + tl, 255));
       status[i].triggerRight = static_cast<u8>(std::min(static_cast<int>(status[i].triggerRight) + tr, 255));
+    }
+    if (g_keyboardBindings[i].m_mappingsSet && !menu) {
       // Enter is always START on the keyboard (pause in the stages, whatever Controles says).
       if ((SDL_SCANCODE_RETURN < numKeys && kbState[SDL_SCANCODE_RETURN]) ||
           (SDL_SCANCODE_KP_ENTER < numKeys && kbState[SDL_SCANCODE_KP_ENTER]))
@@ -1083,6 +1092,14 @@ u32 PADRead(PADStatus* status) {
         if (key(SDL_SCANCODE_DOWN) || key(SDL_SCANCODE_S))
           status[i].button |= PAD_BUTTON_DOWN;
       }
+    }
+    if (g_keyboardBindings[i].m_mappingsSet) {
+      using aurora::pc_controls::Context;
+      mouseContext = g_blockPAD || (scheme & PAD_MENU_ADD_KEYS) != 0u ? Context::Idle
+                     : !menu                                          ? Context::Stage
+                     : (scheme & PAD_MENU_ENTER_START) != 0u          ? Context::Menus
+                                                                      : Context::Idle;
+      aurora::pc_controls::add_mouse(status[i], mouseContext);
     }
 
     if (controller) {
@@ -1259,6 +1276,7 @@ u32 PADRead(PADStatus* status) {
       }
     }
   }
+  aurora::pc_controls::end_read(mouseContext);
   return rumbleSupport;
 }
 

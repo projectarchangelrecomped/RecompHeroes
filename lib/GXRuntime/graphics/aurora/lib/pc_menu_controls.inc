@@ -41,6 +41,11 @@ constexpr Action kActions[] = {
 constexpr int kN = static_cast<int>(sizeof(kActions) / sizeof(kActions[0]));
 constexpr u32 kNone = PAD_NATIVE_BUTTON_INVALID;
 bool pad_action(int i) { return kActions[i].btn != 0; }
+// Whether the player can rebind the cell: not a stick on the controller, nor any key while the PC release's
+// keys take the keyboard's place.
+bool bindable(int i, int col) {
+  return col == 0 ? pad_action(i) : PADGetPcKey(PAD_BUTTON_A) == PAD_KEY_INVALID;
+}
 int count() { return kN; }
 const char* action_name(int i) { return kActions[i].name; }
 
@@ -78,6 +83,14 @@ bool g_capArmed = false;         // everything released since it began
 double g_capT = 0.0, g_capEndT = -10.0, g_flashT = -10.0;
 int g_flashRow = -1, g_flashCol = 0;
 int g_col = 0;  // selected cell of the rows: 0 controller, 1 keyboard
+
+// The key an action has now, with the PC release's keys on or the player's.
+int shown_key(int i) {
+  if (bindable(i, 1))
+    return g_key[i];
+  const bool stick = kActions[i].btn == 0;
+  return stick ? PADGetPcAxisKey(static_cast<PADAxis>(kActions[i].axis)) : PADGetPcKey(kActions[i].btn);
+}
 
 void pad_defaults(u32 out[kN]) {
   PADButtonMapping m[PAD_BUTTON_COUNT];
@@ -409,7 +422,7 @@ float art(ImDrawList* dl, const char* name, ImVec2 c, float h, float a, bool mea
 // A blank cap (btn_kb_blank / btn_pill_blank) stretched to fit `label`: both ends kept, the middle
 // stretched, the label written in `ink`.
 float capped(ImDrawList* dl, const char* blank, const std::string& label, ImU32 ink, float edge, ImVec2 c, float h,
-             float kText, float yText, float a, bool measure) {
+             float kText, float yText, float a, bool measure, ImU32 tint = IM_COL32_WHITE) {
   const Tex& t = image(blank);
   if (t.state != 2 || t.h <= 0.f)
     return 0.f;
@@ -418,7 +431,7 @@ float capped(ImDrawList* dl, const char* blank, const std::string& label, ImU32 
   const float w = std::max(h * t.w / t.h, text_w(label.c_str(), k) + end * 1.4f);
   if (measure)
     return w;
-  const ImU32 col = IM_COL32(255, 255, 255, static_cast<int>(255.f * std::clamp(a, 0.f, 1.f)));
+  const ImU32 col = with_alpha(tint, a);
   const float x0 = c.x - w * 0.5f, y0 = c.y - h * 0.5f, y1 = c.y + h * 0.5f;
   dl->AddImage(t.id, ImVec2(x0, y0), ImVec2(x0 + end, y1), ImVec2(0, 0), ImVec2(edge, 1), col);
   dl->AddImage(t.id, ImVec2(x0 + end, y0), ImVec2(x0 + w - end, y1), ImVec2(edge, 0), ImVec2(1 - edge, 1), col);
@@ -452,6 +465,37 @@ float key_icon(ImDrawList* dl, int sc, ImVec2 c, float h, float a, bool measure 
   }
   const float kt = SDL_utf8strlen(lab.c_str()) <= 1 ? 1.f / 40.f : 1.f / 54.f;
   return capped(dl, "btn_kb_blank", lab, IM_COL32(16, 16, 22, 255), 0.3f, c, h, kt, -0.04f, a, measure);
+}
+
+// A mouse button (PADGetPcMouseName): the blank cap in pink, until it has its own art.
+float mouse_icon(ImDrawList* dl, const char* name, ImVec2 c, float h, float a, bool measure = false) {
+  return capped(dl, "btn_kb_blank", name, IM_COL32(16, 16, 22, 255), 0.3f, c, h, 1.f / 54.f, -0.04f, a, measure,
+                IM_COL32(key_prompt::kMouseCap[0], key_prompt::kMouseCap[1], key_prompt::kMouseCap[2], 255));
+}
+
+// The keyboard cell of an action: its key (the PC release's while those are on) and its mouse button, side
+// by side within `room`. Returns the width, 0 with neither.
+float keyboard_icons(ImDrawList* dl, int action, ImVec2 c, float h, float room, float a) {
+  const int key = shown_key(action);
+  const char* mouse = kActions[action].btn != 0 ? PADGetPcMouseName(kActions[action].btn) : nullptr;
+  const auto widths = [&](float at) {
+    return std::make_pair(key > 0 ? key_icon(dl, key, c, at, a, true) : 0.f,
+                          mouse != nullptr ? mouse_icon(dl, mouse, c, at, a, true) : 0.f);
+  };
+  const auto total = [&](const std::pair<float, float>& w, float at) {
+    return w.first + w.second + (w.first > 0.f && w.second > 0.f ? at * 0.12f : 0.f);
+  };
+  auto w = widths(h);
+  if (const float t = total(w, h); t > room) {
+    h *= room / t;
+    w = widths(h);
+  }
+  const float t = total(w, h);
+  if (w.first > 0.f)
+    key_icon(dl, key, ImVec2(c.x - t * 0.5f + w.first * 0.5f, c.y), h, a);
+  if (w.second > 0.f)
+    mouse_icon(dl, mouse, ImVec2(c.x + t * 0.5f - w.second * 0.5f, c.y), h, a);
+  return t;
 }
 
 }  // namespace ctl

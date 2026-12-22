@@ -637,6 +637,8 @@ std::vector<uint8_t> KeyCap(uint32_t W, uint32_t H, const uint8_t* bg, float cx,
     if (!has_own)
         cw = (std::max)(cw, em * 0.62f * chars + ch * 0.5f);
     cw = (std::min)(cw, 2.f * (std::min)(cx, W - cx));
+    static constexpr uint8_t kPlain[3] = {255, 255, 255};
+    const uint8_t* tint = key_prompt::is_mouse(label) ? key_prompt::kMouseCap : kPlain;
     const float x0 = cx - cw * 0.5f, y0 = cy - ch * 0.5f;
     if (bw > 0) {
         const float end = (std::min)(ch * bw / bh * 0.3f, cw * 0.5f);  // one end on screen
@@ -662,7 +664,7 @@ std::vector<uint8_t> KeyCap(uint32_t W, uint32_t H, const uint8_t* bg, float cx,
                 uint8_t* d = &canvas[(size_t(y) * W + x) * 4];
                 const float a = s[3] / 255.f, da = d[3] / 255.f, oa = a + da * (1.f - a);
                 for (int c = 0; c < 3; c++)
-                    d[c] = oa > 0.f ? uint8_t((s[c] * a + d[c] * da * (1.f - a)) / oa + 0.5f) : 0;
+                    d[c] = oa > 0.f ? uint8_t((s[c] * tint[c] / 255.f * a + d[c] * da * (1.f - a)) / oa + 0.5f) : 0;
                 d[3] = uint8_t(oa * 255.f + 0.5f);
             }
         }
@@ -1139,6 +1141,12 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
     return true;
 }
 
+// The keyboard player's prompt of a GameCube button in the stages: the mouse button that does it, else the key.
+std::string PromptNameFor(uint32_t button) {
+    const char* mouse = PADGetPcMouseName(PADButton(button));
+    return mouse != nullptr ? mouse : KeyNameFor(button);
+}
+
 void RefreshPrompts() {
     const unsigned route = g_route.load();
     const bool keyboard = (route & 1u) != 0;
@@ -1153,7 +1161,7 @@ void RefreshPrompts() {
             static constexpr SDL_Scancode kMenuKeys[] = {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_U, SDL_SCANCODE_I,
                                                          SDL_SCANCODE_UNKNOWN};
             for (size_t i = 0; i < labels.size(); ++i)
-                labels[i] = !menu ? KeyNameFor(kPromptButtons[i])
+                labels[i] = !menu ? PromptNameFor(kPromptButtons[i])
                             : kMenuKeys[i] != SDL_SCANCODE_UNKNOWN ? key_prompt::label(kMenuKeys[i])
                                                                    : std::string();
         } else {

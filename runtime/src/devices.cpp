@@ -251,6 +251,7 @@ void SiLatchPads() {
     if (dol_platform_available()) {
         ApplyPlayerDevices();
         StickOptionsBefore();  // Controles: stick dead zones (aurora applies them)
+        PcControlsBefore();    // Controles: the PC release's keys and mouse
         PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
         PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
         dol_platform_pad_read(pads);

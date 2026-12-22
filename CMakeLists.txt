@@ -150,6 +150,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/button_icons.cpp
         runtime/src/pad_led.cpp
         runtime/src/stick_options.cpp
+        runtime/src/pc_controls.cpp
         runtime/src/coop.cpp
         runtime/src/skip_intro.cpp
         runtime/src/save_import.cpp
