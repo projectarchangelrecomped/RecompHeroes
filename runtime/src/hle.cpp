@@ -291,7 +291,6 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage(ctx, base);
-    sh::SyncVoiceLanguage();
     sh::MenuWordsFrame();  // HD menu words: HD fonts / language switches, preload
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
     sh::PadLedFrame();

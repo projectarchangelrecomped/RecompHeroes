@@ -434,24 +434,6 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
   enemy with a shield and Team Sonic. In good light it changes little (characters, the special stages' balls).
 ```
 
-## voice_language
-
-`runtime/src/voice_language.cpp`, option `voice_language` (Sonido): `en` (default), `jp`
-
-```
-What the USA disc has in Japanese: SE_VOICE_J.mlt, 117 short voices (jumps, hits, attacks), the same ones and in the
-  same order as SE_VOICE_E.mlt. The game's code only names the English file. Dialogue in the stages and the cutscenes
-  drawn by the game (SH_VOICE_E.afs, 4815 voices) and the videos (22 .sfd, one audio track each) are in English only,
-  and there is no other audio in the disc image outside its files. The European disc is the same.
-Sound banks have fixed slots in ARAM (library state +0x52F8: address and room, +0x5378: tables and size; short voices =
-  slot 3). fn_800B5EBC loads the English bank there once, at boot. Both banks have tables of the same size and layout,
-  so the other one is written over it, samples and tables, from the file on disc (or the mod that replaces it).
-Only while no voice of the slot sounds (AxPlaying): its decoder keeps the old coefficients. They last under 1.4 s, so
-  a change made in the menu is in place right away, without stopping any sound.
-.mlt: "gcaxMLT ", "gcaxMLTM" (list of banks), "gcaxMPB " > "gcaxMPBW" samples (DSP ADPCM) + "gcaxMPBP" tables. The
-  tables say 44100 Hz; the game plays them at 22050.
-```
-
 ## stick_options
 
 `runtime/src/stick_options.cpp`

@@ -24,7 +24,6 @@ extern "C" struct AuroraRecompMenu {
   int* sfx_volume;
   int* voice_volume;
   int* video_volume;  // videos: one track with music and voices
-  int* voice_language;  // characters' short voices: 0 English (original), 1 Japanese
   int* hud_filter;  // 0 original, 1 bilinear, 2 scale2x
   void (*apply)();
   void (*save)();
