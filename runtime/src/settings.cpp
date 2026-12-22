@@ -36,7 +36,7 @@ void aurora_enable_vsync(bool enabled);
 void aurora_set_vsync_mode(int mode);
 void dol_aurora_set_present_pacing(int on);
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
-void aurora_controls_apply(const char* pad, const char* keys);
+void aurora_controls_apply(const AuroraRecompMenu* menu);
 }
 namespace gxruntime::gxcore {
 extern std::atomic<float> g_perspective_x_scale;  // same type as gxcore.hpp (the game thread reads it)
@@ -152,12 +152,20 @@ const char kDefaultIni[] =
     ";   teclas: primera persona del juego; L/R no cambian)\n"
     "invert_camera_x = false\n"
     "invert_camera_y = false\n"
-    "; pc_keys: en las fases, las teclas del Sonic Heroes de PC de 2004 en lugar de controls_keys\n"
+    "; pc_keys: en las fases, las teclas del Sonic Heroes de PC de 2004; sus cambios van en controls_keys_pc\n"
     "pc_keys = false\n"
-    "; mouse: raton en las fases: off, camera (gira la camara), pc_a o pc_b (tipos A y B del PC de 2004)\n"
+    "controls_keys_pc = \n"
+    "; mouse: raton en las fases: off, buttons (solo clics y rueda), camera (ademas gira la camara), pc_a o pc_b\n"
+    ";   (tipos A y B del PC de 2004)\n"
     "mouse = off\n"
     "; mouse_sensitivity: velocidad del raton en % (10 a 300) en camera y pc_b\n"
     "mouse_sensitivity = 100\n"
+    "; controls_mouse / controls_mouse_pc: botones y rueda del raton (accion=lmb, shift+wheelup, lmb+rmb...; vacio =\n"
+    ";   los de fabrica) en buttons y camera / en pc_a y pc_b\n"
+    "controls_mouse = \n"
+    "controls_mouse_pc = \n"
+    "; camera_distance: distancia en % (70 a 180) de la camara que sigue al equipo; las fijas no cambian\n"
+    "camera_distance = 100\n"
     "; mods: carga la carpeta mods\\ (packs de texturas de Dolphin y archivos del disco)\n"
     "mods = false\n"
     "; nitpicks: detalles del juego original que se pueden pulir (false = como en la consola)\n"
@@ -226,7 +234,7 @@ std::string Trim(std::string s) {
 
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
-constexpr std::string_view kMouseModes[] = {"off", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
+constexpr std::string_view kMouseModes[] = {"off", "buttons", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
 // Dead zone: "original" (or anything not a number) = -1, else percent 0..50 ("15" or "15%").
@@ -325,7 +333,7 @@ void SettingsLoad(const std::filesystem::path& path) {
             continue;
         std::string k = Trim(line.substr(0, eq)), v = Trim(line.substr(eq + 1));
         std::transform(k.begin(), k.end(), k.begin(), ::tolower);
-        if (k != "mods_disabled" && k != "controls_pad" && k != "controls_keys")  // kept as written
+        if (k != "mods_disabled" && !k.starts_with("controls_"))  // kept as written
             std::transform(v.begin(), v.end(), v.begin(), [](char ch) { return (char)std::tolower((unsigned char)ch); });
         kv[k] = v;
     }
@@ -418,9 +426,11 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("pc_keys"); it != kv.end())
         s.pc_keys = ParseBool(it->second);
     if (auto it = kv.find("mouse"); it != kv.end())
-        s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % 4;
+        s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % int(std::size(kMouseModes));
     if (auto it = kv.find("mouse_sensitivity"); it != kv.end())
         s.mouse_sensitivity = std::clamp(std::atoi(it->second.c_str()), 10, 300);
+    if (auto it = kv.find("camera_distance"); it != kv.end())
+        s.camera_distance = std::clamp(std::atoi(it->second.c_str()), kCameraDistanceMin, kCameraDistanceMax);
     if (auto it = kv.find("skip_intro"); it != kv.end())
         s.skip_intro = ParseBool(it->second);
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
@@ -491,6 +501,12 @@ void SettingsLoad(const std::filesystem::path& path) {
         std::snprintf(s.controls_pad, sizeof s.controls_pad, "%s", it->second.c_str());
     if (auto it = kv.find("controls_keys"); it != kv.end())
         std::snprintf(s.controls_keys, sizeof s.controls_keys, "%s", it->second.c_str());
+    if (auto it = kv.find("controls_keys_pc"); it != kv.end())
+        std::snprintf(s.controls_keys_pc, sizeof s.controls_keys_pc, "%s", it->second.c_str());
+    if (auto it = kv.find("controls_mouse"); it != kv.end())
+        std::snprintf(s.controls_mouse, sizeof s.controls_mouse, "%s", it->second.c_str());
+    if (auto it = kv.find("controls_mouse_pc"); it != kv.end())
+        std::snprintf(s.controls_mouse_pc, sizeof s.controls_mouse_pc, "%s", it->second.c_str());
     s.language = SystemLanguage();
     if (auto it = kv.find("buttons"); it != kv.end()) {
         const char* const styles[] = {"auto", "gamecube", "xbox", "playstation"};
@@ -579,6 +595,9 @@ void SettingsSave() {
         {"mods_disabled", s.mods_disabled},
         {"controls_pad", s.controls_pad},
         {"controls_keys", s.controls_keys},
+        {"controls_keys_pc", s.controls_keys_pc},
+        {"controls_mouse", s.controls_mouse},
+        {"controls_mouse_pc", s.controls_mouse_pc},
         {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
         {"nitpick_ring_lod", s.nitpick_ring_lod ? "true" : "false"},
         {"two_player_60fps", s.two_player_60 ? "true" : "false"},
@@ -587,8 +606,9 @@ void SettingsSave() {
         {"invert_camera_x", s.invert_camera_x ? "true" : "false"},
         {"invert_camera_y", s.invert_camera_y ? "true" : "false"},
         {"pc_keys", s.pc_keys ? "true" : "false"},
-        {"mouse", std::string(kMouseModes[std::clamp(s.mouse, 0, 3)])},
+        {"mouse", std::string(kMouseModes[std::clamp(s.mouse, 0, int(std::size(kMouseModes)) - 1)])},
         {"mouse_sensitivity", std::to_string(s.mouse_sensitivity)},
+        {"camera_distance", std::to_string(s.camera_distance)},
         {"skip_intro", s.skip_intro ? "true" : "false"},
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
@@ -759,6 +779,9 @@ void SettingsApplyRenderer() {
             .two_player_60 = &g_settings.two_player_60,
             .controls_pad = g_settings.controls_pad,
             .controls_keys = g_settings.controls_keys,
+            .controls_keys_pc = g_settings.controls_keys_pc,
+            .controls_mouse = g_settings.controls_mouse,
+            .controls_mouse_pc = g_settings.controls_mouse_pc,
             .deadzone_left = &g_settings.deadzone_left,
             .deadzone_right = &g_settings.deadzone_right,
             .invert_camera_x = &g_settings.invert_camera_x,
@@ -766,6 +789,7 @@ void SettingsApplyRenderer() {
             .pc_keys = &g_settings.pc_keys,
             .mouse = &g_settings.mouse,
             .mouse_sensitivity = &g_settings.mouse_sensitivity,
+            .camera_distance = &g_settings.camera_distance,
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,
@@ -792,7 +816,7 @@ void SettingsApplyRenderer() {
             .ach_volume = &g_settings.ach_volume,
         };
         aurora_set_recomp_menu(&menu);
-        aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
+        aurora_controls_apply(&menu);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
         PcMenuInit();
         HdTextInit();

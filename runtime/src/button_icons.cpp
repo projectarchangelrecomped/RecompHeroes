@@ -638,7 +638,7 @@ std::vector<uint8_t> KeyCap(uint32_t W, uint32_t H, const uint8_t* bg, float cx,
         cw = (std::max)(cw, em * 0.62f * chars + ch * 0.5f);
     cw = (std::min)(cw, 2.f * (std::min)(cx, W - cx));
     static constexpr uint8_t kPlain[3] = {255, 255, 255};
-    const uint8_t* tint = key_prompt::is_mouse(label) ? key_prompt::kMouseCap : kPlain;
+    const uint8_t* tint = !has_own && key_prompt::is_mouse(label) ? key_prompt::kMouseCap : kPlain;
     const float x0 = cx - cw * 0.5f, y0 = cy - ch * 0.5f;
     if (bw > 0) {
         const float end = (std::min)(ch * bw / bh * 0.3f, cw * 0.5f);  // one end on screen
@@ -1141,10 +1141,11 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
     return true;
 }
 
-// The keyboard player's prompt of a GameCube button in the stages: the mouse button that does it, else the key.
+// The keyboard player's prompt of a GameCube button in the stages: its mouse input, or its key.
 std::string PromptNameFor(uint32_t button) {
-    const char* mouse = PADGetPcMouseName(PADButton(button));
-    return mouse != nullptr ? mouse : KeyNameFor(button);
+    s32 input = PAD_KEY_INVALID;
+    u32 held = 0;
+    return PADGetPcMouseBinding(PADButton(button), &input, &held) ? key_prompt::chord_label(input, held) : KeyNameFor(button);
 }
 
 void RefreshPrompts() {

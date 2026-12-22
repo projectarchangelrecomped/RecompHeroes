@@ -1,30 +1,41 @@
-// Controles: the 2004 PC release's keys and mouse (aurora pad/pc_controls.cpp) and the mouse's camera.
+// Controles: the mouse in the stages (aurora pad/pc_controls.cpp), and the follow camera's turn and distance.
 // Notas: docs/notas_codigo.md#pc_controls
 #include <dolphin/pad.h>
 
 #include <algorithm>
+#include <bit>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
 
 namespace sh {
+namespace {
+using Clock = std::chrono::steady_clock;
+Clock::time_point g_distance_saved_at;  // when the distance changed with the wheel goes to the ini
+bool g_distance_unsaved = false;
+}  // namespace
 
 void PcControlsBefore() {
+    if (g_distance_unsaved && Clock::now() >= g_distance_saved_at) {  // once the wheel stops
+        g_distance_unsaved = false;
+        SettingsSave();
+    }
     struct Applied {
-        bool keys;
         int mouse, sensitivity;
         bool invert;
         bool operator==(const Applied&) const = default;
     };
-    static Applied applied{false, PAD_PC_MOUSE_OFF, 100, false};
-    const Applied now{g_settings.pc_keys, g_settings.mouse, g_settings.mouse_sensitivity, g_settings.invert_camera_x};
+    static Applied applied{PAD_PC_MOUSE_OFF, 100, false};
+    const Applied now{g_settings.mouse, g_settings.mouse_sensitivity, g_settings.invert_camera_x};
     if (now == applied)
         return;
     applied = now;
-    PADSetPcControls(now.keys, now.mouse, float(now.sensitivity) / 100.0f, now.invert);
-    RequestButtonIcons();  // the prompts name these keys and buttons
-    Log("controles de PC: teclas %d, raton %d, sensibilidad %d %%", now.keys, now.mouse, now.sensitivity);
+    PADSetPcControls(now.mouse, float(now.sensitivity) / 100.0f, now.invert);
+    RequestButtonIcons();  // the prompts name its buttons
+    Log("raton: modo %d, sensibilidad %d %%", now.mouse, now.sensitivity);
 }
 
 }  // namespace sh
@@ -50,4 +61,56 @@ void wrap_periConvertPadData(PPCContext& ctx, uint8_t* base) {
         return;
     const uint32_t analog = pad + (steps > 0 ? kAnalogL : kAnalogR);
     sh::Write16(analog, uint16_t(std::min(int(sh::Read16(analog)) + std::abs(steps), 0xFFFF)));
+}
+
+// fn_8013568C(camera): where the follow camera goes, from the distance and the height of its parameters. Only that
+// camera calls it, so the scripted and fixed ones keep theirs. Both are scaled for the call and put back: the game
+// goes on changing its own (2 players, its speed), and its collisions and smoothing come after.
+PPC_EXTERN_FUNC(sub_8013568C_orig);
+void wrap_fn_8013568C(PPCContext& ctx, uint8_t* base) {
+    constexpr uint32_t kCameraIndex = 0x8042C1FCu, kParameters = 0x8042C7B0u, kPadOfCamera = 0x802408F8u;
+    constexpr uint32_t kDistance = 0x0u, kHeight = 0xCu;
+    constexpr float kFarthest = 100.0f;  // the game's own limit for it (80134A7C, 80134C00)
+    constexpr float kStep = 10.0f;       // percent per wheel notch
+    constexpr float kEase = 0.2f;        // of what is left, each frame
+    constexpr uint32_t kCameras = 4u;
+    const uint32_t index = sh::Read32(kCameraIndex);
+    if (index >= kCameras)
+        return sub_8013568C_orig(ctx, base);
+
+    if (sh::Read32(kPadOfCamera + index * 4u) == uint32_t(sh::KeyboardPort())) {
+        static float s_rest = 0.0f;  // a held key's steps are smaller than the setting's
+        const float zoom = PADTakePcCameraZoom();
+        if (zoom != 0.0f) {
+            int& distance = sh::g_settings.camera_distance;
+            const float want = std::clamp(float(distance) + s_rest - zoom * kStep, float(sh::kCameraDistanceMin),
+                                          float(sh::kCameraDistanceMax));
+            const int whole = int(std::lround(want));
+            s_rest = want - float(whole);
+            if (whole != distance) {
+                distance = whole;
+                sh::g_distance_unsaved = true;
+                sh::g_distance_saved_at = sh::Clock::now() + std::chrono::seconds(2);
+            }
+        }
+    }
+
+    static float s_scale[kCameras] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float& scale = s_scale[index];
+    const float target = float(sh::g_settings.camera_distance) / 100.0f;
+    scale += (target - scale) * kEase;
+    if (std::abs(target - scale) < 0.001f)
+        scale = target;
+    if (scale == 1.0f)
+        return sub_8013568C_orig(ctx, base);
+
+    const uint32_t parameters = sh::Read32(kParameters);
+    const uint32_t distance_bits = sh::Read32(parameters + kDistance), height_bits = sh::Read32(parameters + kHeight);
+    const float distance = std::bit_cast<float>(distance_bits), height = std::bit_cast<float>(height_bits);
+    const float scaled = std::min(distance * scale, std::max(distance, kFarthest));
+    sh::Write32(parameters + kDistance, std::bit_cast<uint32_t>(scaled));
+    sh::Write32(parameters + kHeight, std::bit_cast<uint32_t>(distance > 0.0f ? height * scaled / distance : height));
+    sub_8013568C_orig(ctx, base);
+    sh::Write32(parameters + kDistance, distance_bits);
+    sh::Write32(parameters + kHeight, height_bits);
 }

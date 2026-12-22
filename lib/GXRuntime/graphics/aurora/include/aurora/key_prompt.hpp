@@ -1,15 +1,54 @@
 #pragma once
 
 #include <SDL3/SDL_keyboard.h>
+#include <dolphin/ms.h>
+#include <dolphin/pad.h>
 #include <array>
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 namespace key_prompt {
-// The mouse buttons' prompts (PADGetPcMouseName: "LMB", "RMB", "MMB", "LMB+RMB"): the blank cap in this pink.
+// The mouse's inputs: ini name and legend. Its art is btn_kb_hud_<legend>, as the keys'.
+struct MouseInput {
+  int input;      // PAD_KEY_MOUSE_* / PAD_KEY_WHEEL_*
+  unsigned held;  // its bit in PADPcBinding::held, 0 the wheel
+  const char* id;
+  const char* label;
+};
+inline constexpr MouseInput kMouseInputs[] = {
+    {PAD_KEY_MOUSE_LEFT, MS_BUTTON_LEFT, "lmb", "LMB"},   {PAD_KEY_MOUSE_RIGHT, MS_BUTTON_RIGHT, "rmb", "RMB"},
+    {PAD_KEY_MOUSE_MIDDLE, MS_BUTTON_MIDDLE, "mmb", "MMB"}, {PAD_KEY_MOUSE_X1, MS_BUTTON_X1, "mb4", "MB4"},
+    {PAD_KEY_MOUSE_X2, MS_BUTTON_X2, "mb5", "MB5"},         {PAD_KEY_WHEEL_UP, 0, "wheelup", "WheelUp"},
+    {PAD_KEY_WHEEL_DOWN, 0, "wheeldown", "WheelDown"},
+};
+struct HeldKey {
+  unsigned held;
+  SDL_Scancode left, right;
+  const char* id;
+};
+inline constexpr HeldKey kHeldKeys[] = {
+    {PAD_HELD_SHIFT, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, "shift"},
+    {PAD_HELD_CTRL, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL, "ctrl"},
+    {PAD_HELD_ALT, SDL_SCANCODE_LALT, SDL_SCANCODE_RALT, "alt"},
+};
+// Legend of a mouse input on its own ("LMB"), "" for anything else.
+inline const char* mouse_label(int input) {
+  for (const MouseInput& m : kMouseInputs)
+    if (m.input == input)
+      return m.label;
+  return "";
+}
+// A chord with no art of its own goes on the blank cap in this pink ("Shift+LMB").
 inline constexpr unsigned char kMouseCap[3] = {240, 138, 214};
-inline bool is_mouse(const std::string& label) { return label.size() >= 3 && label.ends_with("MB"); }
+inline bool is_mouse(const std::string& label) {
+  const std::string_view last = std::string_view(label).substr(label.rfind('+') + 1);
+  for (const MouseInput& m : kMouseInputs)
+    if (last == m.label)
+      return true;
+  return false;
+}
 
 // Fixed legends (layout independent): nullptr for the keys whose legend comes from the layout.
 inline const char* fixed_name(int sc) {
@@ -146,6 +185,18 @@ inline std::string label(int sc) {
   }
   const char* n = fixed_name(sc);  // before the first refresh: no keymap access from this thread
   return n ? n : "?";
+}
+
+// Legend of a mouse input with what is held: "LMB", "LMB+RMB", "Shift+WheelUp".
+inline std::string chord_label(int input, unsigned held) {
+  std::string s;
+  for (const HeldKey& k : kHeldKeys)
+    if ((held & k.held) != 0u)
+      s += std::string(fixed_name(k.left)) + "+";
+  for (const MouseInput& m : kMouseInputs)
+    if ((held & m.held) != 0u)
+      s += std::string(m.label) + "+";
+  return s + mouse_label(input);
 }
 
 // Encode punctuation and international keys without using literal filename characters.

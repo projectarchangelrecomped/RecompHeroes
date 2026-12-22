@@ -1010,10 +1010,6 @@ u32 PADRead(PADStatus* status) {
     };
     if (g_keyboardBindings[i].m_mappingsSet && menu) {
       menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
-    } else if (g_keyboardBindings[i].m_mappingsSet && aurora::pc_controls::keys_on()) {
-      aurora::pc_controls::add_keys(status[i], kbState, numKeys);
-      if ((scheme & PAD_MENU_ADD_KEYS) != 0u && back)
-        status[i].button &= ~PAD_BUTTON_B;  // Esc only closes the pause menu, as fixed_key
     } else if (g_keyboardBindings[i].m_mappingsSet) {
       std::ranges::for_each(
           g_keyboardBindings[i].m_buttonMapping, [&](const PADKeyButtonBinding& mapping) {
@@ -1095,11 +1091,15 @@ u32 PADRead(PADStatus* status) {
     }
     if (g_keyboardBindings[i].m_mappingsSet) {
       using aurora::pc_controls::Context;
-      mouseContext = g_blockPAD || (scheme & PAD_MENU_ADD_KEYS) != 0u ? Context::Idle
-                     : !menu                                          ? Context::Stage
-                     : (scheme & PAD_MENU_ENTER_START) != 0u          ? Context::Menus
-                                                                      : Context::Idle;
-      aurora::pc_controls::add_mouse(status[i], mouseContext);
+      const bool paused = (scheme & PAD_MENU_ADD_KEYS) != 0u;
+      mouseContext = g_blockPAD || paused                    ? Context::Idle
+                     : !menu                                 ? Context::Stage
+                     : (scheme & PAD_MENU_ENTER_START) != 0u ? Context::Menus
+                                                             : Context::Idle;
+      if (!menu)
+        aurora::pc_controls::add_bindings(status[i], mouseContext, kbState, numKeys, paused);
+      else if (mouseContext == Context::Menus)
+        aurora::pc_controls::add_menu_mouse(status[i]);
     }
 
     if (controller) {

@@ -105,6 +105,7 @@ struct Category {
 
 namespace ctl {
 int count();
+bool shown(int i);
 const char* action_name(int i);
 }
 
@@ -337,18 +338,26 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     pads.opts.push_back({T("Teclas de PC (2004)"),
                          T("Usa en las fases las teclas del Sonic Heroes de PC: flechas o T, F, G, H para moverte, A o "
                          "Espacio para saltar, X acción, D y S cambian de formación, Z Team Blast, Mayús y Ctrl giran la "
-                         "cámara y Tab pausa. Sustituyen a las teclas de abajo."),
+                         "cámara y Tab pausa. Puedes cambiarlas abajo; las tuyas se guardan aparte."),
                          Kind::Toggle, gk, sk, {T("No"), T("Sí")}, 0, 0, 1});
     auto [gm, sm] = integer(m.mouse);
     pads.opts.push_back({T("Ratón"),
-                         T("Cámara: el ratón gira la cámara, clic izquierdo salta, derecho acción, la rueda cambia de "
-                         "formación y su clic es Team Blast. PC 2004: mantén el clic izquierdo para moverte, hacia el "
-                         "cursor (A) o arrastrando (B), y pulsa también el derecho para saltar."),
-                         Kind::Choice, gm, sm, {T("No"), T("Cámara"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
+                         T("Solo botones: los clics y la rueda hacen lo que elijas abajo. Cámara: además, mover el ratón "
+                         "la gira. PC 2004: como en el juego de PC, mantén el clic izquierdo para moverte, hacia el cursor "
+                         "(A) o arrastrando (B). Los PC 2004 guardan sus botones aparte."),
+                         Kind::Choice, gm, sm,
+                         {T("No"), T("Solo botones"), T("Cámara"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
     auto [gs, ss] = integer(m.mouse_sensitivity);
     pads.opts.push_back({T("Sensibilidad del ratón"),
                          T("Velocidad del ratón al girar la cámara y en el tipo B de PC 2004 (100: la original)."),
                          Kind::Slider, gs, ss, {}, 10, 300, 10});
+  }
+  if (m.camera_distance != nullptr) {
+    auto [g, s] = integer(m.camera_distance);
+    pads.opts.push_back({T("Distancia de la cámara"),
+                         T("Distancia de la cámara que te sigue en las fases, la que puedes girar. Las cámaras fijas no "
+                         "cambian. Con el ratón activado, también con Mayús + rueda. 100: la original."),
+                         Kind::Slider, g, s, {}, 70, 180, 10});
   }
   if (m.rumble_strength != nullptr) {
     auto [g, s] = integer(m.rumble_strength);
@@ -363,9 +372,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(ui));
   if (controls) {
-    const char* how = T("Elige mando o teclado con izquierda / derecha y pulsa [A]: luego pulsa el botón o la "
-                        "tecla nuevos ([ESC] cancela). Si ya hacía otra acción, se intercambian. [DEL] la quita.");
+    const char* how = T("Elige mando, o teclado y ratón, con izquierda / derecha y pulsa [A]: luego pulsa el botón, la "
+                        "tecla, el clic o la rueda nuevos ([ESC] cancela). Cada acción admite una tecla y algo del ratón, "
+                        "también combinado (Mayús + rueda). Si ya hacía otra acción, se intercambian. [DEL] la quita.");
     for (int i = 0; i < ctl::count(); ++i) {
+      if (!ctl::shown(i))
+        continue;
       Opt o{T(ctl::action_name(i)), how, Kind::Bind, [] { return 0; }, [](int) {}, {}, 0, 0, 1};
       o.bind = i;
       o.box = how;
@@ -373,7 +385,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     }
     ctrl.opts.push_back({T("Restablecer mando"), T("Vuelve a los botones de fábrica del mando."), Kind::Button,
                          [] { return 0; }, [](int) {}, {}, 1, 0, 1});
-    ctrl.opts.push_back({T("Restablecer teclado"), T("Vuelve a las teclas de fábrica."), Kind::Button,
+    ctrl.opts.push_back({T("Restablecer teclado y ratón"), T("Vuelve a las teclas y a los botones del ratón de fábrica."), Kind::Button,
                          [] { return 0; }, [](int) {}, {}, 2, 0, 1});
     cats.push_back(std::move(ctrl));
   }
@@ -1147,8 +1159,8 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.pic1 = ds;
   }
   L.listY0 = 372.f;
-  L.pitch = 110.f;
-  L.rows = 5;
+  L.rows = 6;
+  L.pitch = 550.f / static_cast<float>(L.rows);
   L.shY = 289.f;
   L.shK = 3.6f;
   L.wordH0 = 50.f;
@@ -1733,7 +1745,7 @@ void draw(const AuroraRecompMenu* mp) {
   auto bind_press = [&](const Opt& o, int col) {
     ctl::g_col = col;
     if (!ctl::bindable(o.bind, col)) {
-      snd(1);  // a stick direction on the controller, or the PC release's keys
+      snd(1);  // not one of the controller's buttons
       return;
     }
     ctl::begin_capture(o.bind, col, now);
@@ -1754,7 +1766,7 @@ void draw(const AuroraRecompMenu* mp) {
   bool ctlBusy = false;
   if (ctl::g_cap) {
     bool ch = false;
-    if (ctl::capture_step(now, &ch)) {
+    if (ctl::capture_step(m, now, &ch)) {
       snd(ch ? 2 : 4);
       if (ch) {
         ctl::store(m);
@@ -1780,6 +1792,7 @@ void draw(const AuroraRecompMenu* mp) {
   auto change_row = [&](Opt& o, int dir) {
     if (change(o, dir)) {
       changed = true;
+      ctl::sync(m);  // the PC keys and each kind of mouse have their own bindings
       snd(1);
       g_kickDir = o.kind == Kind::Toggle ? 1 : dir;
       g_kickTime = now;
@@ -1840,7 +1853,7 @@ void draw(const AuroraRecompMenu* mp) {
           snd(1);
         }
         if (pressed({ImGuiKey_Delete}, false) && ctl::bindable(o.bind, ctl::g_col)) {
-          ctl::assign(o.bind, ctl::g_col, ctl::g_col == 0 ? static_cast<int>(ctl::kNone) : PAD_KEY_INVALID);
+          ctl::clear(o.bind, ctl::g_col);
           ctl::store(m);
           ctl::apply();
           changed = true;
@@ -2155,7 +2168,7 @@ void draw(const AuroraRecompMenu* mp) {
           const ImVec2 c0 = P(cx - 105.f, cy - 38.f), c1 = P(cx + 105.f, cy + 38.f);
           const bool here = sel && ctl::g_col == col;
           const bool capturing = ctl::g_cap && ctl::g_capRow == opt.bind && ctl::g_capCol == col;
-          const bool fixed = col == 0 && !ctl::pad_action(opt.bind);
+          const bool fixed = col == 0 && ctl::stick_action(opt.bind);
           dl->AddRectFilled(c0, c1, here ? rgba(40, 90, 210, (0.38f + 0.1f * pulse) * a) : rgba(0, 0, 12, 0.32f * a),
                             14.f * s);
           if (here)
@@ -2169,7 +2182,7 @@ void draw(const AuroraRecompMenu* mp) {
           const float ih = 70.f * s;
           if (capturing) {
             const float al = a * (0.65f + 0.35f * pulse);
-            const char* t = col == 0 ? T("Pulsa un botón") : T("Pulsa una tecla");
+            const char* t = col == 0 ? T("Pulsa un botón") : T("Tecla o ratón");
             float kk = 1.15f * s;
             const float room = 196.f * s;
             if (text_w(t, kk) > room)
@@ -2182,7 +2195,7 @@ void draw(const AuroraRecompMenu* mp) {
           } else if (fixed) {
             ctl::stick_icon(dl, pstyle, opt.bind, c, ih, 0.6f * a);
           } else if (col == 0) {
-            if (ctl::pad_icon(dl, pstyle, ctl::g_pad[opt.bind], c, ih, a) <= 0.f) {
+            if (!ctl::pad_action(opt.bind) || ctl::pad_icon(dl, pstyle, ctl::g_pad[opt.bind], c, ih, a) <= 0.f) {
               const char* none = "-";
               text(dl, ImVec2(c.x - text_w(none, k) * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, 0.6f * a), none);
             }

@@ -750,7 +750,8 @@ static std::atomic<bool> g_rawCapture{false};
 void raw_mouse_event(const SDL_Event& event, SDL_Window* window) noexcept {
   const auto bit = [](const Uint8 button) -> u32 {
     return button == SDL_BUTTON_LEFT ? MS_BUTTON_LEFT : button == SDL_BUTTON_RIGHT ? MS_BUTTON_RIGHT
-         : button == SDL_BUTTON_MIDDLE ? MS_BUTTON_MIDDLE : 0u;
+         : button == SDL_BUTTON_MIDDLE ? MS_BUTTON_MIDDLE : button == SDL_BUTTON_X1 ? MS_BUTTON_X1
+         : button == SDL_BUTTON_X2 ? MS_BUTTON_X2 : 0u;
   };
   std::lock_guard lk{g_rawMouseMutex};
   switch (event.type) {

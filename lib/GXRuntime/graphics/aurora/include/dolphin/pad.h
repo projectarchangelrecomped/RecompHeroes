@@ -135,6 +135,8 @@ void PADSetAnalogMode(u32 mode);
 #define PAD_KEY_MOUSE_RIGHT (-4)
 #define PAD_KEY_MOUSE_X1 (-5)
 #define PAD_KEY_MOUSE_X2 (-6)
+#define PAD_KEY_WHEEL_UP (-7)  // one read per notch
+#define PAD_KEY_WHEEL_DOWN (-8)
 typedef u16 PADButton;
 typedef u32 PADExtButton;
 typedef u16 PADAxis;
@@ -230,18 +232,38 @@ void PADSetMenuButtonStyle(int style);
 // The menus' layout of the controller with this SDL joystick id (any port or none).
 const PADButtonMapping* PADGetMenuButtonMappingsForId(u32 sdlJoystickId, u32* buttonCount);
 
-/* Controls of the 2004 PC release in the stages (pc_controls.cpp), on the port with the keyboard. keys: its
-   keys instead of the player's bindings. mouse: PAD_PC_MOUSE_*. sensitivity: 1 = the PC release's. */
+/* Controles in the stages, on the keyboard's port (aurora pad/pc_controls.cpp): what moving the mouse does
+   (PAD_PC_MOUSE_*) and the player's inputs beyond one key per button: mouse buttons, the wheel, chords, the PC
+   release's other keys, and commands that are no GameCube button. sensitivity: 1 = the PC release's. */
 #define PAD_PC_MOUSE_OFF 0
-#define PAD_PC_MOUSE_CAMERA 1  // the mouse turns the camera; not in the PC release
-#define PAD_PC_MOUSE_TYPE_A 2  // left button held: towards the cursor
-#define PAD_PC_MOUSE_TYPE_B 3  // left button held: dragging tilts the stick
-void PADSetPcControls(BOOL keys, int mouse, f32 sensitivity, BOOL invertX);
-s32 PADTakePcCameraTurn(void);           // Camera: turn of the view since the last call, 65536 = 360 degrees, right > 0
-BOOL PADPcControlsUsed(void);            // one of its keys, a mouse button or the wheel in use
-s32 PADGetPcKey(PADButton button);       // main key of a button / a stick direction, PAD_KEY_INVALID with keys off
-s32 PADGetPcAxisKey(PADAxis axis);
-const char* PADGetPcMouseName(PADButton button);  // "LMB", "RMB"..., NULL without one or with the mouse off
+#define PAD_PC_MOUSE_BUTTONS 1  // nothing: only its buttons and wheel
+#define PAD_PC_MOUSE_CAMERA 2   // turns the camera; not in the PC release
+#define PAD_PC_MOUSE_TYPE_A 3   // PAD_PC_MOVE held: towards the cursor
+#define PAD_PC_MOUSE_TYPE_B 4   // PAD_PC_MOVE held: dragging tilts the stick
+
+#define PAD_PC_MOVE 1      // moves the character with the mouse (types A and B)
+#define PAD_PC_ZOOM_IN 2   // camera distance
+#define PAD_PC_ZOOM_OUT 3
+
+#define PAD_HELD_SHIFT (1 << 8)  // PADPcBinding::held, with MS_BUTTON_*
+#define PAD_HELD_CTRL (1 << 9)
+#define PAD_HELD_ALT (1 << 10)
+
+typedef struct PADPcBinding {
+  s32 input;         // scancode, PAD_KEY_MOUSE_* or PAD_KEY_WHEEL_*
+  u32 held;          // what has to be held with it
+  PADButton button;  // 0 none
+  s32 axis;          // PAD_AXIS_*, -1 none
+  s32 command;       // PAD_PC_MOVE..., 0 none
+  BOOL prompt;       // a mouse input the game's prompts show instead of the key
+} PADPcBinding;
+
+void PADSetPcControls(int mouse, f32 sensitivity, BOOL invertX);
+void PADSetPcBindings(const PADPcBinding* bindings, u32 count);
+s32 PADTakePcCameraTurn(void);  // turn of the view since the last call, 65536 = 360 degrees, right > 0
+f32 PADTakePcCameraZoom(void);  // wheel notches since the last call, away from the player > 0
+BOOL PADPcControlsUsed(void);   // one of these bindings or a mouse button in use
+BOOL PADGetPcMouseBinding(PADButton button, s32* input, u32* held);  // the mouse input its prompt shows, FALSE none
 
 PADDeadZones* PADGetDeadZones(u32 port);
 /* Recomp: radial dead zone of every controller's left / right stick, percent 0..50 of the travel (the
