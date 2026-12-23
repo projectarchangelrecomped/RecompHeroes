@@ -67,6 +67,7 @@ struct Pose {
 struct Entry {
     bool copy = false;
     bool blend = false;  // eligible for blending (3D, regular pass)
+    bool apart = false;  // drawn by another camera, into a texture (shadow maps): the stage camera's motion is not its
     int prev = -1;       // paired draw of the previous frame
     // Unpaired, but a paired draw of this frame has the same matrices (level pieces whose vertex
     // count changes from frame to frame): that draw's partner, whose matrices it blends (#70).
@@ -156,6 +157,7 @@ struct Frame {
     // drawn (interp v2 F0, dol_aurora_interp_camera); cam_ok false when the game had none.
     float cam[3][4] = {};
     bool cam_ok = false;
+    bool cam_play = false;  // the player had it (FrameCamera)
     // assign_ids ran on these n draws of the frame recorded at this time.
     std::size_t ids_n = ~std::size_t(0);
     Clock::time_point ids_at{};
@@ -456,19 +458,27 @@ bool jumped(const Pose& a, const Pose& b) { return moved_far(a, b) || flipped(a,
 
 // A turn under ~150 degrees in place, nothing else (no move, no mirror, same projection).
 // SH_INTERP_NLERP=0: off (turns over 90 degrees snap, as before).
-bool soft_turn(const Entry& a, const Entry& b) {
+bool in_place(const Pose& a, const Pose& b) {
+    float ta[3], tb[3];
+    translation(a, ta);
+    translation(b, tb);
+    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
+    return dist2(ta, tb) <= 0.01f * far2;
+}
+
+bool soft_turn(const Pose& a, const Pose& b) {
     static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
-    if (!s_on || moved_far(a.pose, b.pose) || std::fabs(a.pose.p33 - b.pose.p33) > 0.5f || !in_place(a.plan, b.plan))
+    if (!s_on || moved_far(a, b) || std::fabs(a.p33 - b.p33) > 0.5f || !in_place(a, b))
         return false;
     const auto det = [](const float (*m)[4]) {
         return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
                m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
     };
-    if (det(a.pose.m) * det(b.pose.m) <= 0.f)  // mirrored
+    if (det(a.m) * det(b.m) <= 0.f)  // mirrored
         return false;
     for (int r = 0; r < 3; ++r) {
-        const float* ra = a.pose.m[r];
-        const float* rb = b.pose.m[r];
+        const float* ra = a.m[r];
+        const float* rb = b.m[r];
         const float la = ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2];
         const float lb = rb[0] * rb[0] + rb[1] * rb[1] + rb[2] * rb[2];
         if (la > 1e-12f && lb > 1e-12f && ra[0] * rb[0] + ra[1] * rb[1] + ra[2] * rb[2] <= -0.85f * std::sqrt(la * lb))
@@ -616,6 +626,7 @@ bool affine_close(const Affine& x, const Affine& y, float far = 0.f) {
 Affine g_cam{};
 Affine g_cam_inv{};  // D^-1: a static object's matrix in the previous frame from its latest one
 bool g_cam_ok = false;
+bool g_cam_exact = false;  // from the game's own camera, not voted
 int g_cam_votes = 0;  // agreeing samples of the last estimate (SH_INTERP_JLOG)
 std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 
@@ -623,15 +634,16 @@ std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 // flag. A frame paired ahead keeps its own until its promote (the shown frame still blends with its).
 struct PairState {
     Affine cam, cam_inv;
-    bool cam_ok;
+    bool cam_ok, cam_exact;
     int cam_votes;
     bool snap;
 };
-PairState pair_state() { return {g_cam, g_cam_inv, g_cam_ok, g_cam_votes, g_snap_frame}; }
+PairState pair_state() { return {g_cam, g_cam_inv, g_cam_ok, g_cam_exact, g_cam_votes, g_snap_frame}; }
 void set_pair_state(const PairState& s) {
     g_cam = s.cam;
     g_cam_inv = s.cam_inv;
     g_cam_ok = s.cam_ok;
+    g_cam_exact = s.cam_exact;
     g_cam_votes = s.cam_votes;
     g_snap_frame = s.snap;
 }
@@ -730,6 +742,7 @@ FrameCamera g_cam_frame{};  // render thread
 void take_camera(Frame& f) {
     std::memcpy(f.cam, g_cam_frame.m, sizeof f.cam);
     f.cam_ok = g_cam_frame.ok;
+    f.cam_play = g_cam_frame.play;
     g_cam_frame.ok = false;
 }
 
@@ -739,11 +752,15 @@ bool camera_delta(const float (*c0)[4], const float (*c1)[4], const float sgn[3]
     Affine inv1;
     if (!affine_inverse(c1, inv1))
         return false;
-    Affine a;
-    affine_mul(inv1.m, *reinterpret_cast<const Affine*>(c0), a);
-    for (int r = 0; r < 3; ++r)
-        for (int k = 0; k < 4; ++k)
-            d.m[r][k] = a.m[r][k] * sgn[r] * (k < 3 ? sgn[k] : 1.f);
+    // The camera's step first: thousands of units from the origin, the two positions multiplied apart
+    // lose what is left of their difference to the float's rounding.
+    const float step[3] = {c0[0][3] - c1[0][3], c0[1][3] - c1[1][3], c0[2][3] - c1[2][3]};
+    for (int r = 0; r < 3; ++r) {
+        const float* i = inv1.m[r];
+        for (int k = 0; k < 3; ++k)
+            d.m[r][k] = (i[0] * c0[0][k] + i[1] * c0[1][k] + i[2] * c0[2][k]) * sgn[r] * sgn[k];
+        d.m[r][3] = (i[0] * step[0] + i[1] * step[1] + i[2] * step[2]) * sgn[r];
+    }
     return true;
 }
 
@@ -755,8 +772,92 @@ float affine_diff(const Affine& x, const Affine& y) {
     return m;
 }
 
+// The camera between the two frames as one steady rigid motion (a turn about an axis and a slide along it):
+// about the character when it orbits, about itself when it only turns, a straight line when it only moves.
+// Notas: docs/notas_codigo.md#aurora_interp-camera-turn
+struct Screw {
+    double w[3], u[3], angle;  // turn vector (radians) and slide
+};
+Screw screw_of(const Affine& a) {
+    Screw s{};
+    const auto& m = a.m;
+    const double v[3] = {m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]};  // 2 sin * axis
+    const double sn = 0.5 * std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    const double cs = 0.5 * (double(m[0][0]) + m[1][1] + m[2][2] - 1.0);
+    s.angle = std::atan2(sn, cs);
+    const double k = sn > 1e-9 ? 0.5 * s.angle / sn : 0.5;
+    for (int i = 0; i < 3; ++i)
+        s.w[i] = k * v[i];
+    // u = J(w)^-1 t = t - w x t / 2 + c w x (w x t)
+    const double th2 = s.angle * s.angle;
+    const double c = s.angle > 1e-3 ? (1.0 - 0.5 * s.angle * std::sin(s.angle) / (1.0 - std::cos(s.angle))) / th2 : 1.0 / 12.0;
+    const double t[3] = {m[0][3], m[1][3], m[2][3]};
+    const double* w = s.w;
+    const double x[3] = {w[1] * t[2] - w[2] * t[1], w[2] * t[0] - w[0] * t[2], w[0] * t[1] - w[1] * t[0]};
+    const double y[3] = {w[1] * x[2] - w[2] * x[1], w[2] * x[0] - w[0] * x[2], w[0] * x[1] - w[1] * x[0]};
+    for (int i = 0; i < 3; ++i)
+        s.u[i] = t[i] - 0.5 * x[i] + c * y[i];
+    return s;
+}
+// The motion's first k (0 none, 1 all of it).
+void screw_at(const Screw& s, double k, Affine& o) {
+    const double w[3] = {k * s.w[0], k * s.w[1], k * s.w[2]}, u[3] = {k * s.u[0], k * s.u[1], k * s.u[2]};
+    const double th = k * s.angle, th2 = th * th;
+    const bool small = th < 1e-3;
+    const double a = small ? 1.0 - th2 / 6.0 : std::sin(th) / th;
+    const double b = small ? 0.5 - th2 / 24.0 : (1.0 - std::cos(th)) / th2;
+    const double c = small ? 1.0 / 6.0 - th2 / 120.0 : (1.0 - a) / th2;
+    const double x[3][3] = {{0, -w[2], w[1]}, {w[2], 0, -w[0]}, {-w[1], w[0], 0}};
+    for (int r = 0; r < 3; ++r) {
+        double t = 0;
+        for (int i = 0; i < 3; ++i) {
+            const double x2 = w[r] * w[i] - (r == i ? th2 : 0.0), id = r == i ? 1.0 : 0.0;
+            o.m[r][i] = static_cast<float>(id + a * x[r][i] + b * x2);
+            t += (id + b * x[r][i] + c * x2) * u[i];
+        }
+        o.m[r][3] = static_cast<float>(t);
+    }
+}
+
+// SH_INTERP_TURN=0: the draws blend in view space, each on its own, as before (A/B tests).
+bool camera_turns() {
+    static const bool on = [] { const char* v = std::getenv("SH_INTERP_TURN"); return v == nullptr || *v != '0'; }();
+    return on;
+}
+
+// The player's camera going on around what it looks at, however fast (the mouse): both frames look at the
+// same point from about the same distance. A cut to another shot does not.
+bool camera_orbits() {
+    if (!g_cam_exact || !camera_turns() || !g_prev->cam_play || !g_cur->cam_play)
+        return false;
+    constexpr float kMaxTurn = 2.1f;     // radians in one game frame (120 degrees)
+    constexpr float kMaxDrift = 40.f;    // units the point moves in a frame, the fastest runs included
+    constexpr float kMaxDistance = 600.f;
+    if (screw_of(g_cam).angle > kMaxTurn)
+        return false;
+    const auto& m = g_cam.m;
+    const float t[3] = {m[0][3], m[1][3], m[2][3]};
+    const float v[3] = {-m[0][2], -m[1][2], 1.f - m[2][2]};  // (D - I) forward: the drift per unit of distance
+    const float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    const float s = vv > 1e-8f ? std::clamp(-(t[0] * v[0] + t[1] * v[1] + t[2] * v[2]) / vv, 0.f, kMaxDistance) : 0.f;
+    float d2 = 0.f;
+    for (int i = 0; i < 3; ++i)
+        d2 += (t[i] + s * v[i]) * (t[i] + s * v[i]);
+    return d2 <= kMaxDrift * kMaxDrift;
+}
+
+// A previous pose as it would stand now had it not moved: the camera's motion applied.
+Pose carried(const Pose& p) {
+    Pose o;
+    Affine a;
+    affine_mul(g_cam.m, *reinterpret_cast<const Affine*>(p.m), a);
+    std::memcpy(o.m, a.m, sizeof o.m);
+    o.p33 = p.p33;
+    return o;
+}
+
 void estimate_camera(const KeyIndex& by_key) {
-    g_cam_ok = false;
+    g_cam_ok = g_cam_exact = false;
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
     if (s_off || !g_prev->valid)
         return;
@@ -829,7 +930,7 @@ void estimate_camera(const KeyIndex& by_key) {
         Affine d;
         if (camera_delta(g_prev->cam, g_cur->cam, kSign, d)) {
             g_cam = d;
-            g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
+            g_cam_ok = g_cam_exact = affine_inverse(g_cam.m, g_cam_inv);
             g_cam_votes = 999;
             ++g_cam_n;
             return;
@@ -848,7 +949,7 @@ void estimate_camera(const KeyIndex& by_key) {
     const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
     for (std::size_t i = 0; i < g_cur->n && cand.size() < 48; i += stride) {
         const Entry& e = g_cur->e[i];
-        if (e.copy || !e.blend || count.find(e.key).size() != 1)
+        if (e.copy || !e.blend || e.apart || count.find(e.key).size() != 1)
             continue;
         const KeyIndex::Span it = by_key.find(e.key);
         if (it.size() != 1)
@@ -936,16 +1037,23 @@ void pair_frames() {
     estimate_camera(by_key);
     static const bool s_nofix = std::getenv("SH_INTERP_NOFIX") != nullptr;  // A/B tests: old pairing
     std::uint64_t eligible = 0, paired = 0, jumps = 0;
+    // With the exact camera a jump is what the camera does not explain. In the camera's own space a fast
+    // turn (over ~29 degrees in a game frame, the mouse) threw the whole level far: some pieces were drawn
+    // at their latest place, the rest blended. cuts: jumps in the camera's space, as a cut shows.
+    const bool turns = g_cam_exact && camera_turns();
+    std::uint64_t cuts = 0;
     // Where a previous draw would be now if it stood still (the camera's motion applied).
     // Worked out once per previous draw (the scans below visit each many times, and the plans lie
     // far apart in memory).
     // Its vertex fingerprint and matrix rows too, packed (s_fp, s_flip).
     static std::vector<float> s_pt;
     static std::vector<std::uint64_t> s_fp;
-    static std::vector<FlipInfo> s_flip;
+    static std::vector<FlipInfo> s_flip, s_flip_cam;  // s_flip_cam: with the camera's motion (turns)
     s_pt.resize(3 * g_prev->n);
     s_fp.resize(g_prev->n);
     s_flip.resize(g_prev->n);
+    s_flip_cam.resize(turns ? g_prev->n : 0);
+    const auto turned_over = [&](int j, const Pose& p) { return flipped(s_flip[j], p) && (!turns || flipped(s_flip_cam[j], p)); };
     for (std::size_t j = 0; j < g_prev->n; ++j) {
         float* tj = &s_pt[3 * j];
         const Entry& q = g_prev->e[j];
@@ -953,8 +1061,10 @@ void pair_frames() {
             continue;
         s_fp[j] = q.fp16;
         flip_info(q.pose, s_flip[j]);
+        if (turns)
+            flip_info(q.apart ? q.pose : carried(q.pose), s_flip_cam[j]);
         translation(q.pose, tj);
-        if (g_cam_ok) {
+        if (g_cam_ok && !q.apart) {
             const float x = tj[0], y = tj[1], z = tj[2];
             for (int r = 0; r < 3; ++r)
                 tj[r] = g_cam.m[r][0] * x + g_cam.m[r][1] * y + g_cam.m[r][2] * z + g_cam.m[r][3];
@@ -1202,7 +1312,7 @@ void pair_frames() {
             predicted(j, tj);
             const float d = dist2(t, tj);
             if (used[j]) {
-                if (twin < 0 && d <= 1e-2f && !flipped(s_flip[j], e.pose))
+                if (twin < 0 && d <= 1e-2f && !turned_over(j, e.pose))
                     twin = j;
                 continue;
             }
@@ -1210,7 +1320,7 @@ void pair_frames() {
                 best = j;
                 best_d = d;
             }
-            if ((best_ok < 0 || d < best_ok_d) && !flipped(s_flip[j], e.pose)) {
+            if ((best_ok < 0 || d < best_ok_d) && !turned_over(j, e.pose)) {
                 best_ok = j;
                 best_ok_d = d;
             }
@@ -1225,7 +1335,7 @@ void pair_frames() {
         if (best >= 0 && js != best && js >= 0 && js < static_cast<std::ptrdiff_t>(g_prev->n)) {
             const int j = static_cast<int>(js);
             const Entry& q = g_prev->e[j];
-            if (!used[j] && !ptag[j] && !q.copy && q.blend && q.key == e.key && !flipped(s_flip[j], e.pose)) {
+            if (!used[j] && !ptag[j] && !q.copy && q.blend && q.key == e.key && !turned_over(j, e.pose)) {
                 float tj[3];
                 predicted(j, tj);
                 if (std::sqrt(dist2(t, tj)) <= std::sqrt(best_d) + kSeqSlack)
@@ -1253,12 +1363,17 @@ void pair_frames() {
         if (pick[i] < 0)
             continue;
         Entry& e = g_cur->e[i];
-        bool jump = jumped(g_prev->e[pick[i]].pose, e.pose);
+        const Pose& was = g_prev->e[pick[i]].pose;
+        bool jump = jumped(was, e.pose);
+        cuts += jump && !soft_turn(was, e.pose) ? 1u : 0u;
+        const Pose still = turns && !e.apart ? carried(was) : was;
+        if (jump && turns)
+            jump = jumped(still, e.pose);
         // Turned 90 to ~150 degrees in place in one game frame (Bullet Station's cannon starting its
         // turn: its pieces 92-99 degrees, its drum a little less): blended like any turn (as a turn,
         // blend_turns). Snapped to the latest turn, those pieces left the drum blending a frame behind,
         // outside the cannon for a few images.
-        if (jump && soft_turn(g_prev->e[pick[i]], e))
+        if (jump && (soft_turn(was, e.pose) || (turns && soft_turn(still, e.pose))))
             jump = false;
         bool reshape = false;
         // Same sampled words (fingerprints from record time): nothing moved, no reshape, without
@@ -1273,7 +1388,7 @@ void pair_frames() {
             // Turned over in place (the walkie-talkie lights of the Chaotix events blink so): it
             // keeps moving with its object. Unpaired, the camera's motion alone moved it, and the
             // light stood out of the moving walkie-talkie for a frame (#110).
-            if (in_place(g_prev->e[pick[i]].plan, e.plan)) {
+            if (in_place(was, e.pose) || (turns && in_place(still, e.pose))) {
                 e.prev = pick[i];
                 e.rsnap = true;
             }
@@ -1364,7 +1479,7 @@ void pair_frames() {
             for (int r = 0; r < 3; ++r)
                 for (int k = 0; k < 4; ++k) {
                     float v = p[r][k];
-                    if (g_cam_ok)
+                    if (g_cam_ok && !e.apart)
                         v = g_cam.m[r][0] * p[0][k] + g_cam.m[r][1] * p[1][k] + g_cam.m[r][2] * p[2][k] +
                             (k == 3 ? g_cam.m[r][3] : 0.f);
                     m = std::max(m, std::fabs(v - c[r][k]) * (k == 3 ? 1.f : 100.f));
@@ -1513,7 +1628,9 @@ void pair_frames() {
         }
     }
     // Most draws jumping together: a camera cut, draw the frame as it is.
-    g_snap_frame = paired + jumps > 8 && jumps * 2 > paired + jumps;
+    // Seen from the camera (cuts), as pieces still in the world do not jump; the player turning it is no cut.
+    const auto most = [&](std::uint64_t n) { return paired + jumps > 8 && n * 2 > paired + jumps; };
+    g_snap_frame = most(jumps) || (turns && most(cuts) && !camera_orbits());
     // SH_INTERP_JLOG=1 (tests): interp_jumps.log, geometry that would jump in the in-between images.
     //  crack: draws with the same latest matrices blending from different previous ones (pieces of
     //         one object drawn apart);
@@ -1784,6 +1901,10 @@ enum : std::uint32_t {
     kBmTm0 = 1u << 6,     // transform matrices rows 0-29
     kBmTm1 = 1u << 7,     // rows 30-63
     kBmLight = 1u << 8,   // + l: light l position/direction
+    // Blended in the world and seen from the camera on its way (blend_turning), not in its space:
+    kBmTurn = 1u << 16,
+    kBmStill = 1u << 17,     // did not move in the world: the camera's motion alone
+    kBmTurnClose = 1u << 18, // kBmClose with the camera's motion applied
 };
 std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b) {
     const auto diff = [](const float* pa, const float* pb, std::size_t n) {
@@ -1966,18 +2087,127 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
     }
 }
 
+// ---- Blending with the camera turning ----
+// Notas: docs/notas_codigo.md#aurora_interp-camera-turn
+Affine g_view_t{};  // the latest view space -> the camera's at this present's alpha (begin_blend)
+
+void begin_blend(float t) {
+    if (g_cam_ok)
+        screw_at(screw_of(g_cam_inv), 1.0 - double(t), g_view_t);
+}
+
+inline void rows_mul(const Affine& c, const float* a, float* o, bool move) {
+    for (int r = 0; r < 3; ++r) {
+        for (int k = 0; k < 4; ++k)
+            o[4 * r + k] = c.m[r][0] * a[k] + c.m[r][1] * a[4 + k] + c.m[r][2] * a[8 + k];
+        o[4 * r + 3] = move ? o[4 * r + 3] + c.m[r][3] : a[4 * r + 3];
+    }
+}
+
+// How a draw with a partner blends (kBmTurn...). With the game's camera: in the world, unless it hangs from
+// the camera (still in its space while the world turned). With a voted one (2 players: one of two
+// cameras), only what stands still under it.
+std::uint32_t turn_mask(const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b) {
+    if (!g_cam_ok || !camera_turns() || a.projection[3][3] > 0.5f || b.projection[3][3] > 0.5f)
+        return 0u;
+    const float *pa = &a.posnormalmatrix[0][0], *pb = &b.posnormalmatrix[0][0];
+    float now[12];
+    rows_mul(g_cam, pa, now, true);
+    float size = 0.f, far = 0.f, turn = 0.f, move = 0.f, turn_view = 0.f, move_view = 0.f;
+    for (int k = 0; k < 12; ++k) {
+        const bool pos = (k & 3) == 3;
+        float& d = pos ? move : turn;
+        float& v = pos ? move_view : turn_view;
+        float& s = pos ? far : size;
+        d = std::max(d, std::fabs(now[k] - pb[k]));
+        v = std::max(v, std::fabs(pa[k] - pb[k]));
+        s = std::max(s, std::fabs(pb[k]));
+    }
+    std::uint32_t m = 0u;
+    if (turn <= 1e-5f * size && move <= 0.02f + 2e-6f * far)
+        m = kBmTurn | kBmStill;
+    else if (!g_cam_exact || (turn_view <= 5e-3f * size && move_view <= 0.01f * far && turn >= 10.f * turn_view && move >= 10.f * move_view))
+        return 0u;
+    else
+        m = kBmTurn;
+    float n[12];
+    rows_mul(g_cam, pa + 12, n, false);
+    bool close = true;
+    for (int k = 0; k < 12 && close; ++k)
+        close = std::fabs(n[k] - pb[12 + k]) < 0.5f;
+    return m | (close ? kBmTurnClose : 0u);
+}
+
+// One 3x4 block: a carried to where it would be now, blended towards b in the world, seen on the way.
+void turn_block(float* out, const float* a, const float* b, float t, bool move) {
+    float now[12], mid[12];
+    rows_mul(g_cam, a, now, move);
+    lerp_n(mid, now, b, 12, t);
+    blend_turns(mid, now, b, 1, t);
+    rows_mul(g_view_t, mid, out, move);
+}
+
+// The view-space matrices and lights of blend_m for a kBmTurn draw. What is equal in both frames hangs from
+// the camera (or is stale): left as it is.
+void blend_turning(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
+                   const gxc::VertexShaderConstants& b, float t, bool matrices_only, bool skinned, std::uint32_t m) {
+    const bool still = (m & kBmStill) != 0u;
+    float* o = &out.posnormalmatrix[0][0];
+    const float *pa = &a.posnormalmatrix[0][0], *pb = &b.posnormalmatrix[0][0];
+    if (m & kBmPnLo) {
+        if (still)
+            rows_mul(g_view_t, pb, o, true);
+        else
+            turn_block(o, pa, pb, t, true);
+    }
+    if (m & kBmPnHi) {
+        if (still || (matrices_only && (m & kBmTurnClose) == 0u))
+            rows_mul(g_view_t, pb + 12, o + 12, false);
+        else
+            turn_block(o + 12, pa + 12, pb + 12, t, false);
+    }
+    if (matrices_only)
+        return;
+    if (skinned && (m & kBmTm0) != 0u)
+        for (int i = 0; i < 30; i += 3)
+            if (std::memcmp(a.transformmatrices[i], b.transformmatrices[i], 12 * sizeof(float)) != 0)
+                turn_block(out.transformmatrices[i], a.transformmatrices[i], b.transformmatrices[i], t, true);
+    for (int l = 0; l < 8; ++l) {
+        if ((m & (kBmLight << l)) == 0u)
+            continue;
+        const auto vec = [&](float* v, const float* va, const float* vb, bool move) {
+            float mid[3];
+            for (int r = 0; r < 3; ++r) {
+                const auto& d = g_cam.m[r];
+                const float now = d[0] * va[0] + d[1] * va[1] + d[2] * va[2] + (move ? d[3] : 0.f);
+                mid[r] = now + (vb[r] - now) * t;
+            }
+            for (int r = 0; r < 3; ++r) {
+                const auto& c = g_view_t.m[r];
+                v[r] = c[0] * mid[0] + c[1] * mid[1] + c[2] * mid[2] + (move ? c[3] : 0.f);
+            }
+        };
+        vec(out.lights[l].pos, a.lights[l].pos, b.lights[l].pos, true);
+        vec(out.lights[l].dir, a.lights[l].dir, b.lights[l].dir, false);
+    }
+}
+
 // The previous-frame draw an entry blends from: its partner, else a borrowed one (matrices only).
 inline int blend_src(const Entry& e) { return e.prev >= 0 ? e.prev : e.mprev; }
 
 // Entry::bm / fm for a draw drawn blended (draw_first, each head once per game frame).
 void set_blend_masks(Entry& e) {
     const int s = blend_src(e);
-    e.bm = s >= 0 ? blend_mask(g_prev->e[s].plan.constants, e.plan.constants) : 0u;
-    e.fm = e.mfix >= 0 ? blend_mask(g_prev->e[e.mfix].plan.constants, e.plan.constants) : 0u;
+    const auto mask = [&](int j) {
+        const auto& p = g_prev->e[j].plan.constants;
+        return blend_mask(p, e.plan.constants) | (e.apart ? 0u : turn_mask(p, e.plan.constants));
+    };
+    e.bm = s >= 0 ? mask(s) : 0u;
+    e.fm = e.mfix >= 0 ? mask(e.mfix) : 0u;
 }
 
 // Blended at all: a partner, a borrowed one, or (3D draws with neither) the camera's motion.
-inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.blend && !e.copy); }
+inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.blend && !e.copy && !e.apart); }
 
 // No partner at all (a level piece whose key changed, with no paired draw sharing its matrices):
 // it is taken as static and moved by the camera's motion, D^-1 applied to its latest matrices.
@@ -1985,6 +2215,11 @@ inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.
 // level around it: pieces jittering against each other while moving (#70).
 void blend_static(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& latest, float t) {
     const auto& c = latest.posnormalmatrix;
+    if (camera_turns()) {
+        rows_mul(g_view_t, c[0], out.posnormalmatrix[0], true);
+        rows_mul(g_view_t, c[3], out.posnormalmatrix[3], false);
+        return;
+    }
     const auto& d = g_cam_inv.m;
     float prev[6][4];
     for (int r = 0; r < 3; ++r) {
@@ -1999,18 +2234,37 @@ void blend_static(gxc::VertexShaderConstants& out, const gxc::VertexShaderConsta
     lerp_n(&out.posnormalmatrix[0][0], &prev[0][0], &c[0][0], 6 * 4, t);
 }
 
+void blend_from(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b,
+                float t, bool matrices_only, bool skinned, std::uint32_t m) {
+    if ((m & kBmTurn) == 0u)
+        return blend_m(out, a, b, t, matrices_only, m);
+    blend_m(out, a, b, t, matrices_only, m & (kBmProj | kBmTex | kBmTm1));
+    blend_turning(out, a, b, t, matrices_only, skinned, m);
+}
+
 void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::VertexShaderConstants& latest, float t) {
     if (blend_src(e) < 0) {
         blend_static(out, latest, t);
         return;
     }
-    blend_m(out, g_prev->e[blend_src(e)].plan.constants, latest, t, e.prev < 0, e.bm);
+    const bool skinned = e.plan.pipeline.shader.has_pos_mtx_idx != 0;
+    const auto from = [&](int s, bool matrices_only, std::uint32_t m) {
+        blend_from(out, g_prev->e[s].plan.constants, latest, t, matrices_only, skinned, m);
+    };
+    from(blend_src(e), e.prev < 0, e.bm);
     if (e.mfix >= 0) {
         std::memcpy(out.posnormalmatrix, latest.posnormalmatrix, sizeof out.posnormalmatrix);
         std::memcpy(out.projection, latest.projection, sizeof out.projection);
-        blend_m(out, g_prev->e[e.mfix].plan.constants, latest, t, true, e.fm);
+        from(e.mfix, true, e.fm);
     }
-    if (e.rsnap) {  // the latest rotation (and normal matrix), the blended translation
+    if (e.rsnap && ((e.mfix >= 0 ? e.fm : e.bm) & kBmTurn) != 0u) {  // the same, seen on the camera's way
+        float now[24];
+        rows_mul(g_view_t, latest.posnormalmatrix[0], now, false);
+        rows_mul(g_view_t, latest.posnormalmatrix[3], now + 12, false);
+        for (int r = 0; r < 3; ++r)
+            std::memcpy(out.posnormalmatrix[r], now + 4 * r, 3 * sizeof(float));
+        std::memcpy(out.posnormalmatrix[3], now + 12, 12 * sizeof(float));
+    } else if (e.rsnap) {  // the latest rotation (and normal matrix), the blended translation
         for (int r = 0; r < 3; ++r)
             std::memcpy(out.posnormalmatrix[r], latest.posnormalmatrix[r], 3 * sizeof(float));
         std::memcpy(out.posnormalmatrix[3], latest.posnormalmatrix[3], 12 * sizeof(float));
@@ -2186,7 +2440,7 @@ std::vector<float> g_mv;
 std::vector<std::uint16_t> g_mi;
 
 bool same_blend(const Entry& a, const Entry& b) {
-    if (a.mfix != b.mfix || a.rsnap != b.rsnap)
+    if (a.mfix != b.mfix || a.rsnap != b.rsnap || a.apart != b.apart)
         return false;
     if (a.prev < 0 || b.prev < 0)  // unpaired: the same borrowed matrices (or none)
         return a.prev < 0 && b.prev < 0 && a.mprev == b.mprev;
@@ -2271,6 +2525,7 @@ void draw_first(float alpha) {
     }
     const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
     g_cur->first_blended = blend_on;
+    begin_blend(alpha);
     static const bool s_no_merge = std::getenv("SH_INTERP_NO_MERGE") != nullptr;
     {
     for (std::size_t i = 0; i < g_cur->n; ++i) {
@@ -2452,6 +2707,7 @@ void draw_again(float alpha) {
     }
     aurora::gfx::keep_geometry(g_cur->mark);
     const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
+    begin_blend(alpha);
     static gxc::VertexShaderConstants vs;
     if (use_list) {
         // Los mismos draws, en el mismo orden y con los mismos bytes que el recorrido de abajo.
@@ -2853,6 +3109,7 @@ void record_plan(const gxc::DrawPlan& plan) {
     Entry& e = f.e[f.n++];
     e.copy = false;
     e.blend = !plan.ui_2d && plan.opt_role == 0 && plan.sub_pass == 0 && !plan.flat_text;
+    e.apart = plan.to_texture;
     e.key = e.blend ? draw_key(plan) : 0;  // before its vertices move
     e.prev = -1;
     e.mprev = -1;
@@ -3363,4 +3620,5 @@ extern "C" void dol_aurora_interp_camera(const float* ltm, int ok) {
         for (int k = 0; k < 4; ++k)
             c.m[r][k] = ltm[k * 3 + r];  // column k = right, up, at, pos
     c.ok = ok != 0;
+    c.play = ok == 2;
 }

@@ -517,6 +517,9 @@ struct DrawPlan {
   // Which object this draw is (XF 0x104C/0x104D, the runtime's sh::GxTagObject): the atomic drawn and
   // its instance (one ring, one laser segment), 0 = untagged. Frame interpolation pairs by them.
   std::uint32_t obj_atomic = 0, obj_inst = 0;
+  // Drawn by a camera that renders into a texture (XF 0x104A, sh::GxTagRenderTexture: the characters' shadow
+  // maps), not by the one the picture is seen from.
+  bool to_texture = false;
   float opt_xs = 1.f, opt_left = 0.f, opt_w = 0.f, opt_h = 0.f, opt_cx = 0.f, opt_cy = 0.f;
   bool scissor_valid = false;
   std::int32_t scissor[4]{};

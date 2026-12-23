@@ -279,7 +279,7 @@ static void NoteCamera3D(uint32_t camera) {
     g_cam3d_ok = true;
 }
 static void PublishCamera() {
-    dol_aurora_interp_camera(g_cam3d, g_cam3d_ok ? 1 : 0);
+    dol_aurora_interp_camera(g_cam3d, !g_cam3d_ok ? 0 : sh::StagePlaying() ? 2 : 1);  // 2: the player turns it
     g_cam3d_ok = false;
 }
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {

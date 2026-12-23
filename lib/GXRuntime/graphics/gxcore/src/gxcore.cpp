@@ -900,6 +900,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     plan.obj_atomic = draw.xf_regs[xa];
   if (const std::uint32_t xi = 0x104Du - 0x1018u; draw.xf_reg_mask & (1ull << xi))
     plan.obj_inst = draw.xf_regs[xi];
+  if (const std::uint32_t xt = 0x104Au - 0x1018u; draw.xf_reg_mask & (1ull << xt))
+    plan.to_texture = draw.xf_regs[xt] != 0u;
   std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
   std::uint32_t env_texgens = 0;    // texgens from normals (env maps), any draw
   std::uint32_t uv_texgens = 0;     // texgens from texture coordinates (base textures)

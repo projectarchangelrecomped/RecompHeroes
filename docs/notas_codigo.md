@@ -1036,6 +1036,31 @@ assign_ids runs on the present thread (pair_frames), once per frame; interp.log 
 gives the coverage.
 ```
 
+## aurora_interp camera turn
+
+`lib/GXRuntime/backends/aurora/aurora_interp.cpp`
+
+```
+Every matrix the game loads is view * object. Blended as such, each draw went its own way: its rotation
+along the arc, its position in a straight line. The level's matrix has the world's origin, thousands of
+units away, as its position, so with the camera turning over ~4 degrees a game frame (the mouse; below that
+the rotation was a plain lerp too, and consistent) the level slid away from the objects standing on it, and
+over ~29 degrees part of the pieces passed for teleported and were not blended.
+Now a draw is carried to the latest view (D, the camera's exact motion), blended there in the world, and
+the camera's own motion is applied to all alike (g_view_t). That motion is one steady screw (Screw): an
+orbit stays on its circle, a turn in place turns, a straight move is straight.
+Which draw is which (identity, copies, twins) is decided as before; this is only the path between its two
+places. Left in their own space: what hangs from the camera (same matrix in both frames, or nearly while
+the world turned) and what another camera draws into a texture (DrawPlan to_texture: the shadow maps).
+Jumps are what the camera does not explain; a cut is still seen in view space, unless the player has the
+camera and it goes on looking at the same point (camera_orbits).
+Two players: no exact camera, so only what stands still under the voted one; the rest as before.
+Checked against the game: every other frame dropped, made up from its neighbours and compared with the
+real one, vertex by vertex. With the camera's own change of speed taken out (nobody can know it), a level
+turning 30 to 60 degrees is 0.0 pixels off (95 % of the draws; before, 360 to 430 of 960x540).
+SH_INTERP_TURN=0: as before.
+```
+
 ## aurora_interp exact candidates
 
 `lib/GXRuntime/backends/aurora/aurora_interp.cpp`
