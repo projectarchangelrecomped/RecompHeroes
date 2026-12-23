@@ -1049,6 +1049,8 @@ orbit stays on its circle, a turn in place turns, a straight move is straight.
 Which draw is which (identity, copies, twins) is decided as before; this is only the path between its two
 places. Left in their own space: what hangs from the camera (same matrix in both frames, or nearly while
 the world turned) and what another camera draws into a texture (DrawPlan to_texture: the shadow maps).
+A cut to a place not drawn before has no jumping pieces to show it: most draws unpaired and the camera
+gone elsewhere is one too.
 Jumps are what the camera does not explain; a cut is still seen in view space, unless the player has the
 camera and it goes on looking at the same point (camera_orbits).
 Two players: no exact camera, so only what stands still under the voted one; the rest as before.

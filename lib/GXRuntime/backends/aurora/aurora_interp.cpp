@@ -1631,7 +1631,12 @@ void pair_frames() {
     // Most draws jumping together: a camera cut, draw the frame as it is.
     // Seen from the camera (cuts), as pieces still in the world do not jump; the player turning it is no cut.
     const auto most = [&](std::uint64_t n) { return paired + jumps > 8 && n * 2 > paired + jumps; };
-    g_snap_frame = most(jumps) || (turns && most(cuts) && !camera_orbits());
+    // A shot of a place not drawn the frame before has nothing to jump: most draws have no partner and the
+    // camera went elsewhere (they would be drawn carried by half the cut).
+    const bool elsewhere = turns && eligible > 8 && (eligible - paired - jumps) * 2 > eligible && !camera_orbits() &&
+                           (screw_of(g_cam).angle > 0.5f ||
+                            std::hypot(g_cam.m[0][3], g_cam.m[1][3], g_cam.m[2][3]) > g_snap_dist);
+    g_snap_frame = most(jumps) || (turns && most(cuts) && !camera_orbits()) || elsewhere;
     // SH_INTERP_JLOG=1 (tests): interp_jumps.log, geometry that would jump in the in-between images.
     //  crack: draws with the same latest matrices blending from different previous ones (pieces of
     //         one object drawn apart);
