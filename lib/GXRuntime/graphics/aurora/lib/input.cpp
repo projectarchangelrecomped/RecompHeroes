@@ -756,7 +756,7 @@ void raw_mouse_event(const SDL_Event& event, SDL_Window* window) noexcept {
   std::lock_guard lk{g_rawMouseMutex};
   switch (event.type) {
   case SDL_EVENT_WINDOW_FOCUS_LOST:
-    g_rawMouse = {};
+    g_rawMouse = {.lost = true};
     g_rawHeld = 0;
     g_rawWheel = 0.f;
     break;

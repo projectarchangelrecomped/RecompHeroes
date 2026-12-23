@@ -313,5 +313,6 @@ void ErrorBox(const char* title, const char* message) {
 }
 void DebugOut(const char*) {}
 void ExitNow(int code) { _exit(code); }
+void BlockShiftShortcuts(bool) {}
 
 }  // namespace sh::plat

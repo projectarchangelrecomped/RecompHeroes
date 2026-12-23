@@ -86,6 +86,7 @@ struct RawMouse {
   float dx = 0.f, dy = 0.f;       // counts since the last read
   int notches = 0;                // wheel since the last read, away from the player > 0
   float x = 0.f, y = 0.f;         // the cursor, -1..1 from the window's centre
+  bool lost = false;              // the window lost the focus since the last read
 };
 void raw_mouse_event(const SDL_Event& event, SDL_Window* window) noexcept;
 RawMouse raw_mouse_read() noexcept;

@@ -117,7 +117,12 @@ int default_key(int i) {
   const int pc = kActions[i].pcKeys[0];
   return !g_pcKeys ? kActions[i].defKey : pc != 0 ? pc : PAD_KEY_INVALID;
 }
-MouseBind default_mouse(int i) { return pc_mouse(g_mode) ? kActions[i].pcMouse : kActions[i].mouse; }
+MouseBind default_mouse(int i) {
+  MouseBind b = pc_mouse(g_mode) ? kActions[i].pcMouse : kActions[i].mouse;
+  if (g_pcKeys && b.held == PAD_HELD_SHIFT)  // Shift turns the camera there
+    b.held = PAD_HELD_ALT;
+  return b;
+}
 
 // Capture ("Pulsa...").
 bool g_cap = false;
@@ -287,7 +292,7 @@ std::string format_mouse() {
   std::string s;
   for (int i = 0; i < kN; ++i) {
     const MouseBind& b = g_mouse[i];
-    if (b.input == PAD_KEY_INVALID && default_mouse(i) == b)
+    if (default_mouse(i) == b)  // the others follow the defaults, which depend on the keys in use
       continue;
     s += std::string(s.empty() ? "" : "|") + kActions[i].id + "=";
     for (const auto& k : key_prompt::kHeldKeys)

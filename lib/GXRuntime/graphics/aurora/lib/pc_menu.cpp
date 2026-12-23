@@ -356,7 +356,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     auto [g, s] = integer(m.camera_distance);
     pads.opts.push_back({T("Distancia de la cámara"),
                          T("Distancia de la cámara que te sigue en las fases, la que puedes girar. Las cámaras fijas no "
-                         "cambian. Con el ratón activado, también con Mayús + rueda. 100: la original."),
+                         "cambian. Con el ratón activado, también con Mayús + rueda (Alt + rueda con las teclas de PC). 100: la original."),
                          Kind::Slider, g, s, {}, 70, 180, 10});
   }
   if (m.rumble_strength != nullptr) {

@@ -22,6 +22,9 @@ extern "C" {
 
 #include "platform.h"
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+
 #ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
@@ -575,6 +578,7 @@ void InstallCrashHandlers() {
 }
 #else
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
+    plat::BlockShiftShortcuts(false);
     const auto* rec = info->ExceptionRecord;
     uint64_t guest = 0;
     if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2)
@@ -947,6 +951,12 @@ static int RunGameImpl() {
     PerfDropsInit();  // before the renderer: the GPU timestamps are a device feature
     if (!dol_aurora_initialize(1, argv, &cfg))
         Fatal("Can't initialize the renderer (WebGPU)");
+    SDL_AddEventWatch([](void*, SDL_Event* event) {
+        if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED || event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+            plat::BlockShiftShortcuts(event->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return true;
+    }, nullptr);
+    plat::BlockShiftShortcuts(SDL_GetKeyboardFocus() != nullptr);
     {
         static const char* const kNames[] = {"auto", "d3d11", "d3d12", "metal", "vulkan", "opengl", "opengles", "webgpu", "null"};
         const int b = aurora_get_backend();
@@ -1004,6 +1014,7 @@ static int RunGameImpl() {
         CallGuest(g_ctx, PPC_CONFIG_ENTRY);
     }
     Log("entry point returned");
+    plat::BlockShiftShortcuts(false);
     dol_aurora_shutdown();
     return 0;
 }

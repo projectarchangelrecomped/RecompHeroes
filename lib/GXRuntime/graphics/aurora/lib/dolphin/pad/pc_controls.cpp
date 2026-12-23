@@ -155,6 +155,8 @@ void add_test_mouse(input::RawMouse& mouse) noexcept {
 
 void begin_read() noexcept {
   g_mouse = input::raw_mouse_read();
+  if (g_mouse.lost)
+    still();  // type B keeps its stick without the button: not after Alt+Tab
   add_test_mouse(g_mouse);
   g_used.store(g_mode.load(std::memory_order_relaxed) != PAD_PC_MOUSE_OFF && (g_mouse.buttons != 0 || g_mouse.notches != 0),
                std::memory_order_relaxed);

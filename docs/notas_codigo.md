@@ -385,6 +385,11 @@ both the player's: a mouse button or the wheel, alone or with Shift, Ctrl, Alt o
     action has while its main key is still that release's.
   Two chords on the same input: the one with more held wins (left + right jumps, right alone is the action), but
     moving with the mouse goes on while its button is part of another.
+  The camera's distance is Shift + wheel, or Alt + wheel with pc_keys: Shift turns the camera there. Only what differs
+    from the defaults is saved, so the rest follows them when pc_keys changes.
+  Shift five times and right Shift held are Windows' shortcuts for Sticky and Filter Keys: off while the window has the
+    focus (plat::BlockShiftShortcuts), given back without it, on exit and in a crash.
+  Losing the focus drops what the mouse holds, type B's stick too.
   The wheel lasts one read: each notch is one pressed and one released read, two waiting at most.
   The game's prompts show the mouse input, or the key when the player chose the key and not the mouse input.
 mouse: what moving it does. off; buttons: nothing; camera; pc_a, pc_b. Choosing a mouse button with it off turns

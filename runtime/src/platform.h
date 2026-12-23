@@ -75,4 +75,8 @@ void ErrorBox(const char* title, const char* message);
 void DebugOut(const char* line);
 [[noreturn]] void ExitNow(int code);
 
+// Windows' Sticky Keys and Filter Keys shortcuts (Shift five times, right Shift held): off while playing, and back
+// as they were without the focus and on the way out. Nothing on POSIX. Notas: docs/notas_codigo.md#pc_controls
+void BlockShiftShortcuts(bool block);
+
 }  // namespace sh::plat
