@@ -664,6 +664,31 @@ to the last letter found are smoothed, the rest (stale memory the game does not 
 copied 4x.
 ```
 
+## hd_font stroke
+
+`runtime/src/hd_font.cpp` (FitOutline, FillNotch)
+
+```
+A letter takes the width the game gives it, and scaling its outline also scaled its stroke: W, w,
+m and t came out about a third thinner than the rest. FitOutline moves the outline to the new
+size and pushes every edge back along its normal by what the scale took from it, so the stroke
+is the font's own whatever the width. p/q and b/d share the narrower of their two widths, each
+kept against its stem. FillNotch raises the notch between the stem and the arm of r.
+```
+
+## hd_font subtitle rows
+
+`runtime/src/hd_font.cpp` (Sheet::tall), `gxcore_draw.cpp` (grow_subtitle_quads)
+
+```
+A cell of the disc's subtitle sheets is 26 rows: row 0 holds the red markers, accents take rows
+1 to 4 and the baseline is row 20. The game's quads show rows 2 to 23.5 and stop 3 columns before
+the next letter, so the original game cuts accents, round tops and the right end of w, v, G too.
+The HD sheet has rows of 36 with every letter 8 lower, drawn whole, and the renderer grows each
+quad in place (same scale, same advance) to show the whole cell. The background band is measured
+from the game's own quads. With the HD font off the quads are not touched.
+```
+
 ## options_hex game language
 
 `runtime/src/options_hex.cpp`

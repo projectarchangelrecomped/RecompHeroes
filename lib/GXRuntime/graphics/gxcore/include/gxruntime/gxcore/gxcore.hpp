@@ -137,6 +137,9 @@ extern HdTextCellsFn g_hd_text_cells;
 using HdFontAtlasFn = bool (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
                                std::uint8_t* hd4x);
 extern HdFontAtlasFn g_hd_font_atlas;
+// A 256x256 subtitle sheet (9 rows of 26 texels) comes back as 1024 x kSubtitleSheetH: rows of
+// kSubtitleRow texels at 4x, each letter kSubtitleTop lower in its row.
+inline constexpr int kSubtitleRow = 36, kSubtitleTop = 8, kSubtitleSheetH = 9 * kSubtitleRow * 4;
 // Per-cell signature of the HD atlas just drawn (22x22 cells of 24 texels, 0 = empty; nullptr when
 // the last call drew none): the renderer keeps a few atlas textures and uploads only the cells that
 // differ from what the one it rewrites holds.

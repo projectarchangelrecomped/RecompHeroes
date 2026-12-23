@@ -1135,6 +1135,49 @@ void geom_new_frame() {
   }
 }
 
+// Subtitle letters with the HD sheet bound (kSubtitleRow): the game's quads cut the accents, the round
+// tops and the last column. Each quad grows, in place and at the same scale, to the whole cell of
+// the HD sheet up, down and to the right, and its V moves to that sheet's taller rows.
+void grow_subtitle_quads(gxc::DrawPlan& plan) {
+  constexpr size_t F = gxc::kVertexFloats, U = 6, V = 7;  // raw texcoord 0
+  constexpr float kUp = 1.f / 256.f, kRow = 26.f, kRight = 2.5f;
+  const size_t n = plan.vertices.size() / F, step = n % 4u == 0u ? 4u : n;
+  for (size_t g = 0; g + step <= n && step >= 3u; g += step) {
+    float* q = &plan.vertices[g * F];
+    float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+    for (size_t i = 0; i < step; ++i)
+      u0 = std::min(u0, q[i * F + U]), u1 = std::max(u1, q[i * F + U]), v0 = std::min(v0, q[i * F + V]),
+      v1 = std::max(v1, q[i * F + V]);
+    if (u1 - u0 < kUp || v1 - v0 < kUp)
+      continue;
+    // Position per unit of U and V, from the corners.
+    const float *c00 = nullptr, *c10 = nullptr, *c01 = nullptr;
+    for (size_t i = 0; i < step; ++i) {
+      const float* p = q + i * F;
+      const bool r = p[U] > (u0 + u1) * 0.5f, b = p[V] > (v0 + v1) * 0.5f;
+      (r ? (b ? c00 : c10) : (b ? c01 : c00)) = r && b ? c00 : p;
+    }
+    if (c00 == nullptr || c10 == nullptr || c01 == nullptr)
+      continue;
+    float du[3], dv[3];
+    for (int k = 0; k < 3; ++k)
+      du[k] = (c10[k] - c00[k]) / (u1 - u0), dv[k] = (c01[k] - c00[k]) / (v1 - v0);
+    const float row = std::floor((v0 + v1) * 0.5f * 256.f / kRow);
+    const float top = (row * kRow - float(gxc::kSubtitleTop) + 0.5f) / 256.f;
+    const float bottom = (row * kRow + float(gxc::kSubtitleRow - gxc::kSubtitleTop) - 0.5f) / 256.f;
+    for (size_t i = 0; i < step; ++i) {
+      float* p = q + i * F;
+      const float nu = p[U] > (u0 + u1) * 0.5f ? p[U] + kRight / 256.f : p[U];
+      const float nv = p[V] > (v0 + v1) * 0.5f ? bottom : top;
+      for (int k = 0; k < 3; ++k)
+        p[k] += du[k] * (nu - p[U]) + dv[k] * (nv - p[V]);
+      p[U] = nu;
+      p[V] = (row * float(gxc::kSubtitleRow) + float(gxc::kSubtitleTop) + nv * 256.f - row * kRow) * 4.f /
+             float(gxc::kSubtitleSheetH);
+    }
+  }
+}
+
 // vertRange/idxRange from the cache (cached = true) or from this frame's staging push (which may
 // also be copied into the cache). False: staging full, the draw is dropped.
 bool geom_place(const gxc::DrawPlan& plan, Range& vertRange, Range& idxRange, bool& cached) {
@@ -1823,13 +1866,14 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         // ~5 ms of allocation, zeroing and page faults, and the hook only redraws what changed in it.
         static std::vector<uint8_t> s_hd_font[2];  // 512 atlas / 256 subtitle sheet
         std::vector<uint8_t>& hd = s_hd_font[width == 512u ? 0 : 1];
-        hd.resize(size_t(width) * height * 64u);
+        const uint32_t hdH = width == 256u ? uint32_t(gxc::kSubtitleSheetH) : height * 4u;
+        hd.resize(size_t(width) * 4u * hdH * 4u);
         gxc::g_hd_font_atlas(decoded.data(), width, height, hd.data());
         decoded.swap(hd);
         hd_font_buf = &hd;
         own_replacement = true;
         up_w = width * 4u;
-        up_h = height * 4u;
+        up_h = hdH;
         level_count = 1;
       } else if (gxc::g_texture_replace != nullptr) {
         std::vector<uint8_t> repl;
@@ -2022,6 +2066,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
   std::array<wgpu::Sampler, 8> uberSamp;
 
   BindGroupRef textureBindGroup = 0;
+  bool subtitleSheet = false;  // the HD subtitle sheet is bound: grow_subtitle_quads
   if (plan.pipeline.shader.textured != 0) {
     // GX TX_SETMODE0 -> WebGPU sampler (wrap 0 clamp / 1 repeat / 2 mirror;
     // mag bit 4 linear; min 0-2 nearest, 4-6 linear).
@@ -2149,6 +2194,9 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         if (s_modes != nullptr)
           log_modes(plan.tex_address, plan.tex_width, plan.tex_height, plan.tex_format, plan.tex_mode0,
                     plan.tex_mode1, bound);
+        if (bound && plan.tex_width == 256u && plan.tex_height == 256u && plan.tex_format == 9u &&
+            bound->size.height == uint32_t(gxc::kSubtitleSheetH))
+          subtitleSheet = true;
         if (bound) {
           const auto sampler = make_sampler(
               plan.tex_uv_unit && lin ? plan.tex_mode0 & ~0xFu : plan.tex_mode0, plan.tex_mode1,
@@ -2224,7 +2272,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
 
   Range vertRange{}, idxRange{};
   bool geomCached = false;
-  if (!geom_place(plan, vertRange, idxRange, geomCached))
+  static thread_local gxc::DrawPlan s_grown;
+  if (subtitleSheet) {
+    s_grown = plan;
+    grow_subtitle_quads(s_grown);
+  }
+  if (!geom_place(subtitleSheet ? s_grown : plan, vertRange, idxRange, geomCached))
     return false;
   // Consecutive draws of one model mostly share their constants: reuse the last
   // uploaded range when the bytes match (per frame; ranges are frame-local).

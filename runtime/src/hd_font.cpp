@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -46,6 +47,7 @@ namespace gxruntime::gxcore {  // gxcore.hpp (not on the runtime's include path)
 using HdFontAtlasFn = bool (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
                                std::uint8_t* hd4x);
 extern HdFontAtlasFn g_hd_font_atlas;
+inline constexpr int kSubtitleRow = 36, kSubtitleTop = 8, kSubtitleSheetH = 9 * kSubtitleRow * 4;
 using HdFontCellsFn = const std::uint64_t* (*)(std::uint32_t* count);
 extern HdFontCellsFn g_hd_font_cells;
 std::vector<std::uint8_t> upscale_ui_4x(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
@@ -122,6 +124,7 @@ std::unique_ptr<PrivateFontCollection> g_fonts;
 std::unique_ptr<FontFamily> g_nunito;
 #endif
 float g_capH = 1.f, g_base = 0.f;  // Nunito 'H' at em 100: cap height, baseline
+float g_stem = 0.f, g_xH = 0.f;    // Nunito at em 100: stroke width ('I'), height of 'x'
 
 // Nunito's 1 stands on a foot; the game's 1 is a narrow quad. Fitted into it the whole glyph was
 // squeezed sideways and the stem drawn as a hairline. Instead the 1 keeps Nunito's stroke (never
@@ -143,11 +146,125 @@ void ShortenFoot(Pts& pts) {
             if (*q.y[i] > band)
                 *q.x[i] = c + (*q.x[i] - c) * kFoot;
 }
+// Nunito's r: the notch between its stem and its arm goes down a quarter of the letter and reads as a
+// black cut at the game's size. Its bottom is raised to just under the top of the stem: only the
+// outer edge moves (the corner by the stem and the start of the arm's upper curve), never the
+// curve under the arm. Heights from the bottom of 'H', em 100.
+template <typename Pts>
+void FillNotch(Pts& pts) {
+    constexpr float kFrom = 37.75f, kTo = 46.85f, kNew = 44.6f, kRise = 3.5f, kStem = 16.9f, kArm = 4.9f;
+    for (auto& q : pts)
+        for (int i = 0; i < q.n; ++i) {
+            const float h = g_base - *q.y[i], x = *q.x[i];
+            if (std::fabs(h - kFrom) < 0.4f && x > 15.f && x < 18.f) {  // the corner
+                *q.x[i] = kStem, *q.y[i] = g_base - kNew;
+                continue;
+            }
+            // the upper curve, up to where it is level with the top of the stem
+            const float t = (h - kFrom) / (kTo - kFrom);
+            if (t < 0.1f || t > 1.03f || x < 16.95f || x > 22.f || (x >= 18.f && h < 43.f))
+                continue;
+            *q.x[i] = kStem + kArm * t * (0.65f + 0.35f * t);
+            *q.y[i] = g_base - (kNew + kRise * t);
+        }
+}
 struct PtRef {
     int n;
     float* x[3];
     float* y[3];
 };
+
+// The letter fitted into the game's: squeezed or widened to its ink, and what goes under the line
+// the quads show brought up. Scaling the outline would scale the stroke with it (W, w and m came
+// out thin, r and q thick, the hook of j and g flat), so the outline is moved and then each edge is
+// pushed along its normal by what the scale took from the stroke: every letter keeps Nunito's.
+// c: closed contours in drawing order (control points included), px from the letter's centre
+// and the baseline (y down). Notas: docs/notas_codigo.md#hd_font-stroke
+struct OutlinePt {
+    float *x, *y;
+};
+using Outline = std::vector<std::vector<OutlinePt>>;
+// up: height scale over the baseline (accented letters in a cell without room for the accent).
+void FitOutline(Outline& c, int code, float width, float target, float stem, float xH, float botLim, float up) {
+    float sx = target / width;
+    if (width < stem * 1.6f)  // a lone bar (I, l, i, !): never wider than its own stroke
+        sx = std::min(sx, 1.f);
+    else if (target > stem * 1.6f)
+        sx = (target - stem) / (width - stem);
+    const bool keep = width >= stem * 1.6f && target > stem * 1.6f;
+    float bottom = 0.f;
+    for (const auto& k : c)
+        for (const OutlinePt& q : k)
+            bottom = std::max(bottom, *q.y);
+    // g, j and the inverted question mark: brought up from the top of the lowercase, or the hook has no
+    // room under the baseline.
+    const bool hook = code == 'g' || code == 'j' || code == 0xBF;
+    const float y0 = hook ? -xH : 0.f;
+    float sy = 1.f;
+    if (bottom > botLim + 0.5f)
+        sy = hook ? (botLim - y0 - stem * 0.5f) / (bottom - y0 - stem * 0.5f) : botLim / bottom;
+    // Squeezed under 0.7 (the disc's AE is half as wide) whole strokes would run into each other.
+    const float bStem = sx < 0.7f ? stem * 0.5f : stem;
+    float area = 0.f;  // of the largest contour: which side of an edge is the outside
+    for (const auto& k : c) {
+        float a = 0.f;
+        for (size_t i = 0; i < k.size(); ++i) {
+            const OutlinePt &q = k[i], &n = k[(i + 1) % k.size()];
+            a += *q.x * *n.y - *n.x * *q.y;
+        }
+        if (std::fabs(a) > std::fabs(area))
+            area = a;
+    }
+    const float side = area < 0.f ? -1.f : 1.f;
+    struct V {
+        float x, y;
+    };
+    for (size_t j = 0; j < c.size(); ++j) {
+        auto& k = c[j];
+        const float st = bStem;
+        const size_t n = k.size();
+        std::vector<V> from(n), to(n);
+        for (size_t i = 0; i < n; ++i) {
+            from[i] = {*k[i].x, *k[i].y};
+            to[i] = {from[i].x * sx, from[i].y > y0 ? y0 + (from[i].y - y0) * sy : from[i].y * up};
+        }
+        // Outward normal of the moved edge a -> b, and how far to push it.
+        const auto edge = [&](size_t a, size_t b, V& nv) {
+            const float dx = from[b].x - from[a].x, dy = from[b].y - from[a].y, l = std::hypot(dx, dy);
+            const float ex = to[b].x - to[a].x, ey = to[b].y - to[a].y, m = std::max(std::hypot(ex, ey), 1e-6f);
+            nv = {side * ey / m, -side * ex / m};
+            const float ky = (from[a].y + from[b].y) * 0.5f <= y0 ? up : hook ? sy : 1.f;
+            return st * 0.5f * (1.f - 1.f / std::hypot(dy / l / sx, dx / l / ky));
+        };
+        const auto apart = [&](size_t a, size_t b) {
+            return std::hypot(from[a].x - from[b].x, from[a].y - from[b].y) > 1e-3f;
+        };
+        for (size_t i = 0; i < n; ++i) {
+            V out = to[i];
+            size_t a = i, b = i;
+            for (size_t t = 1; t < n && !apart(i, a); ++t)
+                a = (i + n - t) % n;
+            for (size_t t = 1; t < n && !apart(i, b); ++t)
+                b = (i + t) % n;
+            if (keep && apart(i, a) && apart(i, b)) {
+                V u, v;
+                const float du = edge(a, i, u), dv = edge(i, b, v);
+                const float det = u.x * v.y - u.y * v.x;
+                if (std::fabs(det) > 0.25f) {
+                    out.x += (du * v.y - dv * u.y) / det;
+                    out.y += (dv * u.x - du * v.x) / det;
+                } else {
+                    const float l = std::max(std::hypot(u.x + v.x, u.y + v.y), 0.5f), d = (du + dv) * 0.5f;
+                    out.x += (u.x + v.x) / l * d, out.y += (u.y + v.y) / l * d;
+                }
+            }
+            // sharp corners of a very squeezed letter: no spikes
+            const float ox = out.x - to[i].x, oy = out.y - to[i].y, len = std::hypot(ox, oy), most = st * 0.5f;
+            const float f = len > most ? most / len : 1.f;
+            *k[i].x = to[i].x + ox * f, *k[i].y = to[i].y + oy * f;
+        }
+    }
+}
 
 std::mutex g_mutex;
 std::unordered_map<uint64_t, std::vector<uint8_t>> g_drawn;   // (letter, ink span) -> 96x96 alpha
@@ -351,6 +468,12 @@ void Init() {
     RectF b;
     p.GetBounds(&b);
     g_capH = b.Height, g_base = b.Y + b.Height;
+    for (const wchar_t* t : {L"I", L"x"}) {
+        p.Reset();
+        p.AddString(t, 1, g_nunito.get(), FontStyleRegular, 100.f, PointF(0, 0), StringFormat::GenericTypographic());
+        p.GetBounds(&b);
+        (*t == L'I' ? g_stem : g_xH) = *t == L'I' ? b.Width : g_base - b.Y;
+    }
     BuildRefs();
     g_ready = !g_refs.empty() && g_capH > 1.f;
     Log("hd font: Nunito, %zu letras de referencia%s", g_refs.size(), g_ready ? "" : " (Arial no disponible)");
@@ -573,6 +696,8 @@ void Init() {
     }
     const Box b = TtBounds(TtGlyph(g_nunito, 'H', 100.f, 0.f, 0.f));
     g_capH = b.h, g_base = b.y + b.h;
+    g_stem = TtBounds(TtGlyph(g_nunito, 'I', 100.f, 0.f, 0.f)).w;
+    g_xH = g_base - TtBounds(TtGlyph(g_nunito, 'x', 100.f, 0.f, 0.f)).y;
     BuildRefs();
     g_ready = !g_refs.empty() && g_capH > 1.f;
     Log("hd font: Nunito, %zu letras de referencia%s", g_refs.size(), g_ready ? "" : " (Liberation Sans no disponible)");
@@ -681,7 +806,7 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             p.GetBounds(&b);
         }
     }
-    if (code == '1') {
+    if (code == '1' || code == 'r') {
         if (const INT n = p.GetPointCount(); n > 0) {
             std::vector<PointF> pts(static_cast<size_t>(n));
             std::vector<BYTE> types(static_cast<size_t>(n));
@@ -690,7 +815,10 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             std::vector<PtRef> refs;
             for (PointF& q : pts)
                 refs.push_back({1, {&q.X}, {&q.Y}});
-            ShortenFoot(refs);
+            if (code == '1')
+                ShortenFoot(refs);
+            else
+                FillNotch(refs);
             SetPathPoints(p, pts, types);
             p.GetBounds(&b);
         }
@@ -712,38 +840,37 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
         const float topLim = topHd > 0 ? float(topHd) : 1.f;
         const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
-        // Accents: shrink about the baseline until the top fits. A letter without accent that is
-        // only too tall (Nunito's l, d, b, k rise above its capitals) is squeezed in height alone:
+        // A letter without accent that is only too tall (Nunito's l, d, b, k rise above its capitals) is squeezed in height alone:
         // shrinking it whole left l as a thin bar the height of an I.
         const float top = base + (b.Y - g_base) * scale;
-        float k = 1.f;
-        if (top < topLim)
+        float k = 1.f, up = 1.f;
+        if (code >= 0x80) {
+            // Accents: only the height shrinks, and the stroke stays (FitOutline).
+            const float half = g_stem * scale * 0.5f;
+            if (top < topLim)
+                up = std::max((base - topLim - half) / (base - top - half), std::min(1.f, AccentFloor(code)));
+        } else if (top < topLim) {
             k = (base - topLim) / (base - top);
-        if (code >= 0x80)
-            k = std::max(k, std::min(1.f, AccentFloor(code)));
+        }
         Matrix mx;
-        mx.Translate(cx, base);
-        const float kx = code < 0x80 ? 1.f : k;
-        mx.Scale(scale * sx * kx, scale * k);
+        mx.Scale(scale, scale * k);
         mx.Translate(-(b.X + b.Width * 0.5f), -g_base);
         p.Transform(&mx);
-        // Descenders: squeeze only what is under the baseline (control points included, so the
-        // curves stay inside too).
         if (const INT n = p.GetPointCount(); n > 0) {
             std::vector<PointF> pts(static_cast<size_t>(n));
             std::vector<BYTE> types(static_cast<size_t>(n));
             p.GetPathPoints(pts.data(), n);
             p.GetPathTypes(types.data(), n);
-            float bottom = base;
-            for (const PointF& q : pts)
-                bottom = std::max(bottom, q.Y);
-            if (bottom > botLim) {
-                const float f = (botLim - base) / (bottom - base);
-                for (PointF& q : pts)
-                    if (q.Y > base)
-                        q.Y = base + (q.Y - base) * f;
-                SetPathPoints(p, pts, types);
+            Outline o;
+            for (size_t i = 0; i < pts.size(); ++i) {
+                if (o.empty() || (types[i] & PathPointTypePathTypeMask) == PathPointTypeStart)
+                    o.emplace_back();
+                o.back().push_back({&pts[i].X, &pts[i].Y});
             }
+            FitOutline(o, code, natural, natural * sx, g_stem * scale, g_xH * scale * k, botLim - base, up);
+            for (PointF& q : pts)
+                q.X += cx, q.Y += base;
+            SetPathPoints(p, pts, types);
         }
         Bitmap bmp(W, H, PixelFormat32bppARGB);
         Graphics g(&bmp);
@@ -787,11 +914,14 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             b = TtBounds(p);
         }
     }
-    if (code == '1') {  // see ShortenFoot
+    if (code == '1' || code == 'r') {  // see ShortenFoot, FillNotch
         std::vector<PtRef> refs;
         for (PathV& v : p)
             refs.push_back({3, {&v.x, &v.cx, &v.cx1}, {&v.y, &v.cy, &v.cy1}});
-        ShortenFoot(refs);
+        if (code == '1')
+            ShortenFoot(refs);
+        else
+            FillNotch(refs);
         b = TtBounds(p);
     }
     if (b.w > 0.f && b.h > 0.f) {
@@ -807,34 +937,35 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
         const float topLim = topHd > 0 ? float(topHd) : 1.f;
         const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
-        // Accents: shrink about the baseline until the top fits. A letter without accent that is
-        // only too tall (Nunito's l, d, b, k rise above its capitals) is squeezed in height alone:
+        // A letter without accent that is only too tall (Nunito's l, d, b, k rise above its capitals) is squeezed in height alone:
         // shrinking it whole left l as a thin bar the height of an I.
         const float top = base + (b.y - g_base) * scale;
-        float k = 1.f;
-        if (top < topLim)
+        float k = 1.f, up = 1.f;
+        if (code >= 0x80) {
+            // Accents: only the height shrinks, and the stroke stays (FitOutline).
+            const float half = g_stem * scale * 0.5f;
+            if (top < topLim)
+                up = std::max((base - topLim - half) / (base - top - half), std::min(1.f, AccentFloor(code)));
+        } else if (top < topLim) {
             k = (base - topLim) / (base - top);
-        if (code >= 0x80)
-            k = std::max(k, std::min(1.f, AccentFloor(code)));
-        const float kx = code < 0x80 ? 1.f : k;
-        const float mx = scale * sx * kx, my = scale * k, ox = b.x + b.w * 0.5f;
-        float bottom = base;
-        for (PathV& v : p) {
-            v.x = cx + (v.x - ox) * mx, v.cx = cx + (v.cx - ox) * mx, v.cx1 = cx + (v.cx1 - ox) * mx;
-            v.y = base + (v.y - g_base) * my, v.cy = base + (v.cy - g_base) * my, v.cy1 = base + (v.cy1 - g_base) * my;
-            bottom = std::max(bottom, v.y);
-            if (v.type == STBTT_vcurve || v.type == STBTT_vcubic)
-                bottom = std::max(bottom, v.cy);
-            if (v.type == STBTT_vcubic)
-                bottom = std::max(bottom, v.cy1);
         }
-        // Descenders: squeeze only what is under the baseline (control points included).
-        if (bottom > botLim) {
-            const float f = (botLim - base) / (bottom - base);
-            for (PathV& v : p)
-                for (float* y : {&v.y, &v.cy, &v.cy1})
-                    if (*y > base)
-                        *y = base + (*y - base) * f;
+        const float mx = scale, my = scale * k, ox = b.x + b.w * 0.5f;
+        Outline o;
+        for (PathV& v : p) {
+            v.x = (v.x - ox) * mx, v.cx = (v.cx - ox) * mx, v.cx1 = (v.cx1 - ox) * mx;
+            v.y = (v.y - g_base) * my, v.cy = (v.cy - g_base) * my, v.cy1 = (v.cy1 - g_base) * my;
+            if (o.empty() || v.type == STBTT_vmove)
+                o.emplace_back();
+            if (v.type == STBTT_vcurve || v.type == STBTT_vcubic)
+                o.back().push_back({&v.cx, &v.cy});
+            if (v.type == STBTT_vcubic)
+                o.back().push_back({&v.cx1, &v.cy1});
+            o.back().push_back({&v.x, &v.y});
+        }
+        FitOutline(o, code, natural, natural * sx, g_stem * scale, g_xH * scale * k, botLim - base, up);
+        for (PathV& v : p) {
+            v.x += cx, v.cx += cx, v.cx1 += cx;
+            v.y += base, v.cy += base, v.cy1 += base;
         }
         TtFill(p, W, H, a.data());
     }
@@ -847,12 +978,18 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
 // three sheets hold cp1252 0x20..0xFF in order. The texture is recognised by its ink matching the
 // disc file, and each glyph box is redrawn with Nunito at 4x (the marker line is kept).
 constexpr int kSheet = 256, kRow = 26;
+// The game's quads show rows 2 to 23.5 of the 26 and stop 3 columns before the next letter: accents, round
+// tops and the right end of w, v, G are cut (in the original too). The HD sheet has rows of 36, with
+// the letter 8 lower, and the renderer grows the quads to match. Notas: docs/notas_codigo.md#hd_font-subtitle-rows
+constexpr int kSubRow = gxruntime::gxcore::kSubtitleRow, kSubTop = gxruntime::gxcore::kSubtitleTop,
+              kSubH4 = gxruntime::gxcore::kSubtitleSheetH;
 struct Sheet {
     std::vector<uint8_t> ink;  // alpha > 0, 256x256
     std::vector<uint8_t> red;  // marker dots
     std::vector<uint8_t> grey; // letter coverage (the antialiased grey), 0 on markers (PC menu)
     int first = 0;             // cp1252 code of its first glyph
     std::vector<uint8_t> hd;   // 4x alpha, built once
+    std::vector<uint8_t> tall;  // the same with rows of kSubRow (subtitles)
 };
 std::vector<Sheet> g_sheets;
 int g_sheetCap = 3, g_sheetBase = 20;  // from the 'H' of sheet 0
@@ -969,7 +1106,9 @@ std::vector<std::array<int, 3>> Boxes(const Sheet& sh) {
 void BuildSheet(Sheet& sh) {
     const int H4 = kSheet * kScale;
     sh.hd.assign(size_t(H4) * H4, 0);
+    sh.tall.assign(size_t(H4) * kSubH4, 0);
     const auto boxes = Boxes(sh);
+    std::map<int, std::array<int, 3>> ink;  // letter -> box, ink span
     for (size_t i = 0; i < boxes.size(); ++i) {
         const auto [bx0, bx1, y0] = boxes[i];
         const unsigned char byte = (unsigned char)(sh.first + int(i));
@@ -988,6 +1127,21 @@ void BuildSheet(Sheet& sh) {
                     x0 = std::min(x0, x - bx0), x1 = std::max(x1, x - bx0);
         if (x1 < 0)
             continue;
+        ink[wc] = {int(i), x0, x1};
+    }
+    // Mirrored letters get the same width: the narrower of the two in the game's font (its q is
+    // wider than its p).
+    for (const auto& [l, m] : {std::pair<int, int>{'p', 'q'}, {'b', 'd'}}) {
+        const auto a = ink.find(l), b = ink.find(m);
+        if (a == ink.end() || b == ink.end())
+            continue;
+        const int w = std::min(a->second[2] - a->second[1], b->second[2] - b->second[1]);
+        a->second[2] = a->second[1] + w;  // each on its stem: p, b on the left, q, d on the right
+        b->second[1] = b->second[2] - w;
+    }
+    for (const auto& [wc, g] : ink) {
+        const auto [i, x0, x1] = g;
+        const auto [bx0, bx1, y0] = boxes[size_t(i)];
         // The game's quads show rows 2 to 23.5 of the 26 (row 0: markers; measured in game).
         const std::vector<uint8_t>& a =
             Draw(wc, x0, x1, g_sheetCap, g_sheetBase, bx1 - bx0, kRow, 2 * kScale, 23 * kScale + 1);
@@ -995,6 +1149,12 @@ void BuildSheet(Sheet& sh) {
         for (int y = kScale; y < kRow * kScale; ++y)  // below the marker line
             for (int x = 0; x < W; ++x)
                 sh.hd[size_t(y0 * kScale + y) * H4 + bx0 * kScale + x] = a[size_t(y) * W + x];
+        // The subtitles' sheet: the whole letter, nothing shrunk (kSubRow).
+        const std::vector<uint8_t>& t = Draw(wc, x0, x1, g_sheetCap + kSubTop, g_sheetBase + kSubTop, bx1 - bx0,
+                                             kSubRow, 1, kSubRow * kScale - 1);
+        const int ty = y0 / kRow * kSubRow * kScale;
+        for (int y = 0; y < kSubRow * kScale; ++y)
+            std::memcpy(&sh.tall[size_t(ty + y) * H4 + bx0 * kScale], &t[size_t(y) * W], size_t(W));
     }
 }
 
@@ -1061,21 +1221,13 @@ bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
             if (!sh.ink[i] && !sh.red[i])
                 ++empty, opaque += lo[size_t(i) * 4 + 3] > 128;
         const bool opaqueBg = opaque * 2 > empty;
-        const int H4 = kSheet * kScale;
-        for (int y = 0; y < H4; ++y) {
-            if ((y / kScale) % kRow == 0) {  // marker line (never shown): the original, enlarged
-                for (int x = 0; x < H4; ++x)
-                    std::memcpy(&hd4x[(size_t(y) * H4 + x) * 4], &lo[(size_t(y / kScale) * kSheet + x / kScale) * 4], 4);
-                continue;
-            }
-            for (int x = 0; x < H4; ++x) {
-                uint8_t* o = &hd4x[(size_t(y) * H4 + x) * 4];
-                const uint8_t a = sh.hd[size_t(y) * H4 + x];
-                if (opaqueBg)
-                    o[0] = o[1] = o[2] = a, o[3] = 255;
-                else
-                    o[0] = o[1] = o[2] = 255, o[3] = a;
-            }
+        for (size_t i = 0; i < sh.tall.size(); ++i) {
+            uint8_t* o = &hd4x[i * 4];
+            const uint8_t a = sh.tall[i];
+            if (opaqueBg)
+                o[0] = o[1] = o[2] = a, o[3] = 255;
+            else
+                o[0] = o[1] = o[2] = 255, o[3] = a;
         }
         return true;
     }
