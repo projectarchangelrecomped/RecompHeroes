@@ -34,7 +34,7 @@ constexpr Action kActions[] = {
     {"a", "Saltar", PAD_BUTTON_A, -1, SDL_SCANCODE_J,
      {SDL_SCANCODE_A, SDL_SCANCODE_SPACE, SDL_SCANCODE_END}, kLeft, with(kRight, MS_BUTTON_LEFT)},
     {"b", "Acción", PAD_BUTTON_B, -1, SDL_SCANCODE_K,
-     {SDL_SCANCODE_X, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_DELETE}, kRight, kRight},
+     {SDL_SCANCODE_X, SDL_SCANCODE_DELETE}, kRight, kRight},  // Esc too in the PC release: here it pauses
     {"x", "Formación siguiente", PAD_BUTTON_X, -1, SDL_SCANCODE_U,
      {SDL_SCANCODE_D, SDL_SCANCODE_B, SDL_SCANCODE_HOME}, kWheelDown, kWheelDown},
     {"y", "Formación anterior", PAD_BUTTON_Y, -1, SDL_SCANCODE_I,

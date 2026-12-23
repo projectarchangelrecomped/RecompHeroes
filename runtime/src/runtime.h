@@ -79,6 +79,7 @@ void RegisterNativeFunc(uint32_t address, PPCFunc* func);  // a guest address th
 void CallGuest(PPCContext& ctx, uint32_t address);
 const char* SymbolName(uint32_t address);
 bool StageLoaded();                // a level (stageNND REL) is linked
+bool StagePlaying();               // the player is playing it: the game would let it pause
 bool MovieLoaded();
 bool RelLoaded(const char* name);  // that REL is linked (not stale)
 void ApplyHudMode();               // HUD at the edges only while a level is loaded

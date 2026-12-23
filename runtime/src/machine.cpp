@@ -231,6 +231,11 @@ bool StageLoaded() {
     return false;
 }
 
+bool StagePlaying() {
+    constexpr uint32_t kActionMode = 0x8029C31Cu, kActionPause = 0x8029C330u;  // ACTION: 5 play; pausing allowed
+    return StageLoaded() && Read32(kActionMode) == 5u && Read32(kActionPause) != 0u;
+}
+
 bool RelLoaded(const char* name) {
     for (const ActiveRel& r : g_active_rels)
         if (!r.stale && std::strcmp(r.module->name, name) == 0)

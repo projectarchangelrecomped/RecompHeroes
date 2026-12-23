@@ -179,7 +179,7 @@ void add_bindings(PADStatus& status, const Context context, const bool* keys, co
   // Pressed, with everything it needs held.
   const auto active = [&](const PADPcBinding& b) {
     if (b.input > 0)
-      return down(b.input) && !(paused && (b.input == SDL_SCANCODE_ESCAPE || b.input == SDL_SCANCODE_BACKSPACE));
+      return down(b.input) && b.input != SDL_SCANCODE_ESCAPE && !(paused && b.input == SDL_SCANCODE_BACKSPACE);
     if ((b.held & ~held) != 0u)
       return false;
     if (b.input == PAD_KEY_WHEEL_UP || b.input == PAD_KEY_WHEEL_DOWN)

@@ -222,6 +222,7 @@ void PADSetKeyboardActive(u32 port, BOOL active);
    (the pause menu as on the GameCube: START chooses). */
 #define PAD_MENU_ADD_KEYS 0x200u
 void PADSetMenuScheme(u32 mask);
+void PADSetEscPauses(BOOL on);  // a stage is being played: a new press of Esc on the keyboard is START
 BOOL PADTakeMenuBack(u32 port);  // Esc / Backspace pressed since the last call, whatever the remap
 BOOL PADFixedUpHeld(u32 port);  // the menus' D-pad up (Up arrow) held, whatever the remap
 /* That layout for the controller on `port` ([PAD_BUTTON_COUNT]), NULL without one. The caller holds the

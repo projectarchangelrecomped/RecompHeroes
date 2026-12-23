@@ -297,7 +297,9 @@ Restart, Quit in the five languages) and set side by side, so the word uses the 
 shading. Nothing of the disc is shipped. The 2-player pause menu (split screen, game_disp2) uses
 the same art and the same cursor function: it gets the Options line too.
 
-Keys: in the stages Enter is always START, so it opens the pause and chooses; Esc / Backspace close it from any
+Keys: in the stages Enter is always START, so it opens the pause and chooses. Esc opens it too while the stage is
+being played (PADSetEscPauses: a new press, so the Esc that closes the pause does not open it again; the PC
+release's Esc for the action is left out). Esc / Backspace close it from any
 line, whatever the Controls mapping (PADTakeMenuBack, PAD_MENU_ADD_KEYS). On a controller START chooses, as on
 the GameCube; pause_modern makes A choose and Back / START close.
 

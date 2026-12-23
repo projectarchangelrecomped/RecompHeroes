@@ -254,6 +254,7 @@ void SiLatchPads() {
         PcControlsBefore();    // Controles: the PC release's keys and mouse
         PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
         PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
+        PADSetEscPauses(!menu && !pause && StagePlaying());
         dol_platform_pad_read(pads);
         connected = ConnectedMask(pads);
         for (uint32_t ch = 0; ch < 4; ch++)
