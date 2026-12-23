@@ -117,6 +117,7 @@ struct Entry {
     bool same_prev = false;  // plans_same_state with the draw recorded just before (record_plan, data still hot)
     bool smoved = false;     // sampled positions moved since its partner, same layout (pair_frames; for morphs)
     std::uint32_t bm = 0, fm = 0;  // blend_mask against blend_src / mfix (draw_first, heads)
+    std::uint64_t tx = 0;          // how its texture matrices blend, a byte per texgen (tex_modes; draw_first, heads)
 };
 
 // Texels copied when the frame was recorded (see snap_textures).
@@ -1881,7 +1882,8 @@ inline void lerp_n(float* out, const float* a, const float* b, std::size_t n, fl
         out[i] = a[i] + (b[i] - a[i]) * t;
 }
 
-// Texture matrices: a scroll that wrapped (offset jumped back by a whole repeat) keeps the new value.
+// Matrices picked per vertex (rows 30-63): a scroll that wrapped (offset jumped back by a whole repeat) keeps the
+// new value. The ones of each texgen: tex_modes.
 inline void lerp_wrap(float* out, const float* a, const float* b, std::size_t n, float t) {
     for (std::size_t i = 0; i < n; ++i)
         out[i] = std::fabs(b[i] - a[i]) > 0.5f ? b[i] : a[i] + (b[i] - a[i]) * t;
@@ -1897,7 +1899,6 @@ enum : std::uint32_t {
     kBmPnHi = 1u << 2,    // rows 3-5
     kBmClose = 1u << 3,   // rows 3-5 within 0.5 (matrices_only)
     kBmProj = 1u << 4,
-    kBmTex = 1u << 5,
     kBmTm0 = 1u << 6,     // transform matrices rows 0-29
     kBmTm1 = 1u << 7,     // rows 30-63
     kBmLight = 1u << 8,   // + l: light l position/direction
@@ -1921,7 +1922,6 @@ std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexS
         close = std::fabs((&a.posnormalmatrix[0][0])[k] - (&b.posnormalmatrix[0][0])[k]) < 0.5f;
     m |= close ? kBmClose : 0u;
     m |= diff(&a.projection[0][0], &b.projection[0][0], 16) ? kBmProj : 0u;
-    m |= diff(&a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4) ? kBmTex : 0u;
     m |= diff(&a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4) ? kBmTm0 : 0u;
     m |= diff(&a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4) ? kBmTm1 : 0u;
     for (int l = 0; l < 8; ++l)
@@ -2071,8 +2071,6 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
         lerp_n(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, t);
     if (matrices_only)
         return;
-    if (m & kBmTex)
-        lerp_wrap(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, t);
     if (m & kBmTm0) {
         lerp_n(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, t);
         blend_turns(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 10, t);
@@ -2090,10 +2088,13 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
 // ---- Blending with the camera turning ----
 // Notas: docs/notas_codigo.md#aurora_interp-camera-turn
 Affine g_view_t{};  // the latest view space -> the camera's at this present's alpha (begin_blend)
+Affine g_view_t_inv{};
 
 void begin_blend(float t) {
-    if (g_cam_ok)
-        screw_at(screw_of(g_cam_inv), 1.0 - double(t), g_view_t);
+    if (!g_cam_ok)
+        return;
+    screw_at(screw_of(g_cam_inv), 1.0 - double(t), g_view_t);
+    affine_inverse(g_view_t.m, g_view_t_inv);
 }
 
 inline void rows_mul(const Affine& c, const float* a, float* o, bool move) {
@@ -2195,7 +2196,127 @@ void blend_turning(gxc::VertexShaderConstants& out, const gxc::VertexShaderConst
 // The previous-frame draw an entry blends from: its partner, else a borrowed one (matrices only).
 inline int blend_src(const Entry& e) { return e.prev >= 0 ? e.prev : e.mprev; }
 
-// Entry::bm / fm for a draw drawn blended (draw_first, each head once per game frame).
+// ---- Texture matrices ----
+// Notas: docs/notas_codigo.md#aurora_interp-texture-matrices
+enum : std::uint32_t {  // Entry::tx, per texgen
+    kTxLatest = 0,      // equal in both frames, or a jump
+    kTxLerp = 1,
+    kTxNormal = 2,      // placed by the normal as seen (reflections): follows the drawn normal
+    kTxPlaced = 3,      // projected onto a surface that moves (shadow maps): follows both
+    kTxWrapS = 4,       // << 2 bits: how the texture goes on along s / t (GX: 0 clamped, 1 repeated, 2 mirrored);
+    kTxWrapT = 16,      // whole periods are not motion (a scroll starting over)
+};
+
+inline Affine rows_of(const float (*r)[4]) {
+    Affine o;
+    std::memcpy(o.m, r, sizeof o.m);
+    return o;
+}
+
+// t * m^-1: a texture matrix taken off its object's (m: position, or normal without its 4th column).
+bool tex_off(const float (*t)[4], const float (*m)[4], bool normal, Affine& o) {
+    Affine s = rows_of(m), inv;
+    if (normal)
+        s.m[0][3] = s.m[1][3] = s.m[2][3] = 0.f;
+    if (!affine_inverse(s.m, inv))
+        return false;
+    affine_mul(t, inv, o);
+    return true;
+}
+
+std::uint32_t tex_mode(const Entry& e, const gxc::DrawPlan& q, std::uint32_t g) {
+    const auto& key = e.plan.pipeline.shader;
+    const auto& gen = key.tex_gens[g];
+    if (gen.enabled == 0 || (key.has_tex_mtx_idx != 0 && (key.tex_mtx_idx_mask >> g & 1u) != 0u))
+        return kTxLatest;
+    const auto &b = e.plan.constants, &a = q.constants;
+    const float (*ta)[4] = &a.texmatrices[3 * g];
+    const float (*tb)[4] = &b.texmatrices[3 * g];
+    const bool same = std::memcmp(ta, tb, 12 * sizeof(float)) == 0;
+    const bool whole = key.has_pos_mtx_idx == 0 && !e.rsnap;  // one matrix places all of it
+    if (gen.sourcerow == 1 && whole) {
+        Affine off, was, nrm = rows_of(&a.posnormalmatrix[3]);
+        nrm.m[0][3] = nrm.m[1][3] = nrm.m[2][3] = 0.f;
+        if (tex_off(tb, &b.posnormalmatrix[3], true, off)) {
+            affine_mul(off.m, nrm, was);
+            bool follows = true;
+            for (int k = 0; k < 8 && follows; ++k)
+                follows = std::fabs((&was.m[0][0])[k] - (&ta[0][0])[k]) < 2e-3f;
+            if (follows)
+                return kTxNormal;
+        }
+    }
+    if (same)
+        return kTxLatest;
+    // The texture this texgen places, and how it goes on past its edges.
+    std::uint32_t map = g;
+    for (std::uint32_t n = 0; n < key.num_tev_stages; ++n) {
+        if (key.tev_stages[n].tevorders_enable != 0 && key.tev_stages[n].tevorders_texcoord == g) {
+            map = key.tev_stages[n].tevorders_texmap & 7u;
+            break;
+        }
+    }
+    const auto& tx = e.plan.textures[map];
+    const std::uint32_t wrap = tx.valid ? tx.mode0 : e.plan.tex_mode0;
+    const std::uint32_t mode = kTxLerp | (wrap & 3u) * kTxWrapS | (wrap >> 2 & 3u) * kTxWrapT;
+    if (gen.sourcerow != 0)
+        return mode;
+    if ((wrap & 15u) == 0u) {  // one image on a surface: another one now, or thrown elsewhere, is no motion
+        if (tx.valid && q.textures[map].valid && tx.address != q.textures[map].address)
+            return kTxLatest;
+        for (int r = 0; r < 2; ++r) {
+            const float *x = ta[r], *y = tb[r];
+            const float xx = x[0] * x[0] + x[1] * x[1] + x[2] * x[2], yy = y[0] * y[0] + y[1] * y[1] + y[2] * y[2];
+            const float xy = x[0] * y[0] + x[1] * y[1] + x[2] * y[2], d = y[3] - x[3];
+            if (d * d > g_snap_dist * g_snap_dist * std::max(xx, yy) || (xy < 0.f && (e.bm & kBmStill) != 0u))
+                return kTxLatest;
+        }
+    }
+    if (whole && (e.bm & (kBmTurn | kBmStill)) == kBmTurn)
+        return mode - kTxLerp + kTxPlaced;
+    return mode;
+}
+
+void blend_tex(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b,
+               float t, std::uint64_t modes) {
+    for (std::uint32_t g = 0; modes != 0u; ++g, modes >>= 8) {
+        const std::uint32_t mode = std::uint32_t(modes & 3u);
+        if (mode == kTxLatest)
+            continue;
+        const float (*tb)[4] = &b.texmatrices[3 * g];
+        float (*to)[4] = &out.texmatrices[3 * g];
+        if (mode == kTxNormal) {
+            Affine off, n = rows_of(&out.posnormalmatrix[3]), o;
+            n.m[0][3] = n.m[1][3] = n.m[2][3] = 0.f;
+            if (tex_off(tb, &b.posnormalmatrix[3], true, off)) {
+                affine_mul(off.m, n, o);
+                std::memcpy(to, o.m, sizeof o.m);
+            }
+            continue;
+        }
+        Affine ta = rows_of(&a.texmatrices[3 * g]);
+        for (int r = 0; r < 2; ++r)
+            if (const auto w = float(modes / (r == 0 ? kTxWrapS : kTxWrapT) & 3u); w > 0.f)
+                ta.m[r][3] += w * std::round((tb[r][3] - ta.m[r][3]) / w);
+        Affine was, now, obj, mid, o;
+        if (mode == kTxPlaced) {
+            // Off its surface in both frames (in the latest view space), blended there, and onto the surface
+            // where it is drawn now.
+            Affine pa;
+            rows_mul(g_cam, a.posnormalmatrix[0], pa.m[0], true);
+            rows_mul(g_view_t_inv, out.posnormalmatrix[0], obj.m[0], true);
+            if (tex_off(ta.m, pa.m, false, was) && tex_off(tb, b.posnormalmatrix, false, now)) {
+                lerp_n(mid.m[0], was.m[0], now.m[0], 12, t);
+                affine_mul(mid.m, obj, o);
+                std::memcpy(to, o.m, sizeof o.m);
+                continue;
+            }
+        }
+        lerp_n(to[0], ta.m[0], tb[0], 12, t);
+    }
+}
+
+// Entry::bm / fm / tx for a draw drawn blended (draw_first, each head once per game frame).
 void set_blend_masks(Entry& e) {
     const int s = blend_src(e);
     const auto mask = [&](int j) {
@@ -2204,6 +2325,10 @@ void set_blend_masks(Entry& e) {
     };
     e.bm = s >= 0 ? mask(s) : 0u;
     e.fm = e.mfix >= 0 ? mask(e.mfix) : 0u;
+    e.tx = 0u;
+    if (e.prev >= 0)
+        for (std::uint32_t g = 0; g < 8u; ++g)
+            e.tx |= std::uint64_t(tex_mode(e, g_prev->e[e.prev].plan, g)) << (8u * g);
 }
 
 // Blended at all: a partner, a borrowed one, or (3D draws with neither) the camera's motion.
@@ -2238,7 +2363,7 @@ void blend_from(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstant
                 float t, bool matrices_only, bool skinned, std::uint32_t m) {
     if ((m & kBmTurn) == 0u)
         return blend_m(out, a, b, t, matrices_only, m);
-    blend_m(out, a, b, t, matrices_only, m & (kBmProj | kBmTex | kBmTm1));
+    blend_m(out, a, b, t, matrices_only, m & (kBmProj | kBmTm1));
     blend_turning(out, a, b, t, matrices_only, skinned, m);
 }
 
@@ -2269,6 +2394,8 @@ void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::Ver
             std::memcpy(out.posnormalmatrix[r], latest.posnormalmatrix[r], 3 * sizeof(float));
         std::memcpy(out.posnormalmatrix[3], latest.posnormalmatrix[3], 12 * sizeof(float));
     }
+    if (e.tx != 0u)
+        blend_tex(out, g_prev->e[e.prev].plan.constants, latest, t, e.tx);
 }
 
 // Meshes the game skins on the CPU (Vector's face and body in the Chaotix events): their vertices
@@ -2502,7 +2629,7 @@ bool same_constants_of(int a, int b) {
             std::memcmp(&g_prev->e[a].plan.constants, &g_prev->e[b].plan.constants, sizeof(gxc::VertexShaderConstants)) == 0);
 }
 bool same_vs_blend(const Entry& p, const Entry& e) {
-    if (e.morph || e.cap == nullptr || p.cap == nullptr || e.rsnap != p.rsnap || e.bm != p.bm || e.fm != p.fm ||
+    if (e.morph || e.cap == nullptr || p.cap == nullptr || e.rsnap != p.rsnap || e.bm != p.bm || e.fm != p.fm || e.tx != p.tx ||
         (e.prev < 0) != (p.prev < 0) ||
         aurora::gfx::gxcore::capture_vs_offset(e.cap) != aurora::gfx::gxcore::capture_vs_offset(p.cap) ||
         aurora::gfx::gxcore::capture_vs_offset(e.cap) == UINT32_MAX)

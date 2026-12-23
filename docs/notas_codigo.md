@@ -1061,6 +1061,25 @@ turning 30 to 60 degrees is 0.0 pixels off (95 % of the draws; before, 360 to 43
 SH_INTERP_TURN=0: as before.
 ```
 
+## aurora_interp texture matrices
+
+`lib/GXRuntime/backends/aurora/aurora_interp.cpp`
+
+```
+They used to be blended number by number, and a number that changed by more than 0.5 was taken for a scroll
+starting over and kept its latest value. The characters' shadows are projected with these matrices (one per
+shadow map, on every surface below), and running moves them by more than that: the shadow stood at its next
+place while its owner was still on the way, 45 to 100 texels of 128 off, and jumped once per game frame.
+Now by what the coordinates come from (Entry::tx, once per game frame):
+- Texture coordinates: a scroll. Whole periods of a texture that repeats are not motion, so one starting over
+  goes on at its pace. A clamped texture has no period (the shadow maps are clamped).
+- Position: projected on a surface. If the surface moves, projection and surface are blended apart and joined
+  where it is drawn (kTxPlaced). Another texture in its place, or over g_snap_dist away: not blended.
+- Normal: a reflection. The game's matrix is a fixed one times the object's normal matrix; where that holds in
+  both frames it is that fixed one times the normal matrix drawn (kTxNormal), not a blend of the two.
+Matrices picked per vertex (rows 30-63) are as before (lerp_wrap).
+```
+
 ## aurora_interp exact candidates
 
 `lib/GXRuntime/backends/aurora/aurora_interp.cpp`
