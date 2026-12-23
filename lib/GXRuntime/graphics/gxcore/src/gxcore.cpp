@@ -2539,6 +2539,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
     for (std::uint32_t k = 0; k < 3u; ++k)
       std::memcpy(c.texmatrices[3u * i + k], rows[k], sizeof rows[k]);
+    // Reflections (coordinates from the normal) are one constant over a flat face, and an axis aligned
+    // normal puts it exactly between two texels (0.5): with the game's nearest filter each pixel took one
+    // or the other by rounding, stripes on the face (Omega in the team select, #49). A hair past the
+    // border they all take the texel the hardware's floor gives.
+    if (!g_texture_smooth && key.tex_gens[i].sourcerow == 1u && key.tex_gens[i].projection == 0u)
+      for (std::uint32_t k = 0; k < 2u; ++k)
+        c.texmatrices[3u * i + k][3] += 1.f / 32768.f;
   }
 
   // Viewport + texture.
