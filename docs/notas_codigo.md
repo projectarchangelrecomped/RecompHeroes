@@ -380,15 +380,13 @@ our SRAM reports, so the game's VerifyID accepts it).
 ```
 Controles in the stages, on the port with the keyboard. Every action (ctl::kActions) has a key and a mouse input,
 both the player's: a mouse button or the wheel, alone or with Shift, Ctrl, Alt or other buttons held.
-  Saved apart, so that each keeps its own: controls_keys, or controls_keys_pc with pc_keys on; controls_mouse, or
-    controls_mouse_pc in types A and B. Empty = the defaults, in kActions (keys, pcKeys, mouse, pcMouse).
-  apply_bindings gives pad.cpp what one key per button does not cover (PADSetPcBindings): the mouse, the commands
-    that are no GameCube button (move with the mouse, camera distance) and the PC release's other keys, which an
-    action has while its main key is still that release's.
+  Saved in controls_keys and controls_mouse, or controls_mouse_pc in types A and B, which keep their own. Empty = the
+    defaults, in kActions (keys, mouse, pcMouse).
+  apply_bindings gives pad.cpp what one key per button does not cover (PADSetPcBindings): the mouse and the
+    commands that are no GameCube button (move with the mouse, camera distance).
   Two chords on the same input: the one with more held wins (left + right jumps, right alone is the action), but
     moving with the mouse goes on while its button is part of another.
-  The camera's distance is Shift + wheel, or Alt + wheel with pc_keys: Shift turns the camera there. Only what differs
-    from the defaults is saved, so the rest follows them when pc_keys changes.
+  The camera's distance is Shift + wheel. Only what differs from the defaults is saved.
   Shift five times and right Shift held are Windows' shortcuts for Sticky and Filter Keys: off while the window has the
     focus (plat::BlockShiftShortcuts), given back without it, on exit and in a crash.
   Losing the focus drops what the mouse holds, type B's stick too.
@@ -405,8 +403,7 @@ camera_distance, 70 to 180 %: fn_8013568C places that camera (and no other) from
   (+0xC) of its parameters (*8042C7B0). Both are scaled for the call and put back; never farther than the game's own
   limit, 100 units (its distance is 45, 65 with 2 players). Collisions and smoothing come after, untouched.
 2004 PC release, from its manual and Tsonic_win.exe; nothing of it is needed or shipped.
-  Keys (one-player table at 0x8CB190, both sets at once), by position: the French and German tables there are
-    these keys on their layouts. Its two-player tables (both players on one keyboard) are not here.
+  Its keys (one-player table at 0x8CB190) are not an option: any key can be bound.
   Mouse (types A and B, Mouse_Assign's defaults): left held = move, left + right = jump, right = action, wheel
     click = Team Blast, wheel = formation, with right held = camera, all three = pause. Moving it never turns the
     camera.

@@ -333,13 +333,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                          T("Invierte el eje vertical de la cámara."),
                          Kind::Toggle, gy, sy, {T("No"), T("Sí")}, 0, 0, 1});
   }
-  if (m.pc_keys != nullptr && m.mouse != nullptr && m.mouse_sensitivity != nullptr) {
-    auto [gk, sk] = toggle(m.pc_keys);
-    pads.opts.push_back({T("Teclas de PC (2004)"),
-                         T("Usa en las fases las teclas del Sonic Heroes de PC: flechas o T, F, G, H para moverte, A o "
-                         "Espacio para saltar, X acción, D y S cambian de formación, Z Team Blast, Mayús y Ctrl giran la "
-                         "cámara y Tab pausa. Puedes cambiarlas abajo; las tuyas se guardan aparte."),
-                         Kind::Toggle, gk, sk, {T("No"), T("Sí")}, 0, 0, 1});
+  if (m.mouse != nullptr && m.mouse_sensitivity != nullptr) {
     auto [gm, sm] = integer(m.mouse);
     pads.opts.push_back({T("Ratón"),
                          T("Solo botones: los clics y la rueda hacen lo que elijas abajo. Cámara: además, mover el ratón "
@@ -356,7 +350,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     auto [g, s] = integer(m.camera_distance);
     pads.opts.push_back({T("Distancia de la cámara"),
                          T("Distancia de la cámara que te sigue en las fases, la que puedes girar. Las cámaras fijas no "
-                         "cambian. Con el ratón activado, también con Mayús + rueda (Alt + rueda con las teclas de PC). 100: la original."),
+                         "cambian. Con el ratón activado, también con Mayús + rueda. 100: la original."),
                          Kind::Slider, g, s, {}, 70, 180, 10});
   }
   if (m.rumble_strength != nullptr) {
@@ -372,9 +366,9 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(ui));
   if (controls) {
-    const char* how = T("Elige mando, o teclado y ratón, con izquierda / derecha y pulsa [A]: luego pulsa el botón, la "
-                        "tecla, el clic o la rueda nuevos ([ESC] cancela). Cada acción admite una tecla y algo del ratón, "
-                        "también combinado (Mayús + rueda). Si ya hacía otra acción, se intercambian. [DEL] la quita.");
+    const char* how = T("Elige mando, o teclado y ratón, con izquierda / derecha: [A] lo cambia, [DEL] lo quita y [ESC] cancela. "
+                        "Cada acción admite una tecla y algo del ratón, también combinado (Mayús + rueda). Lo que ya usaba "
+                        "otra acción se intercambia.");
     for (int i = 0; i < ctl::count(); ++i) {
       if (!ctl::shown(i))
         continue;
@@ -1806,7 +1800,7 @@ void draw(const AuroraRecompMenu* mp) {
   auto change_row = [&](Opt& o, int dir) {
     if (change(o, dir)) {
       changed = true;
-      ctl::sync(m);  // the PC keys and each kind of mouse have their own bindings
+      ctl::sync(m);  // each kind of mouse has its own bindings
       snd(1);
       g_kickDir = o.kind == Kind::Toggle ? 1 : dir;
       g_kickTime = now;
@@ -2360,8 +2354,8 @@ void draw(const AuroraRecompMenu* mp) {
   if (!g_coop && !g_achMode) {
     const Opt& opt = cur.opts[g_row];
     if (opt.box != nullptr) {
-      const float k = 1.3f * s;
-      const std::vector<std::string> lines = rich_wrap(opt.box, k, L.noteW * s);
+      float k = 1.3f * s;
+      const std::vector<std::string> lines = fit_lines(opt.box, k, L.noteW * s, (kDescEnd - 952.f) * s, 1.18f, s);
       float y = P(0, 952.f).y;
       for (const std::string& l : lines) {
         rich_text(dl, ImVec2(P(L.nameX, 0).x, y), k, rgba(225, 232, 255, 0.92f * cA), l);
@@ -2382,13 +2376,9 @@ void draw(const AuroraRecompMenu* mp) {
   if (!g_coop && !g_achMode && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
       cur.opts[g_row].box == nullptr && cur.opts[g_row].desc != nullptr && cur.opts[g_row].desc[0] != '\0') {
     const float x0 = L.nameX, x1 = L.narrow ? L.promptR - 400.f : L.sbX1;
-    const float y0 = L.listY0 + L.rows * L.pitch + 6.f, y1 = 1072.f;
-    float k = 1.15f * s;  // shrinks until the whole text fits
-    std::vector<std::string> lines = rich_wrap(cur.opts[g_row].desc, k, (x1 - x0) * s);
-    while (lines.size() * line_h(k) > (y1 - y0) * s && k > 0.75f * s) {
-      k *= 0.93f;
-      lines = rich_wrap(cur.opts[g_row].desc, k, (x1 - x0) * s);
-    }
+    const float y0 = L.listY0 + L.rows * L.pitch + 6.f;
+    float k = 1.15f * s;
+    const std::vector<std::string> lines = fit_lines(cur.opts[g_row].desc, k, (x1 - x0) * s, (kDescEnd - y0) * s, 1.f, s);
     float y = y0;
     for (const std::string& l : lines) {
       rich_text(dl, P(x0 + 2.f, y + 2.f), k, rgba(0, 0, 10, 0.7f * cA), l);  // drop shadow

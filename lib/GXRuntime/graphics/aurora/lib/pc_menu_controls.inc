@@ -4,8 +4,7 @@
 // a button or key already used by another action swaps with it. The keyboard cell holds a key and a mouse input
 // (a button or the wheel, alone or with Shift, Ctrl, Alt or other buttons held), each one the player's.
 // Saved in SonicHeroes.ini ("id=name|...", ';' starts an ini comment), empty = the defaults: controls_pad; the keys
-// in controls_keys or controls_keys_pc (PC keys on), the mouse in controls_mouse or controls_mouse_pc (types A and
-// B), so that each has its own. One controller mapping for every controller (pad.cpp PADSetUserButtonMapping); the
+// in controls_keys, the mouse in controls_mouse or controls_mouse_pc (types A and B), so that each has its own. One controller mapping for every controller (pad.cpp PADSetUserButtonMapping); the
 // keyboard and the mouse on the port that has them (coop.cpp). Notas: docs/notas_codigo.md#pc_controls
 
 namespace ctl {
@@ -21,7 +20,6 @@ struct Action {
   PADButton btn;     // GameCube button (0: a stick direction or a command)
   int axis;          // PAD_AXIS_* for the keyboard, -1 none
   int defKey;        // default SDL scancode (aurora_input.cpp)
-  std::array<int, 4> pcKeys;  // the PC release's, the main one first (Tsonic_win.exe), 0 none
   MouseBind mouse, pcMouse;   // defaults: with the mouse on, and in types A and B
   int command = 0;            // PAD_PC_*: no GameCube button
 };
@@ -31,45 +29,31 @@ constexpr MouseBind with(MouseBind m, u32 held) { return {m.input, held}; }
 // Sonic Heroes on GameCube: A jump, B action, X / Y formation change (clockwise / counter-clockwise),
 // Z Team Blast, L / R rotate the camera, START pause, stick moves, C-stick looks around.
 constexpr Action kActions[] = {
-    {"a", "Saltar", PAD_BUTTON_A, -1, SDL_SCANCODE_J,
-     {SDL_SCANCODE_A, SDL_SCANCODE_SPACE, SDL_SCANCODE_END}, kLeft, with(kRight, MS_BUTTON_LEFT)},
-    {"b", "Acción", PAD_BUTTON_B, -1, SDL_SCANCODE_K,
-     {SDL_SCANCODE_X, SDL_SCANCODE_DELETE}, kRight, kRight},  // Esc too in the PC release: here it pauses
-    {"x", "Formación siguiente", PAD_BUTTON_X, -1, SDL_SCANCODE_U,
-     {SDL_SCANCODE_D, SDL_SCANCODE_B, SDL_SCANCODE_HOME}, kWheelDown, kWheelDown},
-    {"y", "Formación anterior", PAD_BUTTON_Y, -1, SDL_SCANCODE_I,
-     {SDL_SCANCODE_S, SDL_SCANCODE_Y, SDL_SCANCODE_INSERT}, kWheelUp, kWheelUp},
-    {"z", "Team Blast", PAD_TRIGGER_Z, -1, SDL_SCANCODE_Q,
-     {SDL_SCANCODE_Z, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN}, kMiddle, kMiddle},
-    {"l", "Girar cámara a la izquierda", PAD_TRIGGER_L, PAD_AXIS_TRIGGER_L, SDL_SCANCODE_E,
-     {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}, {}, with(kWheelUp, MS_BUTTON_RIGHT)},
-    {"r", "Girar cámara a la derecha", PAD_TRIGGER_R, PAD_AXIS_TRIGGER_R, SDL_SCANCODE_R,
-     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}, {}, with(kWheelDown, MS_BUTTON_RIGHT)},
-    {"start", "Pausa", PAD_BUTTON_START, -1, SDL_SCANCODE_RETURN,
-     {SDL_SCANCODE_TAB}, {}, with(kMiddle, MS_BUTTON_LEFT | MS_BUTTON_RIGHT)},
-    {"up", "Mover adelante", 0, PAD_AXIS_LEFT_Y_POS, SDL_SCANCODE_W, {SDL_SCANCODE_UP, SDL_SCANCODE_T}, {}, {}},
-    {"down", "Mover atrás", 0, PAD_AXIS_LEFT_Y_NEG, SDL_SCANCODE_S, {SDL_SCANCODE_DOWN, SDL_SCANCODE_G}, {}, {}},
-    {"left", "Mover a la izquierda", 0, PAD_AXIS_LEFT_X_NEG, SDL_SCANCODE_A,
-     {SDL_SCANCODE_LEFT, SDL_SCANCODE_F}, {}, {}},
-    {"right", "Mover a la derecha", 0, PAD_AXIS_LEFT_X_POS, SDL_SCANCODE_D,
-     {SDL_SCANCODE_RIGHT, SDL_SCANCODE_H}, {}, {}},
-    {"mouse_move", "Mover con el ratón", 0, -1, PAD_KEY_INVALID, {}, {}, kLeft, PAD_PC_MOVE},
-    {"look_up", "Mirar arriba", 0, PAD_AXIS_RIGHT_Y_POS, SDL_SCANCODE_T,
-     {SDL_SCANCODE_I, SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_9}, {}, {}},
-    {"look_down", "Mirar abajo", 0, PAD_AXIS_RIGHT_Y_NEG, SDL_SCANCODE_G,
-     {SDL_SCANCODE_K, SDL_SCANCODE_KP_2, SDL_SCANCODE_KP_1, SDL_SCANCODE_KP_3}, {}, {}},
-    {"look_left", "Mirar a la izquierda", 0, PAD_AXIS_RIGHT_X_NEG, SDL_SCANCODE_F,
-     {SDL_SCANCODE_J, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_1}, {}, {}},
-    {"look_right", "Mirar a la derecha", 0, PAD_AXIS_RIGHT_X_POS, SDL_SCANCODE_H,
-     {SDL_SCANCODE_L, SDL_SCANCODE_KP_6, SDL_SCANCODE_KP_9, SDL_SCANCODE_KP_3}, {}, {}},
-    {"zoom_in", "Acercar la cámara", 0, -1, PAD_KEY_INVALID, {},
+    {"a", "Saltar", PAD_BUTTON_A, -1, SDL_SCANCODE_J, kLeft, with(kRight, MS_BUTTON_LEFT)},
+    {"b", "Acción", PAD_BUTTON_B, -1, SDL_SCANCODE_K, kRight, kRight},
+    {"x", "Formación siguiente", PAD_BUTTON_X, -1, SDL_SCANCODE_U, kWheelDown, kWheelDown},
+    {"y", "Formación anterior", PAD_BUTTON_Y, -1, SDL_SCANCODE_I, kWheelUp, kWheelUp},
+    {"z", "Team Blast", PAD_TRIGGER_Z, -1, SDL_SCANCODE_Q, kMiddle, kMiddle},
+    {"l", "Girar cámara a la izquierda", PAD_TRIGGER_L, PAD_AXIS_TRIGGER_L, SDL_SCANCODE_E, {}, with(kWheelUp, MS_BUTTON_RIGHT)},
+    {"r", "Girar cámara a la derecha", PAD_TRIGGER_R, PAD_AXIS_TRIGGER_R, SDL_SCANCODE_R, {}, with(kWheelDown, MS_BUTTON_RIGHT)},
+    {"start", "Pausa", PAD_BUTTON_START, -1, SDL_SCANCODE_RETURN, {}, with(kMiddle, MS_BUTTON_LEFT | MS_BUTTON_RIGHT)},
+    {"up", "Mover adelante", 0, PAD_AXIS_LEFT_Y_POS, SDL_SCANCODE_W, {}, {}},
+    {"down", "Mover atrás", 0, PAD_AXIS_LEFT_Y_NEG, SDL_SCANCODE_S, {}, {}},
+    {"left", "Mover a la izquierda", 0, PAD_AXIS_LEFT_X_NEG, SDL_SCANCODE_A, {}, {}},
+    {"right", "Mover a la derecha", 0, PAD_AXIS_LEFT_X_POS, SDL_SCANCODE_D, {}, {}},
+    {"mouse_move", "Mover con el ratón", 0, -1, PAD_KEY_INVALID, {}, kLeft, PAD_PC_MOVE},
+    {"look_up", "Mirar arriba", 0, PAD_AXIS_RIGHT_Y_POS, SDL_SCANCODE_T, {}, {}},
+    {"look_down", "Mirar abajo", 0, PAD_AXIS_RIGHT_Y_NEG, SDL_SCANCODE_G, {}, {}},
+    {"look_left", "Mirar a la izquierda", 0, PAD_AXIS_RIGHT_X_NEG, SDL_SCANCODE_F, {}, {}},
+    {"look_right", "Mirar a la derecha", 0, PAD_AXIS_RIGHT_X_POS, SDL_SCANCODE_H, {}, {}},
+    {"zoom_in", "Acercar la cámara", 0, -1, PAD_KEY_INVALID,
      with(kWheelUp, PAD_HELD_SHIFT), with(kWheelUp, PAD_HELD_SHIFT), PAD_PC_ZOOM_IN},
-    {"zoom_out", "Alejar la cámara", 0, -1, PAD_KEY_INVALID, {},
+    {"zoom_out", "Alejar la cámara", 0, -1, PAD_KEY_INVALID,
      with(kWheelDown, PAD_HELD_SHIFT), with(kWheelDown, PAD_HELD_SHIFT), PAD_PC_ZOOM_OUT},
-    {"dup", "Cruceta arriba", PAD_BUTTON_UP, -1, SDL_SCANCODE_UP, {}, {}, {}},
-    {"ddown", "Cruceta abajo", PAD_BUTTON_DOWN, -1, SDL_SCANCODE_DOWN, {}, {}, {}},
-    {"dleft", "Cruceta izquierda", PAD_BUTTON_LEFT, -1, SDL_SCANCODE_LEFT, {}, {}, {}},
-    {"dright", "Cruceta derecha", PAD_BUTTON_RIGHT, -1, SDL_SCANCODE_RIGHT, {}, {}, {}},
+    {"dup", "Cruceta arriba", PAD_BUTTON_UP, -1, SDL_SCANCODE_UP, {}, {}},
+    {"ddown", "Cruceta abajo", PAD_BUTTON_DOWN, -1, SDL_SCANCODE_DOWN, {}, {}},
+    {"dleft", "Cruceta izquierda", PAD_BUTTON_LEFT, -1, SDL_SCANCODE_LEFT, {}, {}},
+    {"dright", "Cruceta derecha", PAD_BUTTON_RIGHT, -1, SDL_SCANCODE_RIGHT, {}, {}},
 };
 constexpr int kN = static_cast<int>(sizeof(kActions) / sizeof(kActions[0]));
 constexpr u32 kNone = PAD_NATIVE_BUTTON_INVALID;
@@ -106,23 +90,14 @@ int g_key[kN];      // SDL scancode per action, PAD_KEY_INVALID none
 MouseBind g_mouse[kN];
 bool g_padCustom = false, g_keyCustom = false, g_mouseCustom = false;
 bool g_loaded = false;
-bool g_pcKeys = false;             // which keys and which mouse are loaded
-int g_mode = PAD_PC_MOUSE_OFF;
+int g_mode = PAD_PC_MOUSE_OFF;  // which mouse is loaded
 std::string g_padIni, g_keyIni, g_mouseIni;  // what was last loaded / saved
 
 bool pc_mouse(int mode) { return mode == PAD_PC_MOUSE_TYPE_A || mode == PAD_PC_MOUSE_TYPE_B; }
 // "Mover con el ratón" only does something in the PC release's types.
 bool shown(int i) { return kActions[i].command != PAD_PC_MOVE || pc_mouse(g_mode); }
-int default_key(int i) {
-  const int pc = kActions[i].pcKeys[0];
-  return !g_pcKeys ? kActions[i].defKey : pc != 0 ? pc : PAD_KEY_INVALID;
-}
-MouseBind default_mouse(int i) {
-  MouseBind b = pc_mouse(g_mode) ? kActions[i].pcMouse : kActions[i].mouse;
-  if (g_pcKeys && b.held == PAD_HELD_SHIFT)  // Shift turns the camera there
-    b.held = PAD_HELD_ALT;
-  return b;
-}
+int default_key(int i) { return kActions[i].defKey; }
+MouseBind default_mouse(int i) { return pc_mouse(g_mode) ? kActions[i].pcMouse : kActions[i].mouse; }
 
 // Capture ("Pulsa...").
 bool g_cap = false;
@@ -196,8 +171,7 @@ MouseBind parse_mouse(const std::string& n) {
   return b.input == PAD_KEY_INVALID ? MouseBind{} : b;
 }
 
-void load(const char* pad, const char* keys, const char* mouse, bool pcKeys, int mode) {
-  g_pcKeys = pcKeys;
+void load(const char* pad, const char* keys, const char* mouse, int mode) {
   g_mode = mode;
   pad_defaults(g_pad);
   for (int i = 0; i < kN; ++i) {
@@ -292,7 +266,7 @@ std::string format_mouse() {
   std::string s;
   for (int i = 0; i < kN; ++i) {
     const MouseBind& b = g_mouse[i];
-    if (default_mouse(i) == b)  // the others follow the defaults, which depend on the keys in use
+    if (default_mouse(i) == b)  // the others follow the defaults
       continue;
     s += std::string(s.empty() ? "" : "|") + kActions[i].id + "=";
     for (const auto& k : key_prompt::kHeldKeys)
@@ -310,8 +284,7 @@ std::string format_mouse() {
   return s;
 }
 
-// What goes beyond one key per button (PADSetPcBindings): the mouse, the commands' keys and the PC release's
-// other keys, which an action has while its main key is still that release's and no other action took them.
+// What goes beyond one key per button (PADSetPcBindings): the mouse and the commands' keys.
 void apply_bindings() {
   std::vector<PADPcBinding> v;
   const auto add = [&v](int i, int input, u32 held, bool prompt) {
@@ -325,11 +298,6 @@ void apply_bindings() {
       add(i, g_mouse[i].input, g_mouse[i].held, !ownKey || g_mouse[i] != default_mouse(i));
     if (kActions[i].command != 0 && g_key[i] > 0)
       add(i, g_key[i], 0, false);
-    if (g_pcKeys && !ownKey && g_key[i] > 0)
-      for (size_t k = 1; k < kActions[i].pcKeys.size(); ++k)
-        if (const int key = kActions[i].pcKeys[k];
-            key != 0 && std::find(std::begin(g_key), std::end(g_key), key) == std::end(g_key))
-          add(i, key, 0, false);
   }
   PADSetPcBindings(v.data(), static_cast<u32>(v.size()));
 }
@@ -382,11 +350,9 @@ void apply() {
   pad_prompt::g_bindings_generation.fetch_add(1);
 }
 
-// The menu's buffers (runtime SonicHeroes.ini), kIniLen bytes each: the ones of the keys and the mouse in use.
+// The menu's buffers (runtime SonicHeroes.ini), kIniLen bytes each: the mouse's are the ones of the mouse in use.
 constexpr size_t kIniLen = 1024;
-bool pc_keys_on(const AuroraRecompMenu& m) { return m.pc_keys != nullptr && *m.pc_keys; }
 int mouse_mode(const AuroraRecompMenu& m) { return m.mouse != nullptr ? *m.mouse : PAD_PC_MOUSE_OFF; }
-char* keys_ini(const AuroraRecompMenu& m) { return pc_keys_on(m) ? m.controls_keys_pc : m.controls_keys; }
 char* mouse_ini(const AuroraRecompMenu& m) { return pc_mouse(mouse_mode(m)) ? m.controls_mouse_pc : m.controls_mouse; }
 void store(const AuroraRecompMenu& m) {
   const auto put = [](char* to, std::string& ini, std::string text) {
@@ -395,12 +361,12 @@ void store(const AuroraRecompMenu& m) {
       SDL_strlcpy(to, ini.c_str(), kIniLen);
   };
   put(m.controls_pad, g_padIni, format_pad());
-  put(keys_ini(m), g_keyIni, format_keys());
+  put(m.controls_keys, g_keyIni, format_keys());
   put(mouse_ini(m), g_mouseIni, format_mouse());
 }
 
 void load_menu(const AuroraRecompMenu& m) {
-  load(m.controls_pad, keys_ini(m), mouse_ini(m), pc_keys_on(m), mouse_mode(m));
+  load(m.controls_pad, m.controls_keys, mouse_ini(m), mouse_mode(m));
   apply();
 }
 
@@ -408,8 +374,8 @@ void sync(const AuroraRecompMenu& m) {
   if (m.controls_pad == nullptr)
     return;
   const auto text = [](const char* t) { return t != nullptr ? t : ""; };
-  if (!g_loaded || g_pcKeys != pc_keys_on(m) || g_mode != mouse_mode(m) || g_padIni != m.controls_pad ||
-      g_keyIni != text(keys_ini(m)) || g_mouseIni != text(mouse_ini(m)))
+  if (!g_loaded || g_mode != mouse_mode(m) || g_padIni != m.controls_pad ||
+      g_keyIni != text(m.controls_keys) || g_mouseIni != text(mouse_ini(m)))
     load_menu(m);
 }
 
@@ -679,42 +645,44 @@ float key_icon(ImDrawList* dl, int sc, ImVec2 c, float h, float a, bool measure 
   return capped(dl, "btn_kb_blank", lab, IM_COL32(16, 16, 22, 255), 0.3f, c, h, kt, -0.04f, a, measure);
 }
 
-// The keyboard cell of an action: its key and its mouse input, side by side within `room`. A chord with no art
+// The keyboard cell of an action: its key and its mouse input, a slash between them, within `room`. A chord with no art
 // of its own is what is held and then the input. Returns the width, 0 with neither.
 float keyboard_icons(ImDrawList* dl, int action, ImVec2 c, float h, float room, float a) {
   struct Part {
     int key;            // scancode, or 0:
     std::string mouse;  // a legend with art
-    float gap;          // before it, in heights
+    bool other;         // another input that does the same: a slash before it
   };
   std::vector<Part> parts;
   if (g_key[action] > 0)
-    parts.push_back({g_key[action], {}, 0.f});
+    parts.push_back({g_key[action], {}, false});
   if (const MouseBind& b = g_mouse[action]; g_mode != PAD_PC_MOUSE_OFF && b.input != PAD_KEY_INVALID) {
-    const float gap = parts.empty() ? 0.f : 0.16f;
+    const bool other = !parts.empty();
     const std::string whole = key_prompt::chord_label(b.input, b.held);
     if (image(key_prompt::art(whole).c_str()).state == 2) {
-      parts.push_back({0, whole, gap});
+      parts.push_back({0, whole, other});
     } else {
       const size_t first = parts.size();
       for (const auto& k : key_prompt::kHeldKeys)
         if ((b.held & k.held) != 0u)
-          parts.push_back({k.left, {}, 0.f});
+          parts.push_back({k.left, {}, false});
       for (const auto& m : key_prompt::kMouseInputs)
         if ((b.held & m.held) != 0u)
-          parts.push_back({0, m.label, 0.f});
-      parts.push_back({0, key_prompt::mouse_label(b.input), 0.f});
-      parts[first].gap = gap;
+          parts.push_back({0, m.label, false});
+      parts.push_back({0, key_prompt::mouse_label(b.input), false});
+      parts[first].other = other;
     }
   }
   const auto draw = [&](const Part& p, ImVec2 at, float ph, bool measure) {
     return p.key > 0 ? key_icon(dl, p.key, at, ph, a, measure)
                      : art(dl, key_prompt::art(p.mouse).c_str(), at, ph, a, measure);
   };
+  const auto slash_k = [](float ph) { return ph / 38.f; };
+  const auto slash_w = [&](float ph) { return text_w("/", slash_k(ph)) + 0.32f * ph; };
   const auto total = [&](float ph) {
     float w = 0.f;
     for (const Part& p : parts)
-      w += p.gap * ph + draw(p, c, ph, true);
+      w += (p.other ? slash_w(ph) : 0.f) + draw(p, c, ph, true);
     return w;
   };
   float w = total(h);
@@ -725,7 +693,11 @@ float keyboard_icons(ImDrawList* dl, int action, ImVec2 c, float h, float room, 
   float x = c.x - w * 0.5f;
   for (const Part& p : parts) {
     const float pw = draw(p, c, h, true);
-    x += p.gap * h;
+    if (p.other) {
+      const float k = slash_k(h);
+      text(dl, ImVec2(x + 0.16f * h, c.y - mid_off(k)), k, with_alpha(IM_COL32(225, 232, 255, 255), a), "/", false);
+      x += slash_w(h);
+    }
     draw(p, ImVec2(x + pw * 0.5f, c.y), h, false);
     x += pw;
   }

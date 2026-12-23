@@ -152,9 +152,6 @@ const char kDefaultIni[] =
     ";   teclas: primera persona del juego; L/R no cambian)\n"
     "invert_camera_x = false\n"
     "invert_camera_y = false\n"
-    "; pc_keys: en las fases, las teclas del Sonic Heroes de PC de 2004; sus cambios van en controls_keys_pc\n"
-    "pc_keys = false\n"
-    "controls_keys_pc = \n"
     "; mouse: raton en las fases: off, buttons (solo clics y rueda), camera (ademas gira la camara), pc_a o pc_b\n"
     ";   (tipos A y B del PC de 2004)\n"
     "mouse = off\n"
@@ -430,8 +427,6 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.invert_camera_x = ParseBool(it->second);
     if (auto it = kv.find("invert_camera_y"); it != kv.end())
         s.invert_camera_y = ParseBool(it->second);
-    if (auto it = kv.find("pc_keys"); it != kv.end())
-        s.pc_keys = ParseBool(it->second);
     if (auto it = kv.find("mouse"); it != kv.end())
         s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % int(std::size(kMouseModes));
     if (auto it = kv.find("mouse_sensitivity"); it != kv.end())
@@ -516,8 +511,6 @@ void SettingsLoad(const std::filesystem::path& path) {
         std::snprintf(s.controls_pad, sizeof s.controls_pad, "%s", it->second.c_str());
     if (auto it = kv.find("controls_keys"); it != kv.end())
         std::snprintf(s.controls_keys, sizeof s.controls_keys, "%s", it->second.c_str());
-    if (auto it = kv.find("controls_keys_pc"); it != kv.end())
-        std::snprintf(s.controls_keys_pc, sizeof s.controls_keys_pc, "%s", it->second.c_str());
     if (auto it = kv.find("controls_mouse"); it != kv.end())
         std::snprintf(s.controls_mouse, sizeof s.controls_mouse, "%s", it->second.c_str());
     if (auto it = kv.find("controls_mouse_pc"); it != kv.end())
@@ -610,7 +603,6 @@ void SettingsSave() {
         {"mods_disabled", s.mods_disabled},
         {"controls_pad", s.controls_pad},
         {"controls_keys", s.controls_keys},
-        {"controls_keys_pc", s.controls_keys_pc},
         {"controls_mouse", s.controls_mouse},
         {"controls_mouse_pc", s.controls_mouse_pc},
         {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
@@ -620,7 +612,6 @@ void SettingsSave() {
         {"deadzone_right", DeadZoneName(s.deadzone_right)},
         {"invert_camera_x", s.invert_camera_x ? "true" : "false"},
         {"invert_camera_y", s.invert_camera_y ? "true" : "false"},
-        {"pc_keys", s.pc_keys ? "true" : "false"},
         {"mouse", std::string(kMouseModes[std::clamp(s.mouse, 0, int(std::size(kMouseModes)) - 1)])},
         {"mouse_sensitivity", std::to_string(s.mouse_sensitivity)},
         {"camera_distance", std::to_string(s.camera_distance)},
@@ -798,14 +789,12 @@ void SettingsApplyRenderer() {
             .two_player_60 = &g_settings.two_player_60,
             .controls_pad = g_settings.controls_pad,
             .controls_keys = g_settings.controls_keys,
-            .controls_keys_pc = g_settings.controls_keys_pc,
             .controls_mouse = g_settings.controls_mouse,
             .controls_mouse_pc = g_settings.controls_mouse_pc,
             .deadzone_left = &g_settings.deadzone_left,
             .deadzone_right = &g_settings.deadzone_right,
             .invert_camera_x = &g_settings.invert_camera_x,
             .invert_camera_y = &g_settings.invert_camera_y,
-            .pc_keys = &g_settings.pc_keys,
             .mouse = &g_settings.mouse,
             .mouse_sensitivity = &g_settings.mouse_sensitivity,
             .camera_distance = &g_settings.camera_distance,

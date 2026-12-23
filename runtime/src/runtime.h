@@ -219,7 +219,6 @@ struct Settings {
     int deadzone_right = -1;
     bool invert_camera_x = false;
     bool invert_camera_y = false;
-    bool pc_keys = false;         // the 2004 PC release's keys in the stages
     int mouse = 0;                // PAD_PC_MOUSE_*: 0 off, 1 buttons only, 2 camera, 3 / 4 the PC release's types A / B
     int mouse_sensitivity = 100;  // percent, 10..300
     int camera_distance = 100;    // the follow camera's, percent, kCameraDistanceMin..Max (pc_controls.cpp)
@@ -230,7 +229,6 @@ struct Settings {
     int ach_volume = 100;            // its sounds, percent (on the effects' volume)
     char controls_pad[1024] = {};  // remaps "id=name|...", empty = defaults
     char controls_keys[1024] = {};
-    char controls_keys_pc[1024] = {};   // with pc_keys
     char controls_mouse[1024] = {};
     char controls_mouse_pc[1024] = {};  // in the PC release's mouse types
     // Otros (off = the original game, except main_menu_exit)

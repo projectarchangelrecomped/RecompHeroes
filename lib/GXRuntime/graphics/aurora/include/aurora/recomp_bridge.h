@@ -48,14 +48,12 @@ extern "C" struct AuroraRecompMenu {
   bool* two_player_60;        // Otros: 2P split screen at 60 FPS; null = hidden
   char* controls_pad;         // Controles: controller remap "id=name|..." (1024 bytes), empty = defaults; null = hidden
   char* controls_keys;        // Controles: keyboard remap, same form
-  char* controls_keys_pc;     // the same with pc_keys on
   char* controls_mouse;       // Controles: mouse buttons and wheel, "id=shift+wheelup|...", same form
   char* controls_mouse_pc;    // the same in the PC release's types (mouse)
   int* deadzone_left;         // Controles: left stick dead zone, percent 0..50 (radial), -1 = original; null = hidden
   int* deadzone_right;        // Controles: right (C) stick dead zone, same
   bool* invert_camera_x;      // Controles: camera (right / C stick and its keys) left-right inverted; null = hidden
   bool* invert_camera_y;      // Controles: camera up-down inverted
-  bool* pc_keys;              // Controles: the 2004 PC release's keys in the stages; null = hidden
   int* mouse;                 // Controles: PAD_PC_MOUSE_*; null = hidden
   int* mouse_sensitivity;     // Controles: percent, 10..300
   int* camera_distance;       // Controles: the follow camera's, percent, 70..180; null = hidden
