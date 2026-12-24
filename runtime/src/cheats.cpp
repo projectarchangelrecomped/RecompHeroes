@@ -352,6 +352,13 @@ void PlayerCheats() {
         for (uint32_t i = 0; i < 4u; ++i)
             if (Read32(0x80303D28u + i * 4u) != 999u)
                 Write32(0x80303D28u + i * 4u, 999u);
+    // Levels: TObjTeam +0x208, one byte per formation slot, 0-3 (a power core adds 1 in sub_80090790, the
+    // only writer). Team table 0x80303DC8: 0 = player 1's; 1 is a player's only with 2 players
+    // (MODESWITCH +0x1E), otherwise a rival team, which keeps its own levels.
+    if (g_settings.cheat_maxlevel)
+        for (uint32_t i = 0; i < (PPC_HOST(g_base, ms)[0x1E] != 0 ? 2u : 1u); ++i)
+            if (const uint32_t team = Read32(0x80303DC8u + i * 4u); IsGuestRam(team, 0x300u))
+                std::memset(PPC_HOST(g_base, team + 0x208u), 3, 3);
     const uint32_t pl = FreecamLeader();
     if (!IsGuestRam(pl, 0x1000u))
         return;

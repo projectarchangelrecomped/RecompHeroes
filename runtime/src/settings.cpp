@@ -218,9 +218,10 @@ const char kDefaultIni[] =
     "cheat_f12 = false\n"
     "cheat_f5 = false\n"
     "cheat_f10 = false\n"
-    "; cheat_rings999 / _moonjump / _flyinf / _spboost / _sptime: anillos siempre en 999, moon jump (A en el aire),\n"
-    ";   vuelo infinito, impulso y tiempo infinitos en las fases especiales\n"
+    "; cheat_rings999 / _maxlevel / _moonjump / _flyinf / _spboost / _sptime: anillos siempre en 999, personajes\n"
+    ";   siempre al nivel 3, moon jump (A en el aire), vuelo infinito, impulso y tiempo infinitos en las fases especiales\n"
     "cheat_rings999 = false\n"
+    "cheat_maxlevel = false\n"
     "cheat_moonjump = false\n"
     "cheat_flyinf = false\n"
     "cheat_spboost = false\n"
@@ -438,7 +439,7 @@ void SettingsLoad(const std::filesystem::path& path) {
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
     for (auto [key, b] : {std::pair{"cheat_f4", &s.cheat_f4}, std::pair{"cheat_f12", &s.cheat_f12},
                           std::pair{"cheat_f5", &s.cheat_f5}, std::pair{"cheat_f10", &s.cheat_f10},
-                          std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}})
+                          std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_maxlevel", &s.cheat_maxlevel}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}})
         if (auto it = kv.find(key); it != kv.end())
             *b = ParseBool(it->second);
     if (auto it = kv.find("hold_b_skip"); it != kv.end())
@@ -639,6 +640,7 @@ void SettingsSave() {
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
         {"cheat_f10", s.cheat_f10 ? "true" : "false"},
         {"cheat_rings999", s.cheat_rings999 ? "true" : "false"},
+        {"cheat_maxlevel", s.cheat_maxlevel ? "true" : "false"},
         {"cheat_moonjump", s.cheat_moonjump ? "true" : "false"},
         {"cheat_flyinf", s.cheat_flyinf ? "true" : "false"},
         {"cheat_spboost", s.cheat_spboost ? "true" : "false"},
@@ -818,6 +820,7 @@ void SettingsApplyRenderer() {
             .pal60_speed = &g_settings.pal60_speed,
             .rumble_strength = &g_settings.rumble_strength,
             .cheat_rings999 = &g_settings.cheat_rings999,
+            .cheat_maxlevel = &g_settings.cheat_maxlevel,
             .cheat_moonjump = &g_settings.cheat_moonjump,
             .cheat_flyinf = &g_settings.cheat_flyinf,
             .cheat_spboost = &g_settings.cheat_spboost,

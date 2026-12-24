@@ -77,6 +77,7 @@ extern "C" struct AuroraRecompMenu {
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
   bool* cheat_rings999;  // Otros > Trucos: always 999 rings
+  bool* cheat_maxlevel;  // the player's characters always at level 3
   bool* cheat_moonjump;  // moon jump (A held in the air)
   bool* cheat_flyinf;    // endless flight
   bool* cheat_spboost;   // endless boost in the special stages

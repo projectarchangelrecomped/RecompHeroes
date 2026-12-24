@@ -254,7 +254,7 @@ struct Settings {
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
-    bool cheat_rings999 = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,
+    bool cheat_rings999 = false, cheat_maxlevel = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,
          cheat_sptime = false;  // Otros > Trucos
     // Program
     bool mods = false;  // off by default in every build (user 2026-12-13)
