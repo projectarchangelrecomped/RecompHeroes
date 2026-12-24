@@ -26,7 +26,6 @@ constexpr float kPcStickDeadZone = 40.f, kPcStickRange = 60.f, kPcStickFull = 12
 constexpr float kGameStickMinimum = 15.f, kGameStickFull = 64.f;  // PADClamp's minimum, the game's full stick
 constexpr float kTurnPerCount = 0.05f * 65536.f / 360.f;          // Camera: 0.05 degrees per mouse count
 constexpr int kMaxTurnReads = 6;   // reads a turn waits for the game, which takes none in a scripted camera
-constexpr float kZoomPerRead = 0.12f;  // a key or button held on the camera's distance, in wheel notches
 constexpr int kMaxNotches = 2;  // wheel notches waiting: a fast spin does not go on after the wheel stops
 
 std::atomic<int> g_mode{PAD_PC_MOUSE_OFF};
@@ -42,13 +41,11 @@ input::RawMouse g_mouse{};
 float g_dragX = 0.f, g_dragY = 0.f;  // type B: the stick, kept when the button is let go
 float g_turn = 0.f;                  // Camera: turn the game has not taken yet, 65536 = 360 degrees
 int g_turnReads = 0;                 // reads since the game last took it
-float g_zoom = 0.f;                  // camera distance, in wheel notches, as g_turn
-int g_zoomReads = 0;
 int g_notches = 0;                   // wheel notches to play, up > 0
 bool g_notchHeld = false;            // the last read pressed one: this one releases it
 
 void still() noexcept {
-  g_dragX = g_dragY = g_turn = g_zoom = 0.f;
+  g_dragX = g_dragY = g_turn = 0.f;
   g_notches = 0;
   g_notchHeld = false;
 }
@@ -167,47 +164,33 @@ void add_bindings(PADStatus& status, const Context context, const bool* keys, co
   const int mode = g_mode.load(std::memory_order_relaxed);
   const bool stage = context == Context::Stage, mouse = stage && mode != PAD_PC_MOUSE_OFF;
   const auto down = [&](const s32 key) { return key > 0 && key < numKeys && keys[key]; };
-  u32 held = mouse ? g_mouse.buttons : 0u;
-  for (const auto& k : key_prompt::kHeldKeys)
-    if (down(k.left) || down(k.right))
-      held |= k.held;
   int notch = 0;
   if (mouse) {
     g_notches = std::clamp(g_notches + g_mouse.notches, -kMaxNotches, kMaxNotches);
     notch = take_notch();
   }
-  // Pressed, with everything it needs held.
   const auto active = [&](const PADPcBinding& b) {
     if (b.input > 0)
       return down(b.input) && b.input != SDL_SCANCODE_ESCAPE && !(paused && b.input == SDL_SCANCODE_BACKSPACE);
-    if ((b.held & ~held) != 0u)
+    if (!mouse)
       return false;
     if (b.input == PAD_KEY_WHEEL_UP || b.input == PAD_KEY_WHEEL_DOWN)
       return notch == (b.input == PAD_KEY_WHEEL_UP ? 1 : -1);
-    return std::ranges::any_of(key_prompt::kMouseInputs, [&](const auto& m) { return m.input == b.input && (held & m.held) != 0u; });
+    return std::ranges::any_of(key_prompt::kMouseInputs, [&](const auto& m) { return m.input == b.input && (g_mouse.buttons & m.button) != 0u; });
   };
 
   std::lock_guard lock{g_bindingsMutex};
   bool moving = false, used = false;
   int x[2]{}, y[2]{};
-  float zoom = 0.f;
   for (const PADPcBinding& b : g_bindings) {
     if (!active(b))
       continue;
     used = true;
-    if (b.command == PAD_PC_MOVE) {  // goes on while another chord uses its button: jumping on the move
+    if (b.command == PAD_PC_MOVE) {
       moving = true;
       continue;
     }
-    // The chord with more held wins: right click is not the action while left + right jumps.
-    if (std::ranges::any_of(g_bindings, [&](const PADPcBinding& o) {
-          return o.input == b.input && o.held != b.held && (b.held & ~o.held) == 0u && active(o);
-        }))
-      continue;
     status.button |= b.button;
-    const bool wheel = b.input == PAD_KEY_WHEEL_UP || b.input == PAD_KEY_WHEEL_DOWN;
-    if (b.command == PAD_PC_ZOOM_IN || b.command == PAD_PC_ZOOM_OUT)
-      zoom += (b.command == PAD_PC_ZOOM_IN ? 1.f : -1.f) * (wheel ? 1.f : kZoomPerRead);
     switch (b.axis) {
     case PAD_AXIS_LEFT_X_POS: ++x[0]; break;
     case PAD_AXIS_LEFT_X_NEG: --x[0]; break;
@@ -232,9 +215,6 @@ void add_bindings(PADStatus& status, const Context context, const bool* keys, co
   if (!stage)
     return;
 
-  if (++g_zoomReads > kMaxTurnReads)
-    g_zoom = 0.f;
-  g_zoom += zoom;
   if (++g_turnReads > kMaxTurnReads)
     g_turn = 0.f;
   if (mode == PAD_PC_MOUSE_TYPE_A || mode == PAD_PC_MOUSE_TYPE_B)
@@ -297,21 +277,15 @@ s32 PADTakePcCameraTurn() {
   return static_cast<s32>(whole);
 }
 
-f32 PADTakePcCameraZoom() {
-  g_zoomReads = 0;
-  return std::exchange(g_zoom, 0.f);
-}
-
 BOOL PADPcControlsUsed() { return g_used.load(std::memory_order_relaxed); }
 
-BOOL PADGetPcMouseBinding(const PADButton button, s32* input, u32* held) {
+BOOL PADGetPcMouseBinding(const PADButton button, s32* input) {
   if (g_mode.load(std::memory_order_relaxed) == PAD_PC_MOUSE_OFF)
     return FALSE;
   std::lock_guard lock{g_bindingsMutex};
   for (const PADPcBinding& b : g_bindings) {
     if (b.button == button && b.prompt && b.input < PAD_KEY_INVALID) {
       *input = b.input;
-      *held = b.held;
       return TRUE;
     }
   }

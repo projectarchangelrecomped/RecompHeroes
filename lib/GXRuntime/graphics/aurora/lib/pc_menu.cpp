@@ -336,11 +336,11 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   if (m.mouse != nullptr && m.mouse_sensitivity != nullptr) {
     auto [gm, sm] = integer(m.mouse);
     pads.opts.push_back({T("Ratón"),
-                         T("Solo botones: los clics y la rueda hacen lo que elijas abajo. Cámara: además, mover el ratón "
-                         "la gira. PC 2004: como en el juego de PC, mantén el clic izquierdo para moverte, hacia el cursor "
+                         T("Solo botones: los clics y la rueda hacen lo que elijas abajo. Cámara + botones: además, mover el "
+                         "ratón gira la cámara. PC 2004: como en el juego de PC, mantén el clic izquierdo para moverte, hacia el cursor "
                          "(A) o arrastrando (B). Los PC 2004 guardan sus botones aparte."),
                          Kind::Choice, gm, sm,
-                         {T("No"), T("Solo botones"), T("Cámara"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
+                         {T("No"), T("Solo botones"), T("Cámara + botones"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
     auto [gs, ss] = integer(m.mouse_sensitivity);
     pads.opts.push_back({T("Sensibilidad del ratón"),
                          T("Velocidad del ratón al girar la cámara y en el tipo B de PC 2004 (100: la original)."),
@@ -350,7 +350,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     auto [g, s] = integer(m.camera_distance);
     pads.opts.push_back({T("Distancia de la cámara"),
                          T("Distancia de la cámara que te sigue en las fases, la que puedes girar. Las cámaras fijas no "
-                         "cambian. Con el ratón activado, también con Mayús + rueda. 100: la original."),
+                         "cambian. 100: la original."),
                          Kind::Slider, g, s, {}, 70, 180, 10});
   }
   if (m.rumble_strength != nullptr) {
@@ -367,7 +367,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   cats.push_back(std::move(ui));
   if (controls) {
     const char* how = T("Elige mando, o teclado y ratón, con izquierda / derecha: [A] lo cambia, [DEL] lo quita y [ESC] cancela. "
-                        "Cada acción admite una tecla y algo del ratón, también combinado (Mayús + rueda). Lo que ya usaba "
+                        "Cada acción admite una tecla y un botón o la rueda del ratón. Lo que ya usaba "
                         "otra acción se intercambia.");
     for (int i = 0; i < ctl::count(); ++i) {
       if (!ctl::shown(i))

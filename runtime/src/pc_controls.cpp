@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 
@@ -12,17 +11,7 @@
 #include "runtime.h"
 
 namespace sh {
-namespace {
-using Clock = std::chrono::steady_clock;
-Clock::time_point g_distance_saved_at;  // when the distance changed with the wheel goes to the ini
-bool g_distance_unsaved = false;
-}  // namespace
-
 void PcControlsBefore() {
-    if (g_distance_unsaved && Clock::now() >= g_distance_saved_at) {  // once the wheel stops
-        g_distance_unsaved = false;
-        SettingsSave();
-    }
     struct Applied {
         int mouse, sensitivity;
         bool invert;
@@ -68,32 +57,14 @@ void wrap_periConvertPadData(PPCContext& ctx, uint8_t* base) {
 // goes on changing its own (2 players, its speed), and its collisions and smoothing come after.
 PPC_EXTERN_FUNC(sub_8013568C_orig);
 void wrap_fn_8013568C(PPCContext& ctx, uint8_t* base) {
-    constexpr uint32_t kCameraIndex = 0x8042C1FCu, kParameters = 0x8042C7B0u, kPadOfCamera = 0x802408F8u;
+    constexpr uint32_t kCameraIndex = 0x8042C1FCu, kParameters = 0x8042C7B0u;
     constexpr uint32_t kDistance = 0x0u, kHeight = 0xCu;
     constexpr float kFarthest = 100.0f;  // the game's own limit for it (80134A7C, 80134C00)
-    constexpr float kStep = 10.0f;       // percent per wheel notch
     constexpr float kEase = 0.2f;        // of what is left, each frame
     constexpr uint32_t kCameras = 4u;
     const uint32_t index = sh::Read32(kCameraIndex);
     if (index >= kCameras)
         return sub_8013568C_orig(ctx, base);
-
-    if (sh::Read32(kPadOfCamera + index * 4u) == uint32_t(sh::KeyboardPort())) {
-        static float s_rest = 0.0f;  // a held key's steps are smaller than the setting's
-        const float zoom = PADTakePcCameraZoom();
-        if (zoom != 0.0f) {
-            int& distance = sh::g_settings.camera_distance;
-            const float want = std::clamp(float(distance) + s_rest - zoom * kStep, float(sh::kCameraDistanceMin),
-                                          float(sh::kCameraDistanceMax));
-            const int whole = int(std::lround(want));
-            s_rest = want - float(whole);
-            if (whole != distance) {
-                distance = whole;
-                sh::g_distance_unsaved = true;
-                sh::g_distance_saved_at = sh::Clock::now() + std::chrono::seconds(2);
-            }
-        }
-    }
 
     static float s_scale[kCameras] = {1.0f, 1.0f, 1.0f, 1.0f};
     float& scale = s_scale[index];

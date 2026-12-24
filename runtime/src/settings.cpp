@@ -157,7 +157,7 @@ const char kDefaultIni[] =
     "mouse = off\n"
     "; mouse_sensitivity: velocidad del raton en % (10 a 300) en camera y pc_b\n"
     "mouse_sensitivity = 100\n"
-    "; controls_mouse / controls_mouse_pc: botones y rueda del raton (accion=lmb, shift+wheelup, lmb+rmb...; vacio =\n"
+    "; controls_mouse / controls_mouse_pc: botones y rueda del raton (accion=lmb, wheelup...; vacio =\n"
     ";   los de fabrica) en buttons y camera / en pc_a y pc_b\n"
     "controls_mouse = \n"
     "controls_mouse_pc = \n"
@@ -797,7 +797,7 @@ void SettingsApplyRenderer() {
             .invert_camera_y = &g_settings.invert_camera_y,
             .mouse = &g_settings.mouse,
             .mouse_sensitivity = &g_settings.mouse_sensitivity,
-            .camera_distance = &g_settings.camera_distance,
+            .camera_distance = nullptr,  // only in the ini
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,

@@ -48,7 +48,7 @@ extern "C" struct AuroraRecompMenu {
   bool* two_player_60;        // Otros: 2P split screen at 60 FPS; null = hidden
   char* controls_pad;         // Controles: controller remap "id=name|..." (1024 bytes), empty = defaults; null = hidden
   char* controls_keys;        // Controles: keyboard remap, same form
-  char* controls_mouse;       // Controles: mouse buttons and wheel, "id=shift+wheelup|...", same form
+  char* controls_mouse;       // Controles: mouse buttons and wheel, "id=wheelup|...", same form
   char* controls_mouse_pc;    // the same in the PC release's types (mouse)
   int* deadzone_left;         // Controles: left stick dead zone, percent 0..50 (radial), -1 = original; null = hidden
   int* deadzone_right;        // Controles: right (C) stick dead zone, same

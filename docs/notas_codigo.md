@@ -379,14 +379,12 @@ our SRAM reports, so the game's VerifyID accepts it).
 
 ```
 Controles in the stages, on the port with the keyboard. Every action (ctl::kActions) has a key and a mouse input,
-both the player's: a mouse button or the wheel, alone or with Shift, Ctrl, Alt or other buttons held.
+both the player's: a mouse button or the wheel, never combined.
   Saved in controls_keys and controls_mouse, or controls_mouse_pc in types A and B, which keep their own. Empty = the
     defaults, in kActions (keys, mouse, pcMouse).
   apply_bindings gives pad.cpp what one key per button does not cover (PADSetPcBindings): the mouse and the
-    commands that are no GameCube button (move with the mouse, camera distance).
-  Two chords on the same input: the one with more held wins (left + right jumps, right alone is the action), but
-    moving with the mouse goes on while its button is part of another.
-  The camera's distance is Shift + wheel. Only what differs from the defaults is saved.
+    command that is no GameCube button (move with the mouse).
+  Only what differs from the defaults is saved.
   Shift five times and right Shift held are Windows' shortcuts for Sticky and Filter Keys: off while the window has the
     focus (plat::BlockShiftShortcuts), given back without it, on exit and in a crash.
   Losing the focus drops what the mouse holds, type B's stick too.
@@ -399,14 +397,15 @@ mouse: what moving it does. off; buttons: nothing; camera; pc_a, pc_b. Choosing 
     faster than a trigger allows) in a wrap of periConvertPadData. The digital L / R go with it: 80134728 looks
     at them to hand a stage's scripted camera to the player. R takes the camera around to the right, so the
     view turns left: the mouse to the right is L. Left-right only: that camera has no pitch.
-camera_distance, 70 to 180 %: fn_8013568C places that camera (and no other) from the distance (+0) and the height
+camera_distance, 70 to 180 %, only in the ini (hidden in the menu): fn_8013568C places that camera (and no other) from the distance (+0) and the height
   (+0xC) of its parameters (*8042C7B0). Both are scaled for the call and put back; never farther than the game's own
   limit, 100 units (its distance is 45, 65 with 2 players). Collisions and smoothing come after, untouched.
 2004 PC release, from its manual and Tsonic_win.exe; nothing of it is needed or shipped.
   Its keys (one-player table at 0x8CB190) are not an option: any key can be bound.
   Mouse (types A and B, Mouse_Assign's defaults): left held = move, left + right = jump, right = action, wheel
     click = Team Blast, wheel = formation, with right held = camera, all three = pause. Moving it never turns the
-    camera.
+    camera. Ours have no combinations: right = jump (with left held to move, the same gesture), wheel click =
+    action, and Team Blast, camera and pause stay on their keys.
     Type A: the stick is the cursor from the window's centre (dead zone 0.025, then x4).
     Type B: dragging adds 0.006 per count to the stick; it stays when the button is let go, and dragging
       against it stops that axis first. A movement key clears it.
