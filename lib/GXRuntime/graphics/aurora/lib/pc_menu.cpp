@@ -526,7 +526,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         {T("Mejoras"), T("Cosas que el juego original no tenía."), &better},
         {T("Modificadores"), T("Cambios en las fases: movimientos y velocidad."), &modifiers},
         {T("Comodidad"), T("Cambios varios respecto al juego original: menús, animaciones, comportamientos, etc."), &comfort},
-        {T("JP Version"), T("Partes de la versión japonesa que vienen en el disco."), &japanese},
+        {T("Desde el disco"), T("Partes de la versión japonesa que vienen en el disco."), &japanese},
         {T("Trucos"), T("Cada truco funciona solo con su opción activada."), &cheats},
     };
     constexpr int kSecs = static_cast<int>(sizeof(secs) / sizeof(secs[0]));

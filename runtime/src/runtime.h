@@ -248,7 +248,7 @@ struct Settings {
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
     bool nitpick_2p_level_lights = false;    // 2P: player 1's level lights on their circles (ini only, not in the menu)
-    // Otros > JP Version (japanese.cpp)
+    // Otros > Desde el disco (japanese.cpp)
     bool jp_mouths = false;  // mouths of the scenes drawn by the game
     bool jp_logo = false;    // title logo
     bool jp_voices = false;  // short voices and Team Chaotix's Team Blast song
