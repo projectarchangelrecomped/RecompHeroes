@@ -439,7 +439,7 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
 
 ## jp_version
 
-`runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Desde el disco), all off by default
+`runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Opciones JP del disco), all off by default
 
 ```
 What the USA disc has of the Japanese release:

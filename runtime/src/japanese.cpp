@@ -1,4 +1,4 @@
-// Otros > Desde el disco: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod with
+// Otros > Opciones JP del disco: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod with
 // Japanese voices (pc_mods.cpp) brings the mouths and the short voices too, and the logo if it changes the
 // title.
 // Notas: docs/notas_codigo.md#jp_version
