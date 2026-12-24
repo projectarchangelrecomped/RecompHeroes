@@ -902,7 +902,8 @@ static int RunGameImpl() {
     // Two players: the HUD places player 1's lit level lights (fn_800C420C) with player 1's shift, right,
     // and then the narrowing (0.81225 across) of the small rival team HUD in team battles, which the
     // circles under them don't get: the lights ended up beside the circles. Only those lights read it.
-    if (Read32(0x8025400Cu) == 0x3F4FEF9Du)
+    // Ini only (nitpick_2p_level_lights, off: as the original game).
+    if (g_settings.nitpick_2p_level_lights && Read32(0x8025400Cu) == 0x3F4FEF9Du)
         Write32(0x8025400Cu, 0x3F800000u);  // 1.0
     if (!DvdPrepare(game, exe_dir / "mods", g_settings.mods))
         Fatal("Can't read game/sys/fst.bin");

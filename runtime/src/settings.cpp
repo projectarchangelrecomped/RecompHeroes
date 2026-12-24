@@ -187,6 +187,9 @@ const char kDefaultIni[] =
     "nitpick_team_blast_homing = false\n"
     "; nitpick_team_blast_gate: un Team Blast junto a un transformador ya no se queda atascado\n"
     "nitpick_team_blast_gate = false\n"
+    "; nitpick_2p_level_lights: a dos jugadores, las luces de nivel del jugador 1 sobre sus circulos\n"
+    ";   (el juego las dibuja a la izquierda; se aplica al arrancar; no sale en el menu)\n"
+    "nitpick_2p_level_lights = false\n"
     "; chao_voices: en las fases especiales se oyen las voces de los Chao de la nave\n"
     "chao_voices = false\n"
     "; jp_mouths, jp_logo, jp_voices: bocas de las escenas, logo del titulo y voces cortas de la version japonesa\n"
@@ -452,6 +455,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.nitpick_team_blast_homing = ParseBool(it->second);
     if (auto it = kv.find("nitpick_team_blast_gate"); it != kv.end())
         s.nitpick_team_blast_gate = ParseBool(it->second);
+    if (auto it = kv.find("nitpick_2p_level_lights"); it != kv.end())
+        s.nitpick_2p_level_lights = ParseBool(it->second);
     if (auto it = kv.find("chao_voices"); it != kv.end())
         s.chao_voices = ParseBool(it->second);
     if (auto it = kv.find("jp_mouths"); it != kv.end())
@@ -622,6 +627,7 @@ void SettingsSave() {
         {"skip_ending_credits", s.skip_ending_credits ? "true" : "false"},
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
+        {"nitpick_2p_level_lights", s.nitpick_2p_level_lights ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
         {"jp_mouths", s.jp_mouths ? "true" : "false"},
         {"jp_logo", s.jp_logo ? "true" : "false"},
