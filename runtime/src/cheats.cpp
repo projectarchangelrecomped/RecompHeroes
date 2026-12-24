@@ -1,5 +1,6 @@
 // Otros > Trucos: keyboard cheats, each one only while its toggle is on (settings cheat_f4 / _f12 /
 // _f5 / _f10, all off by default). F4 free camera, F12 full Team Blast, F5 instant win, F10 hide the 2D.
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 #include <algorithm>
 #include <chrono>
@@ -12,6 +13,10 @@
 #include "runtime.h"
 
 extern "C" void aurora_set_fps_overlay(bool enabled);
+#ifdef SH_DEBUG_TOOLS
+extern "C" void aurora_pcmenu_request_open();
+extern "C" bool aurora_pcmenu_is_open();
+#endif
 
 namespace sh {
 std::atomic<bool> g_cheat_hide_ui{false};  // F10: the game's 2D and the FPS counter hidden (read by the render thread)
@@ -29,6 +34,27 @@ uint32_t Call(PPCContext& ctx, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32
     ctx = saved;
     return ret;
 }
+
+#ifdef SH_DEBUG_TOOLS  // test aid (debugHeroes)
+// Select on any pad opens the PC menu anywhere (the game goes on behind it, with a neutral pad). When let go, and
+// only if the menu was closed when pressed: Select also closes it.
+void SelectOpensPcMenu() {
+    static bool held = false, open = false;
+    bool now = false;
+    int n = 0;
+    if (SDL_JoystickID* pads = SDL_GetGamepads(&n); pads != nullptr) {
+        for (int i = 0; i < n; ++i)
+            if (SDL_Gamepad* pad = SDL_GetGamepadFromID(pads[i]); pad != nullptr)
+                now |= SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK);
+        SDL_free(pads);
+    }
+    if (now && !held)
+        open = aurora_pcmenu_is_open();
+    if (!now && held && !open)
+        aurora_pcmenu_request_open();
+    held = now;
+}
+#endif
 
 // Edge-triggered; SDL keeps the keyboard state of our focused window only.
 bool KeyPressed(int sc) {
@@ -406,6 +432,7 @@ void CheatsFrame(PPCContext& ctx) {
     FreecamFrame();
     PlayerCheats();
 #ifdef SH_DEBUG_TOOLS  // test aids (debugHeroes)
+    SelectOpensPcMenu();
     // SH_DBG_RAMDUMP=f1,f2,...: guest RAM -> ram_<f>.bin at those game frames into the stage (RE by diff),
     // plus a line per 30 frames with the leader's type / position / speed.
     static const char* s_dump = std::getenv("SH_DBG_RAMDUMP");
