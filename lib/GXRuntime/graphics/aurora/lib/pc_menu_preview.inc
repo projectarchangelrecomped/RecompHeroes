@@ -36,16 +36,14 @@ constexpr PvKey kPvKeys[] = {
 const char* g_pvKey = nullptr;  // the setting on screen (null: closed)
 std::vector<int> g_pvValues;
 int g_pvSel = 0;
-int g_pvLast = 0;  // value of the last picture given
 bool g_pvFull = false;
 double g_pvT = -10.0;
 struct PvTex {
   ImTextureID id = 0;
   uint32_t w = 0, h = 0;
-  bool used = false;  // holds this setting's picture of value `value`
-  int value = 0;
 };
-std::vector<PvTex> g_pvTex;  // kept for the next settings: the menu's textures are never freed
+std::vector<PvTex> g_pvTex;  // one for each size: the menu's textures are never freed
+int g_pvShown = -1;          // the one with this setting's picture
 
 const char* pv_key(const Opt& o) {
   if (o.label == nullptr || g_pvApi.load() == nullptr)
@@ -84,8 +82,7 @@ void pv_begin(const Opt& o, double now) {
       g_pvSel = i;
   g_pvFull = false;
   g_pvT = now;
-  for (PvTex& t : g_pvTex)
-    t.used = false;
+  g_pvShown = -1;
 }
 
 void pv_end() {
@@ -128,45 +125,27 @@ void pv_input() {
   }
 }
 
-// The texture of the value on screen: the one before for the instant it takes to be ready, null until the first one.
+// The picture of the value on screen: the one before for the instant it takes to be ready, null until the first one.
 const PvTex* pv_texture() {
-  const AuroraPreviewApi* api = g_pvApi.load();
-  const int value = g_pvValues[g_pvSel];
   AuroraMenuImage im{};
   bool fresh = false;
-  if (api == nullptr)
-    return nullptr;
-  if (!api->frame(g_pvKey, value, &im, &fresh)) {
-    for (const PvTex& p : g_pvTex)
-      if (p.used && p.value == g_pvLast)
-        return &p;
-    return nullptr;
-  }
-  g_pvLast = value;
-  PvTex* t = nullptr;
-  for (PvTex& p : g_pvTex)
-    if (p.used && p.value == value && p.w == im.width && p.h == im.height)
-      t = &p;
-  if (t == nullptr) {
-    if (!fresh)
-      return nullptr;
-    for (PvTex& p : g_pvTex)
-      if (t == nullptr && !p.used && p.w == im.width && p.h == im.height)
-        t = &p;
-    if (t == nullptr)
-      t = &g_pvTex.emplace_back(PvTex{aurora_imgui_add_texture(im.width, im.height, im.rgba), im.width, im.height});
+  if (const AuroraPreviewApi* api = g_pvApi.load();
+      api != nullptr && api->frame(g_pvKey, g_pvValues[g_pvSel], &im, &fresh) && fresh) {
+    g_pvShown = 0;
+    while (g_pvShown < static_cast<int>(g_pvTex.size()) &&
+           (g_pvTex[g_pvShown].w != im.width || g_pvTex[g_pvShown].h != im.height))
+      ++g_pvShown;
+    if (g_pvShown == static_cast<int>(g_pvTex.size()))
+      g_pvTex.push_back({aurora_imgui_add_texture(im.width, im.height, im.rgba), im.width, im.height});
     else
-      aurora_imgui_update_texture(t->id, im.width, im.height, im.rgba);
-    t->used = true;
-    t->value = value;
-  } else if (fresh) {
-    aurora_imgui_update_texture(t->id, im.width, im.height, im.rgba);
+      aurora_imgui_update_texture(g_pvTex[g_pvShown].id, im.width, im.height, im.rgba);
   }
-  return t;
+  return g_pvShown >= 0 ? &g_pvTex[g_pvShown] : nullptr;
 }
 
 // The values in a row centred at (cx, cy), the one shown in yellow, the setting's own underlined.
-void pv_values(ImDrawList* dl, const Opt& o, float cx, float cy, float maxW, float s, float a, bool click) {
+// True if the click was on them.
+bool pv_values(ImDrawList* dl, const Opt& o, float cx, float cy, float maxW, float s, float a, bool click) {
   const int n = static_cast<int>(g_pvValues.size());
   float k = 1.45f * s, gap = 44.f * s, total = 0.f;
   std::vector<std::string> names;
@@ -212,6 +191,14 @@ void pv_values(ImDrawList* dl, const Opt& o, float cx, float cy, float maxW, flo
   const ImU32 white = rgba(255, 255, 255, a);
   dl->AddTriangleFilled(ImVec2(lx - aw, cy), ImVec2(lx, cy - ah), ImVec2(lx, cy + ah), white);
   dl->AddTriangleFilled(ImVec2(rx + aw, cy), ImVec2(rx, cy + ah), ImVec2(rx, cy - ah), white);
+  if (!click || std::fabs(mouse.y - cy) >= 26.f * s || mouse.x < lx - aw - 12.f * s || mouse.x > rx + aw + 12.f * s)
+    return false;
+  const int step = mouse.x < lx + 12.f * s ? n - 1 : mouse.x > rx - 12.f * s ? 1 : 0;
+  if (step != 0) {
+    g_pvSel = (g_pvSel + step) % n;
+    snd(1);
+  }
+  return true;
 }
 
 void pv_body(ImDrawList* dl, const Layout& L, const Opt& o, double now, float a, bool click) {
@@ -265,5 +252,8 @@ void pv_full(ImDrawList* dl, const Layout& L, ImVec2 ds, const Opt& o, bool clic
   }
   const float cy = ds.y - 40.f * s;
   dl->AddRectFilled(ImVec2(0, cy - 34.f * s), ds, rgba(0, 0, 12, 0.6f));
-  pv_values(dl, o, ds.x * 0.5f, cy, ds.x * 0.9f, s, 1.f, click);
+  if (!pv_values(dl, o, ds.x * 0.5f, cy, ds.x * 0.9f, s, 1.f, click) && click) {
+    g_pvFull = false;  // a click anywhere else leaves it
+    snd(4);
+  }
 }

@@ -2015,6 +2015,7 @@ void draw(const AuroraRecompMenu* mp) {
   const int style = prompt_style(m);
   g_promptStyle = style;
   const bool list = !g_coop && !g_achMode && !pv_open();
+  const bool wasFull = g_pvFull;  // Compare over the whole menu: what is under it takes no clicks
   if (list) {
     struct Slot {
       float cx, w, h, y0, r, g, b, wordH, tint, a;
@@ -2353,10 +2354,8 @@ void draw(const AuroraRecompMenu* mp) {
     const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
     back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, ath);
     back_arrow(dl, aa, aw, ah, white, ath);
-    if (click && !ctlBusy && hover(a, b)) {
-      if (g_pvFull)
-        g_pvFull = false;  // hidden under the picture: as any click on it
-      else if (pv_open())
+    if (click && !ctlBusy && !wasFull && hover(a, b)) {
+      if (pv_open())
         pv_end();
       else
         start_close();
@@ -2372,7 +2371,7 @@ void draw(const AuroraRecompMenu* mp) {
       if (bw > 0.f)
         btn_img(dl, style, 2, ImVec2(ha.x + pad + bw * 0.5f, cy), ih, cA);
       rich_text(dl, ImVec2(hb.x - pad - tw, cy - mid_off(k)), k, white, lab);
-      if (click && hover(ha, hb)) {
+      if (click && !wasFull && hover(ha, hb)) {
         if (pv_open())
           g_pvFull = true;
         else
@@ -2419,7 +2418,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   if (pv_open() && g_pvFull)
-    pv_full(dl, L, ds, cur.opts[g_row], click);
+    pv_full(dl, L, ds, cur.opts[g_row], click && wasFull);
 
   toast(1.f);
   if (changed && m.apply != nullptr)

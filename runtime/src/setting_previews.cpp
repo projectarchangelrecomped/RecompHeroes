@@ -2,6 +2,7 @@
 // they are not in the repository: previews\<key>\*.webm next to the exe, and without them the button does not show.
 // Notas: docs/notas_codigo.md#setting_previews
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -59,11 +60,13 @@ struct Track {
         next = 0;
         return src.Open(path, -1);
     }
-    bool Read(int turn) {
+    // The frames of the turn; false at the end of the file or to stop.
+    bool Read(int turn, const std::atomic<bool>& stop) {
         movie::VideoFrame f;
+        const auto next_frame = [&] { return !stop && src.NextVideo(f) && f.cb != nullptr && f.cr != nullptr; };
         if (!rates.empty()) {
             for (; next * rates.back() <= turn * unit; next = After(next)) {
-                if (!src.NextVideo(f))
+                if (!next_frame())
                     return false;
                 slot = (slot + 1) % frames.size();
                 frames[slot].Take(f);
@@ -72,7 +75,7 @@ struct Track {
             return true;
         }
         for (Yuv& out : frames) {
-            if (!src.NextVideo(f))
+            if (!next_frame())
                 return false;
             out.Take(f);
         }
@@ -120,7 +123,7 @@ struct Session {
     std::vector<std::unique_ptr<Track>> tracks;
     std::mutex mu;
     std::condition_variable cv;
-    bool stop = false;
+    std::atomic<bool> stop{false};  // set under the mutex
     int wanted = 0;              // value on screen
     std::vector<uint8_t> shown;  // its picture
     int shown_value = -1;
@@ -222,8 +225,10 @@ void Work(Session& s) {
         }
     };
     auto due = clock::now();
-    for (;;) {  // each time round the clips
+    for (bool first = true;; first = false) {  // each time round the clips
         for (auto& t : s.tracks) {
+            if (s.stop)
+                return;
             if (!t->Open()) {
                 Log("previews: %s no se puede abrir (%d)", t->path.filename().string().c_str(), t->src.Error());
                 return;
@@ -233,13 +238,13 @@ void Work(Session& s) {
             std::chrono::duration<double>(1.0 / s.tracks[0]->TurnsPerSecond()));
         int turn = 0;
         for (;; ++turn) {
-            if (!std::all_of(s.tracks.begin(), s.tracks.end(), [&](auto& t) { return t->Read(turn); }))
+            if (!std::all_of(s.tracks.begin(), s.tracks.end(), [&](auto& t) { return t->Read(turn, s.stop); }))
                 break;
-            if ((turn != 0 && !wait(turn, &due)) || !Show(s, turn, next))
+            if (((turn != 0 || !first) && !wait(turn, &due)) || !Show(s, turn, next))
                 return;
             due = std::max(due + step, clock::now());
         }
-        if (turn == 0)
+        if (turn == 0 || s.stop)
             return;
         if (turn == 1) {  // pictures
             for (auto& t : s.tracks)
@@ -278,7 +283,8 @@ std::vector<std::unique_ptr<Track>> Tracks(const char* key) {
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator(Root() / key, ec); !ec && it != std::filesystem::directory_iterator();
          it.increment(ec)) {
-        const std::string name = it->path().stem().string();
+        const auto stem = it->path().stem().u8string();  // string() throws with names outside the code page
+        const std::string name(stem.begin(), stem.end());
         const bool rates = !name.empty() && name[0] == 'r';
         std::vector<int> numbers = Numbers(rates ? name.substr(1) : name);
         if (it->path().extension() != ".webm" || numbers.empty() || (rates && !RatesOk(numbers)))
