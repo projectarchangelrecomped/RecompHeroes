@@ -432,17 +432,7 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
     g_achSel = 0;
   if (pressed({ImGuiKey_End}, false))
     g_achSel = n - 1;
-  if (const int rows = wheel_rows(); rows != 0) {
-    const float hide = g_achDesc ? 2.f : 0.f, maxFirst = static_cast<float>(std::max(0, n - kAchRows)) + hide;
-    if (const float to = std::clamp(g_achScrollT + static_cast<float>(rows), 0.f, maxFirst); to != g_achScrollT) {
-      g_achScrollT = to;
-      const int first = static_cast<int>(to);
-      g_achSel = std::clamp(g_achSel, first, first + kAchRows - 1 - static_cast<int>(hide));
-      g_achSel = g_achMouseSel = std::min(g_achSel, n - 1);
-      if (g_achSel == before)
-        snd(1);
-    }
-  }
+  g_wheelRows = wheel_rows();
   g_achSel = std::clamp(g_achSel, 0, n - 1);
   if (g_achSel != before)
     snd(1);
@@ -1337,11 +1327,17 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
     return;
   }
   g_achSel = std::clamp(g_achSel, 0, n - 1);
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  const int shown = kAchRows - (g_achDesc ? 2 : 0);  // rows not under the description box
   {
     // With the description box over the last 2 rows the cursor stops at the 3rd: the list scrolls past its end.
     const float hide = g_achDesc ? 2.f : 0.f;
     const float maxFirst = static_cast<float>(std::max(0, n - kAchRows)) + hide;
-    g_achScrollT = list_first(g_achScrollT, g_achSel, g_achMouseSel, static_cast<float>(kAchRows) - hide, maxFirst);
+    g_achScrollT = list_first(g_achScrollT, g_achSel, g_achMouseSel, static_cast<float>(shown), maxFirst);
+    if (list_wheel(g_achScrollT, g_achSel, g_achMouseSel, g_wheelRows, shown, n, maxFirst,
+                   mouse.x >= P(x0, 0).x && mouse.x < P(x1, 0).x ? ((mouse.y - L.o.y) / s - L.listY0) / kAchPitch : -1.f))
+      snd(1);
+    g_wheelRows = 0;
     const float k = 1.f - std::exp(-dt / 0.06f);
     g_achScroll += (g_achScrollT - g_achScroll) * k;
     g_achSelY += (static_cast<float>(g_achSel) - g_achSelY) * k;
@@ -1349,7 +1345,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
   // ---- Rows ----
   const float listY0 = L.listY0, listY1 = L.listY0 + kAchPitch * kAchRows;
   const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 4.f);
-  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  const bool moved = ImGui::GetIO().MouseDelta.x != 0.f || ImGui::GetIO().MouseDelta.y != 0.f;
   dl->PushClipRect(ImVec2(0.f, P(0, listY0 - 4.f).y), ImVec2(P(x1 + 8.f, 0).x, P(0, listY1 + 4.f).y), true);
   const int first = std::max(0, static_cast<int>(g_achScroll) - 1), last = std::min(n - 1, static_cast<int>(g_achScroll) + kAchRows + 1);
   for (int i = first; i <= last; ++i) {
@@ -1358,16 +1354,13 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
       continue;
     const float top = listY0 + kAchPitch * (static_cast<float>(i) - g_achScroll);
     const ImVec2 ra = P(x0, top + 5.f), rb = P(x1, top + kAchPitch - 5.f);
-    const bool on = i == g_achSel;
-    if (click && mouse.x >= ra.x && mouse.x < rb.x && mouse.y >= ra.y && mouse.y < rb.y && mouse.y >= P(0, listY0).y &&
-        mouse.y < P(0, listY1).y) {
-      if (on) {
+    if (g_achDetail < 0 && (moved || click) && mouse.x >= ra.x && mouse.x < rb.x && mouse.y >= ra.y && mouse.y < rb.y &&
+        mouse.y >= P(0, listY0).y && mouse.y < P(0, listY0 + kAchPitch * static_cast<float>(shown)).y) {
+      g_achSel = g_achMouseSel = i;
+      if (click)
         ach_open_detail(order[static_cast<size_t>(i)], i, now);
-      } else {
-        g_achSel = g_achMouseSel = i;
-        snd(1);
-      }
     }
+    const bool on = i == g_achSel;
     // The one in the detail view is in flight: ach_detail draws its card.
     if (g_achDetail >= 0 && order[static_cast<size_t>(i)] == g_achDetail)
       continue;

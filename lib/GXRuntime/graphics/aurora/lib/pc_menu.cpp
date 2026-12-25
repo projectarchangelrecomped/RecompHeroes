@@ -681,6 +681,18 @@ int wheel_rows() {
   s_left -= static_cast<float>(rows);
   return rows;
 }
+// Moves a list `rows` rows and chooses the one that ends under the pointer (at: how many rows below the list's top it is;
+// < 0: elsewhere, and the same one stays while it is on screen). False: it does not move.
+bool list_wheel(float& first, int& row, int& mouseRow, int rows, int shown, int count, float maxFirst, float at) {
+  const float to = std::clamp(first + static_cast<float>(rows), 0.f, maxFirst);
+  if (to == first)
+    return false;
+  first = to;
+  const int top = static_cast<int>(to);
+  row = at >= 0.f && at < static_cast<float>(shown) ? top + static_cast<int>(at) : std::clamp(row, top, top + shown - 1);
+  row = mouseRow = std::clamp(row, 0, count - 1);
+  return true;
+}
 bool g_snap = true;  // first frame after opening / a section change: no glide
 bool g_pad = false;      // the last input came from a gamepad (prompt icons)
 bool g_unblock = false;  // closed: the game gets its pad back once the close keys are up
@@ -1981,17 +1993,13 @@ void draw(const AuroraRecompMenu* mp) {
   {
     const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
     g_scrollTarget = list_first(g_scrollTarget, g_row, g_mouseRow, static_cast<float>(L.rows), maxFirst);
-    if (const float to = std::clamp(g_scrollTarget + static_cast<float>(g_wheelRows), 0.f, maxFirst); to != g_scrollTarget) {
-      g_scrollTarget = to;
-      // The row that ends under the pointer; with the pointer elsewhere, the same one while it is on screen.
-      const float at = ((mouse.y - L.o.y) / s - L.listY0) / L.pitch, x = (mouse.x - L.o.x) / s;
-      const bool over = at >= 0.f && at < static_cast<float>(L.rows) && x >= L.nameX - 34.f && x < L.sbX0 - 22.f;
-      const int first = static_cast<int>(to);
-      g_row = over ? first + static_cast<int>(at) : std::clamp(g_row, first, first + L.rows - 1);
-      g_row = g_mouseRow = std::clamp(g_row, 0, nrows - 1);
-      snd(1);
+    const float at = ((mouse.y - L.o.y) / s - L.listY0) / L.pitch, x = (mouse.x - L.o.x) / s;
+    if (!g_achMode) {  // else the wheel is for the achievements' list
+      if (list_wheel(g_scrollTarget, g_row, g_mouseRow, g_wheelRows, L.rows, nrows, maxFirst,
+                     x >= L.nameX - 34.f && x < L.sbX0 - 22.f ? at : -1.f))
+        snd(1);
+      g_wheelRows = 0;
     }
-    g_wheelRows = 0;
     const float a = 1.f - std::exp(-dt / 0.06f);
     g_scroll += (g_scrollTarget - g_scroll) * a;
     g_selY += (static_cast<float>(g_row) - g_selY) * a;
