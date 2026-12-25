@@ -376,6 +376,7 @@ struct MenuFontSheets {
     int cap = 4, base = 20;               // cap top and baseline within a row
 };
 bool HdFontMenuSheets(bool hd, MenuFontSheets& out);
+void SettingPreviewsInit();  // setting_previews.cpp
 void MenuAssetsInit();  // registers the art callbacks with aurora; preloads off-thread
 // Words in the game's title font from the player's disc; cached in custom/menu_text/<lang>_<id>.png.
 bool MenuTitleWord(const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);

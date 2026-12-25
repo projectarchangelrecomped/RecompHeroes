@@ -175,6 +175,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/mods.cpp
         runtime/src/pc_mods.cpp
         runtime/src/japanese.cpp
+        runtime/src/setting_previews.cpp
         runtime/src/custom_assets.cpp
         runtime/src/pak.cpp
         runtime/src/menu_assets.cpp

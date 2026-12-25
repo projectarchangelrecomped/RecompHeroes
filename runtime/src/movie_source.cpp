@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 
 extern "C" {
@@ -129,6 +130,8 @@ AVCodecContext* OpenDecoder(AVStream* st) {
     }
     if (ctx->codec_id == AV_CODEC_ID_MPEG1VIDEO || ctx->codec_id == AV_CODEC_ID_MPEG2VIDEO)
         ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+    if (ctx->codec_id == AV_CODEC_ID_AV1)  // the settings' previews: up to 120 frames per second
+        ctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 4);
     if (g_api.avcodec_open2(ctx, c, nullptr) < 0) {
         g_api.avcodec_free_context(&ctx);
         return nullptr;

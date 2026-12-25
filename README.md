@@ -116,7 +116,8 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.
 - Dolphin saves: while the memory card has no Sonic Heroes save, a save found in Dolphin's folders is imported automatically (once); or drop `.gci` files / a `MemoryCardA.USA.raw` card into an `import/` folder next to the exe (the game's folder with RecompLauncher) (the card is backed up first).
 - Two players: a second controller is player 2; keyboard + controller works too (the last one pressed before entering 2P is player 1; **Co-op settings** in the 2P menu lets each player pick a device).
-- Native video playback (Sofdec) using a small set of FFmpeg features.
+- **Compare** in PC settings (Triangle / Y / I on an option): a picture or video of what each value looks like.
+- Native video playback (Sofdec) using a small set of FFmpeg features, with dav1d for the videos in Compare.
 - High-level emulation of the DSP's AX audio microcode (ADPCM / PCM, envelopes, looping, stereo mix).
 - Keyboard and controller support (SDL3).
 

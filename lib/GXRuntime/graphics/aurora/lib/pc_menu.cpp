@@ -1440,6 +1440,7 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
 #include "pc_menu_rich.inc"
 #include "pc_menu_ach.inc"
 #include "pc_menu_quit.inc"
+#include "pc_menu_preview.inc"
 
 // Controles: icon look for the controller cells (the setting, else the connected controller's type)
 // and the cells' centres (base x).
@@ -1493,6 +1494,7 @@ void finish_close(const AuroraRecompMenu* m) {
   g_coopMenu = false;
   if (g_achMode)
     ach_end();
+  pv_end();
   g_cap = Cap::Idle;
   g_live = false;
   g_unblock = true;  // PADBlockInput(false) once the close button is released
@@ -1814,6 +1816,9 @@ void draw(const AuroraRecompMenu* mp) {
   } else if (g_achMode) {
     if (!g_closing)
       ach_input(mp, now, start_close);
+  } else if (pv_open()) {
+    if (!g_closing)
+      pv_input();
   } else if (!g_closing) {
     if (pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace, ImGuiKey_F1,
                  ImGuiKey_GamepadBack},
@@ -1825,6 +1830,11 @@ void draw(const AuroraRecompMenu* mp) {
         snd(4);
       } else
         start_close();
+    } else if (pressed({menu_north(), ImGuiKey_I}, false)) {
+      if (pv_key(cats[g_cat].opts[g_row]) != nullptr) {
+        pv_begin(cats[g_cat].opts[g_row], now);
+        snd(2);
+      }
     } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_GamepadL2, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
       switch_cat(-1);  // L2 / R2 too: the GameCube controller's L / R (no L1; its Z is R1)
     } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_GamepadR2, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab},
@@ -2004,7 +2014,8 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 5. Section carousel ----
   const int style = prompt_style(m);
   g_promptStyle = style;
-  if (!g_coop && !g_achMode) {
+  const bool list = !g_coop && !g_achMode && !pv_open();
+  if (list) {
     struct Slot {
       float cx, w, h, y0, r, g, b, wordH, tint, a;
     };
@@ -2093,6 +2104,8 @@ void draw(const AuroraRecompMenu* mp) {
     coop_body(dl, m, L, now, cA);
   else if (g_achMode)
     ach_body(dl, m, L, now, cA, dt, click);
+  else if (pv_open())
+    pv_body(dl, L, cur.opts[g_row], now, cA, click);
   else {
   const float rowE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
   const float rowsA = cA * rowE;
@@ -2340,12 +2353,36 @@ void draw(const AuroraRecompMenu* mp) {
     const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
     back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, ath);
     back_arrow(dl, aa, aw, ah, white, ath);
-    if (click && !ctlBusy && hover(a, b))
-      start_close();
+    if (click && !ctlBusy && hover(a, b)) {
+      if (g_pvFull)
+        g_pvFull = false;  // hidden under the picture: as any click on it
+      else if (pv_open())
+        pv_end();
+      else
+        start_close();
+    }
+    // Left of it: Triangle, on a setting with pictures; with them open, the whole screen.
+    if (!g_coop && !g_achMode && (pv_open() || pv_key(cur.opts[g_row]) != nullptr)) {
+      const std::string lab = pv_open() ? std::string("[A] ") + T("Pantalla completa") : T("Comparar");
+      const float k = 1.2f * s, tw = rich_w(lab, k), bw = pv_open() ? 0.f : btn_img(dl, style, 2, ImVec2(), ih, cA, true);
+      const float hw = pad * 2.f + tw + (bw > 0.f ? bw + gap : 0.f);
+      const ImVec2 hb(a.x - 14.f * s, b.y), ha(hb.x - hw, a.y);
+      dl->AddRectFilled(ha, hb, rgba(0, 0, 12, 0.45f * cA), ph * 0.5f);
+      dl->AddRect(ha, hb, rgba(255, 255, 255, 0.30f * cA), ph * 0.5f, 0, 2.f * s);
+      if (bw > 0.f)
+        btn_img(dl, style, 2, ImVec2(ha.x + pad + bw * 0.5f, cy), ih, cA);
+      rich_text(dl, ImVec2(hb.x - pad - tw, cy - mid_off(k)), k, white, lab);
+      if (click && hover(ha, hb)) {
+        if (pv_open())
+          g_pvFull = true;
+        else
+          pv_begin(cur.opts[g_row], now);
+      }
+    }
   }
 
   // ---- Notes: the selected option's note (both games), the mods restart warning ----
-  if (!g_coop && !g_achMode) {
+  if (list) {
     const Opt& opt = cur.opts[g_row];
     if (opt.box != nullptr) {
       float k = 1.3f * s;
@@ -2367,9 +2404,9 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- Description of the selected option, always, under the rows (left of the Back prompt) ----
-  if (!g_coop && !g_achMode && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
+  if (list && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
       cur.opts[g_row].box == nullptr && cur.opts[g_row].desc != nullptr && cur.opts[g_row].desc[0] != '\0') {
-    const float x0 = L.nameX, x1 = L.narrow ? L.promptR - 400.f : L.sbX1;
+    const float x0 = L.nameX, x1 = L.narrow || pv_key(cur.opts[g_row]) != nullptr ? L.promptR - 400.f : L.sbX1;
     const float y0 = L.listY0 + L.rows * L.pitch + 6.f;
     float k = 1.15f * s;
     const std::vector<std::string> lines = fit_lines(cur.opts[g_row].desc, k, (x1 - x0) * s, (kDescEnd - y0) * s, 1.f, s);
@@ -2380,6 +2417,9 @@ void draw(const AuroraRecompMenu* mp) {
       y += line_h(k) / s;
     }
   }
+
+  if (pv_open() && g_pvFull)
+    pv_full(dl, L, ds, cur.opts[g_row], click);
 
   toast(1.f);
   if (changed && m.apply != nullptr)
@@ -2394,6 +2434,8 @@ void aurora_pcmenu_set_options_screen(bool visible) { aurora::pcmenu::g_optionsS
 void aurora_pcmenu_request_open() { aurora::pcmenu::g_requestOpen = true; }
 // Achievements screen (runtime retroachievements.cpp). Any thread.
 void aurora_ach_set_api(const AuroraAchApi* api) { aurora::pcmenu::g_achApi = api; }
+// Pictures of each setting (runtime setting_previews.cpp).
+void aurora_preview_set_api(const AuroraPreviewApi* api) { aurora::pcmenu::g_pvApi = api; }
 void aurora_ach_request_open() { aurora::pcmenu::g_achRequest = true; }
 // An unlock's popup (title, description UTF-8); queued after the one on screen. Any thread.
 void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc) {

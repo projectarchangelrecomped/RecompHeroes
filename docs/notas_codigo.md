@@ -447,6 +447,32 @@ debugHeroes.exe --team 1 --stage 2   straight in: teams 0 Sonic 1 Dark 2 Rose 3 
 SH_DBG_TEAM / SH_DBG_STAGE    the same. Hidden tests (SH_WINDOW_RECT, SH_BURST, SH_PADKEYS, SH_SKIP_INTRO) never open it.
 F9                            the window again, at any time
 No save is loaded, so nothing of the player's is written. Spot of the stage: SH_DBG_START (cheats.cpp).
+
+## setting_previews
+
+`runtime/src/setting_previews.cpp`, `lib/GXRuntime/graphics/aurora/lib/pc_menu_preview.inc`
+
+```
+PC settings, Triangle / Y / I on a setting: a picture or clip of each value and the setting's text. Left / right change
+  the value shown, never the setting; A / Enter: whole screen; Back closes. kPvKeys: row name -> folder.
+Files: previews\<key>\*.webm next to the exe, or SH_PREVIEWS=<folder>. They are captures of the game: never in the
+  repository; the package scripts take their folder (-Previews / SH_PREVIEWS). Without them (or without FFmpeg) the prompt does not show.
+The name of a file says the values it has (what the row's get() gives: the position in the list, or a slider's number):
+  0_1_2.webm    a frame of each value in turn. One turn only: pictures. Being nearly the same image, each costs little
+                more than its differences, and changing the value never moves the scene.
+  r60_120.webm  values 0, 1... are frame rates: a frame for each different instant any of them shows, in order of time.
+                The file's rate is the refreshes shown per second, at the last frame rate (240 at 30 = eight times slower).
+AV1 (dav1d inside our FFmpeg, tools/build_ffmpeg.sh), 4:2:0, BT.601 limited range. Clips only where what is compared moves.
+The same frame for every value (test aids):
+  SH_DBG_FREEZE=<frames>  stage. Manager mode 0x11 only draws (mode 7 runs fn_80019A68 too, which moves the camera);
+    drawing itself advances the sea and the texture animations, so the heap and the game's data are put back every
+    frame. machine.cpp must not take that mode for the results screen (the HUD's ring would go to plain 4:3).
+  SH_DBG_FREEZE_AT=<n>    counts from frame n of the stage's clock: the same frame in every launch.
+  SH_DBG_KEYS="t:F12;.."  presses the cheat keys at t seconds.
+  SH_DBG_HOLD=<s>         menus: heap and game data put back every frame.
+  SH_MOVIE_HOLD=<index>   videos: stays on that frame.
+  SH_SETAT then changes the setting live. Going back to the first value gives the same pixels. Not valid for what
+  rebuilds geometry in the heap (nitpick_ring_lod draws broken rings): one run per value instead.
 ```
 
 ## jp_version

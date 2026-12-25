@@ -162,6 +162,13 @@ extern "C" struct AuroraAchItem {
   int32_t has_shot;  // a screenshot of the unlock exists
   float rarity;      // % of the set's players who have it (casual), < 0 unknown
 };
+// What each value of a setting looks like (Opciones PC > Triangle). Render thread.
+extern "C" struct AuroraPreviewApi {
+  int (*values)(const char* key, int* out, int max);  // values with a picture or clip, ascending
+  // The value's picture now (a clip: its current frame, the same in every value). fresh: new pixels since the last call.
+  bool (*frame)(const char* key, int value, AuroraMenuImage* out, bool* fresh);
+  void (*close)();
+};
 extern "C" struct AuroraAchApi {
   void (*status)(AuroraAchStatus* out);
   bool (*item)(int32_t index, AuroraAchItem* out);

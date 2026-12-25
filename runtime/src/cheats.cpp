@@ -11,6 +11,9 @@
 #include <cstring>
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
+#ifdef SH_DEBUG_TOOLS
+extern "C" double aurora_burst_elapsed();
+#endif
 
 extern "C" void aurora_set_fps_overlay(bool enabled);
 #ifdef SH_DEBUG_TOOLS
@@ -61,7 +64,18 @@ bool KeyPressed(int sc) {
     static bool down[SDL_SCANCODE_COUNT];
     int n = 0;
     const bool* keys = SDL_GetKeyboardState(&n);
-    const bool now = keys != nullptr && sc < n && keys[sc];
+    bool now = keys != nullptr && sc < n && keys[sc];
+#ifdef SH_DEBUG_TOOLS
+    // Tests: SH_DBG_KEYS="t:F12;t:F5" presses those keys at t seconds of the SH_BURST clock (hidden window: no focus).
+    static const char* const s_keys = std::getenv("SH_DBG_KEYS");
+    for (const char* k = s_keys; k != nullptr; k = std::strchr(k, ';')) {
+        k += *k == ';';
+        double t = 0.0;
+        char name[16];
+        if (std::sscanf(k, "%lf:%15[^;]", &t, name) == 2 && SDL_GetScancodeFromName(name) == sc)
+            now |= aurora_burst_elapsed() >= t && aurora_burst_elapsed() < t + 0.15;
+    }
+#endif
     const bool hit = now && !down[sc];
     down[sc] = now;
     return hit;
@@ -433,6 +447,44 @@ void CheatsFrame(PPCContext& ctx) {
     PlayerCheats();
 #ifdef SH_DEBUG_TOOLS  // test aids (debugHeroes)
     SelectOpensPcMenu();
+    // SH_DBG_FREEZE=N: N frames after the player exists the stage stops and only its drawing goes on (the game's own
+    // mode 0x11: fn_8001B120 calls fn_80019F80 alone; mode 7 still moves the camera), so SH_SETAT can change a setting
+    // over the very same frame (setting_previews.cpp's pictures). Drawing advances some state too (the sea's texture
+    // offset, texture animations): from then on every frame starts from the same heap.
+    if (static const int s_freeze = EnvInt("SH_DBG_FREEZE", 0); s_freeze > 0) {
+        static int s_n = 0;
+        // SH_DBG_FREEZE_AT=<frames of the stage's clock>: starts counting there (the same frame in every launch).
+        static const uint32_t s_at = uint32_t(EnvInt("SH_DBG_FREEZE_AT", 0));
+        const uint8_t* t = PPC_HOST(g_base, 0x8042C2FBu);  // min, sec, frame
+        s_n = Read32(0x802AD070u) != 0u && (s_n > 0 || uint32_t(t[0] * 3600 + t[1] * 60 + t[2]) >= s_at) ? s_n + 1 : 0;
+        if (s_n >= s_freeze)
+            Write32(kManager + 0x0Cu, 0x11u);
+        // The game's data and the heap, without the main thread's stack.
+        static constexpr uint32_t kParts[][2] = {{0x80290000u, 0x80306000u}, {0x80460000u, 0x81400000u}};
+        static std::vector<uint8_t> s_part[2];
+        for (int i = 0; i < 2 && s_n >= s_freeze + 4; ++i) {
+            if (s_n == s_freeze + 4)
+                s_part[i].assign(PPC_HOST(g_base, kParts[i][0]), PPC_HOST(g_base, kParts[i][1]));
+            else
+                std::memcpy(PPC_HOST(g_base, kParts[i][0]), s_part[i].data(), s_part[i].size());
+        }
+        if (s_n == s_freeze)
+            Log("cheat: congelado en el fotograma %d, lider en %.0f %.0f %.0f", s_n, ReadF(Read32(0x802AD070u) + 0x708u),
+                ReadF(Read32(0x802AD070u) + 0x70Cu), ReadF(Read32(0x802AD070u) + 0x710u));
+    }
+    // SH_DBG_HOLD=<s>: the same for the menus. From then on (SH_BURST clock) every frame starts from the same heap and
+    // game data, so the menu runs and draws the same frame over and over.
+    static const char* const s_hold = std::getenv("SH_DBG_HOLD");
+    if (s_hold != nullptr && aurora_burst_elapsed() >= std::atof(s_hold)) {
+        static constexpr uint32_t kSpans[][2] = {{0x80290000u, 0x80306000u}, {0x80460000u, 0x81400000u}};
+        static std::vector<uint8_t> s_mem[2];
+        for (int i = 0; i < 2; ++i) {
+            if (s_mem[i].empty())
+                s_mem[i].assign(PPC_HOST(g_base, kSpans[i][0]), PPC_HOST(g_base, kSpans[i][1]));
+            else
+                std::memcpy(PPC_HOST(g_base, kSpans[i][0]), s_mem[i].data(), s_mem[i].size());
+        }
+    }
     // SH_DBG_RAMDUMP=f1,f2,...: guest RAM -> ram_<f>.bin at those game frames into the stage (RE by diff),
     // plus a line per 30 frames with the leader's type / position / speed.
     static const char* s_dump = std::getenv("SH_DBG_RAMDUMP");

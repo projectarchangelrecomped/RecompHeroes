@@ -2,6 +2,7 @@
 # Linux package: dist-linux/SonicHeroes (+ dist-linux/SonicHeroes-Linux.tar.gz) from the build in
 # SH_BUILD_DIR (default ~/shbuild). Only our files: binary, own art (.pak), pipeline seed list, licenses.
 # The game data comes from the player's own disc (installer on first run).
+# SH_PREVIEWS: folder with the captures of the PC settings (docs/notas_codigo.md#setting_previews), not in the repository.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${SH_BUILD_DIR:-$HOME/shbuild}"
@@ -17,6 +18,9 @@ cp "$ROOT/recomplauncher.json" "$OUT/"  # RecompLauncher (recomplauncher.com) me
 # Native movie player: minimal LGPL FFmpeg, dlopen'd next to the binary (rpath $ORIGIN); without it, Sofdec.
 cp "$ROOT"/res/ffmpeg/linux/*.so.* "$OUT/"
 cp "$ROOT/res/ffmpeg/COPYING.LGPLv2.1" "$OUT/LGPL-FFmpeg.txt"
+cp "$ROOT/res/ffmpeg/COPYING.dav1d" "$OUT/BSD-dav1d.txt"
+rm -rf "$OUT/previews"; PREVIEWS=""
+if [ -n "$SH_PREVIEWS" ]; then cp -r "$SH_PREVIEWS" "$OUT/previews"; PREVIEWS=./previews; else echo "sin SH_PREVIEWS: el paquete no lleva las capturas de los ajustes"; fi
 python3 -I "$ROOT/tools/make_pak.py" "$OUT/SonicHeroes.pak" "$ROOT/assets/pak" --skip menu_words
 HDPAKS=""
 for d in "$ROOT"/assets/pak/menu_words/*/; do  # HD menu words, one pak per language (read on demand)
@@ -33,7 +37,7 @@ Sonic Heroes (recompilación nativa) - Linux x86-64
 
 Primera vez: ejecuta ./SonicHeroes y elige tu imagen de disco de Sonic Heroes USA (G9SE8P)
 (también vale SH_DISC=/ruta/al/disco.iso ./SonicHeroes o dejar la imagen junto al ejecutable).
-Los datos se copian a game/ junto al ejecutable. No se incluye nada del juego.
+Los datos se copian a game/ junto al ejecutable. No se incluyen los datos del juego.
 
 Requisitos: CPU con AVX2, GPU con Vulkan (Mesa o driver propietario), SDL usa X11 o Wayland.
 Ajustes: SonicHeroes.ini (se crea al arrancar) u Opciones PC (menu Options del juego o pausa > Opciones).
@@ -51,7 +55,7 @@ EOF
 tar -C "$OUT" --owner=0 --group=0 --numeric-owner --mode=go-w -czf "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz" \
     ./SonicHeroes ./SonicHeroes.pak ./Launcher.pak $HDPAKS ./initial_pipeline_cache.db \
     ./OFL-Nunito.txt ./OFL-LiberationSans.txt ./OFL-ArchangelFont.txt ./BSD-Dawn.txt ./MIT-rcheevos.txt ./LEEME.txt ./recomplauncher.json \
-    ./libavcodec.so.61 ./libavformat.so.61 ./libavutil.so.59 ./LGPL-FFmpeg.txt
+    ./libavcodec.so.61 ./libavformat.so.61 ./libavutil.so.59 ./LGPL-FFmpeg.txt ./BSD-dav1d.txt $PREVIEWS
 ls -la "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz"
 
 # Release checksums: upload dist-linux/SHA256SUMS.txt as a release asset next to the tar.gz and

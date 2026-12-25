@@ -258,7 +258,11 @@ void ApplyHudMode() {
     // the whole layout stays 4:3, centred, so its panels never split towards the window edges.
     const uint32_t ms = Read32(0x8042C180u);
     const uint32_t action = Read32(0x8029C31Cu);
-    const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
+    bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
+#ifdef SH_DEBUG_TOOLS
+    static const bool s_frozen = std::getenv("SH_DBG_FREEZE") != nullptr;  // cheats.cpp: mode 0x11 is the stage there
+    results &= !s_frozen;
+#endif
     // Split screen (2P: MODESWITCH +0x1E set): each viewport's HUD is built for its 4:3 half and
     // falls apart when anchored to the window edges: plain 4:3 there whatever the HUD mode.
     const bool split = sh::IsGuestRam(ms, 0x20u) && ppc_ld8(g_base, ms + 0x1Eu) != 0u;
