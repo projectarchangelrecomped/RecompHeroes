@@ -68,6 +68,7 @@ Uso:
 3. Despues arranca directamente.
 
 Controles: mando (SDL) o teclado: WASD = stick, J = A, K = B, U = X, I = Y, Enter = Start, Q/E/R = Z/L/R.
+Esc o Enter = pausa. Raton en las fases: Opciones PC > Controles > Raton (apagado de fabrica).
 Opciones PC (resolucion, graficos, interfaz, volumenes, idioma): en el menu Options del juego,
 hexagono de las llaves (arriba a la derecha), o en la pausa de una fase: Opciones.
 F11 o Alt+Enter = pantalla completa.
@@ -93,6 +94,7 @@ Mods (carpeta mods\ junto al exe, una subcarpeta por mod, tal cual se descomprim
   Los iconos de botones Xbox/PlayStation de los packs se ignoran (se usan los del recomp).
 - Mods de archivos del disco (carpeta files\ o rutas como las del disco): sustituyen esos archivos.
   El codigo del juego (main.dol, *.rel) esta recompilado: los mods que lo cambian no aplican.
+- Mods hechos para la version de PC: valen sus voces, musica y videos; el resto de sus archivos se ignora.
 - Codigos Gecko en un .ini de Dolphin ([Gecko], [Gecko_Enabled]): funcionan los que escriben datos;
   los que parchean codigo o insertan ensamblador se desactivan (aparece en SonicHeroes.log).
 - Activar / desactivar: Opciones PC > Mods (sin borrar nada). Los packs de texturas cambian al momento; los que
