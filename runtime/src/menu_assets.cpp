@@ -386,6 +386,14 @@ Img& GetImage(const std::string& name) {
                 BuildSonicFontAtlas(g_game_dir, im.rgba, im.w, im.h);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name == "loading_logo") {  // Compare, while a picture loads: the recomp's logo without its words, in grey
+        im.ok = PakLoad("icon.png", im.rgba, im.w, im.h);
+        for (size_t i = 0; im.ok && i + 3 < im.rgba.size(); i += 4) {
+            uint8_t* p = &im.rgba[i];
+            p[0] = p[1] = p[2] = std::max({p[0], p[1], p[2]});  // its red, blue and yellow, equally bright
+        }
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
     } else if (!file.empty()) {
         im.ok = CustomLoad("menu_assets/" + file, im.rgba, im.w, im.h) ||
                 PakLoad("menu/" + file, im.rgba, im.w, im.h);

@@ -189,6 +189,7 @@
 {"Original (4x, solo suelo)", "Original (4x, floors only)", "Original (4x, nur Boden)", "Original (4x, sol uniquement)", "Originale (4x, solo pavimento)"},
 {"Opciones JP del disco", "JP Disc settings", "JP-Disc-Einstellungen", "Options JP du disque", "Opzioni JP del disco"},
 {"Partes de la versión japonesa que vienen en el disco.", "Parts of the Japanese version found on the disc.", "Teile der japanischen Version, die auf der Disc sind.", "Éléments de la version japonaise présents sur le disque.", "Parti della versione giapponese presenti sul disco."},
+{"Cargando", "Loading", "Lädt", "Chargement", "Caricamento"},
 {"Comparar", "Compare", "Vergleichen", "Comparer", "Confronta"},
 {"Bocas japonesas", "Japanese mouths", "Japanische Mundbewegungen", "Bouches japonaises", "Bocche giapponesi"},
 {"Las bocas de las escenas hechas con el motor del juego se mueven como en la versión japonesa. No afecta a los vídeos.", "Mouths in the scenes made with the game's engine move as in the Japanese version. Videos are not affected.", "Die Münder in den Szenen in Spielgrafik bewegen sich wie in der japanischen Version. Videos sind nicht betroffen.", "Dans les scènes réalisées avec le moteur du jeu, les bouches bougent comme dans la version japonaise. Les vidéos ne changent pas.", "Nelle scene realizzate con il motore del gioco, le bocche si muovono come nella versione giapponese. I video non cambiano."},

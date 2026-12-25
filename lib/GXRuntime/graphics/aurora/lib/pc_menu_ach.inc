@@ -39,6 +39,7 @@ double g_achFullT = -10.0;
 std::vector<int> g_achOrder;
 uint64_t g_achOrderKey = ~0ull;
 float g_achScroll = 0.f, g_achScrollT = 0.f, g_achSelY = 0.f;
+int g_achMouseSel = -1;  // g_achSel, if it was chosen with the mouse (list_first)
 std::string g_achUser, g_achPass;
 int g_achField = 0;           // sign-in form: 0 user, 1 password
 bool g_achTextOn = false;     // SDL text input started for the form
@@ -215,7 +216,7 @@ void ach_set_sort(int box) {  // box 0 rarity, 1 points: first press its first w
   g_achSortDir[box] = g_achSortDir[box] == 1 ? 2 : 1;  // the other box keeps its own
   g_achSortMain = box;
   g_achSel = 0;
-  g_achScroll = g_achScrollT = g_achSelY = 0.f;
+  g_achScroll = g_achScrollT = g_achSelY = 0.f, g_achMouseSel = -1;
   snd(1);
 }
 
@@ -227,7 +228,7 @@ void ach_enter() {
   g_achDetail = -1;
   g_achDetailOut = g_achFull = g_achFullOut = false;
   g_achDesc = false;
-  g_achScroll = g_achScrollT = g_achSelY = 0.f;
+  g_achScroll = g_achScrollT = g_achSelY = 0.f, g_achMouseSel = -1;
   g_achField = g_achUser.empty() ? 0 : 1;
   g_achLogoutT = -10.0;
   g_achPage = g_achPageDir = 0;
@@ -381,7 +382,7 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
   if (menu_pressed("FACE2")) {
     g_achFilter = (g_achFilter + 1) % 3;
     g_achSel = 0;
-    g_achScroll = g_achScrollT = g_achSelY = 0.f;
+    g_achScroll = g_achScrollT = g_achSelY = 0.f, g_achMouseSel = -1;
     snd(1);
   }
   if (menu_pressed("SHL"))
@@ -394,7 +395,7 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
   if (const uint32_t want = g_achDetailReq.load(); want != 0 && g_achFilter != 0) {
     g_achFilter = 0;
     g_achSel = 0;
-    g_achScroll = g_achScrollT = g_achSelY = 0.f;
+    g_achScroll = g_achScrollT = g_achSelY = 0.f, g_achMouseSel = -1;
     return;
   }
   const std::vector<int>& order = ach_order(st);
@@ -410,6 +411,7 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
         g_achSel = i;
         g_achScroll = g_achScrollT = std::clamp(static_cast<float>(i) - 1.f, 0.f, static_cast<float>(std::max(0, n - kAchRows)));
         g_achSelY = static_cast<float>(i);
+        g_achMouseSel = -1;
         ach_open_detail(order[static_cast<size_t>(i)], i, now, true);
         return;
       }
@@ -430,14 +432,24 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
     g_achSel = 0;
   if (pressed({ImGuiKey_End}, false))
     g_achSel = n - 1;
-  if (io.MouseWheel != 0.f)
-    g_achSel = std::clamp(g_achSel - static_cast<int>(io.MouseWheel), 0, n - 1);
+  if (const int rows = wheel_rows(); rows != 0) {
+    const float hide = g_achDesc ? 2.f : 0.f, maxFirst = static_cast<float>(std::max(0, n - kAchRows)) + hide;
+    if (const float to = std::clamp(g_achScrollT + static_cast<float>(rows), 0.f, maxFirst); to != g_achScrollT) {
+      g_achScrollT = to;
+      const int first = static_cast<int>(to);
+      g_achSel = std::clamp(g_achSel, first, first + kAchRows - 1 - static_cast<int>(hide));
+      g_achSel = g_achMouseSel = std::min(g_achSel, n - 1);
+      if (g_achSel == before)
+        snd(1);
+    }
+  }
   g_achSel = std::clamp(g_achSel, 0, n - 1);
   if (g_achSel != before)
     snd(1);
   // The selected one's description under the list: north (Y / triangle, I).
   if (menu_pressed("NORTH")) {
     g_achDesc = !g_achDesc;
+    g_achMouseSel = -1;  // its row out from under the box
     snd(g_achDesc ? 2 : 4);
   }
   // Sign out: START (any pad) or Supr, twice within 3 s.
@@ -1281,7 +1293,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
       if (hit(ba, bb) && i != g_achFilter) {
         g_achFilter = i;
         g_achSel = 0;
-        g_achScroll = g_achScrollT = g_achSelY = 0.f;
+        g_achScroll = g_achScrollT = g_achSelY = 0.f, g_achMouseSel = -1;
         snd(1);
       }
       x += w + gapB;
@@ -1329,12 +1341,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
     // With the description box over the last 2 rows the cursor stops at the 3rd: the list scrolls past its end.
     const float hide = g_achDesc ? 2.f : 0.f;
     const float maxFirst = static_cast<float>(std::max(0, n - kAchRows)) + hide;
-    float target = g_achScrollT;
-    if (static_cast<float>(g_achSel) < target + 1.f)
-      target = static_cast<float>(g_achSel) - 1.f;
-    if (static_cast<float>(g_achSel) > target + kAchRows - 2.f - hide)
-      target = static_cast<float>(g_achSel) - kAchRows + 2.f + hide;
-    g_achScrollT = std::clamp(target, 0.f, maxFirst);
+    g_achScrollT = list_first(g_achScrollT, g_achSel, g_achMouseSel, static_cast<float>(kAchRows) - hide, maxFirst);
     const float k = 1.f - std::exp(-dt / 0.06f);
     g_achScroll += (g_achScrollT - g_achScroll) * k;
     g_achSelY += (static_cast<float>(g_achSel) - g_achSelY) * k;
@@ -1357,7 +1364,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
       if (on) {
         ach_open_detail(order[static_cast<size_t>(i)], i, now);
       } else {
-        g_achSel = i;
+        g_achSel = g_achMouseSel = i;
         snd(1);
       }
     }

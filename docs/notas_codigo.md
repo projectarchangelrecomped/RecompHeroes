@@ -457,6 +457,9 @@ PC settings, Triangle / Y / I on a setting: a picture or clip of each value and 
   the value shown, never the setting; A / Enter: whole screen; Back closes. kPvKeys: row name -> folder.
 Files: previews\<key>\*.webm next to the exe, or SH_PREVIEWS=<folder>. They are captures of the game: never in the
   repository; the package scripts take their folder (-Previews / SH_PREVIEWS). Without them (or without FFmpeg) the prompt does not show.
+They are listed and read once when the game starts, on a thread of their own (MakeIndex): a disk that is asleep takes
+  seconds to answer, and the render thread never touches it. While a picture is not ready: the logo turning and "Loading"
+  (pv_loading), after 0.2 s. SH_PREVIEW_DELAY=<ms>: as a slow disk.
 The name of a file says the values it has (what the row's get() gives: the position in the list, or a slider's number):
   0_1_2.webm    a frame of each value in turn. One turn only: pictures. Being nearly the same image, each costs little
                 more than its differences, and changing the value never moves the scene.

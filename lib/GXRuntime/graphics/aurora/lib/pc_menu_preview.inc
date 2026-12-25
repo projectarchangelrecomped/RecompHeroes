@@ -43,6 +43,7 @@ struct PvTex {
   uint32_t w = 0, h = 0;
 };
 std::vector<PvTex> g_pvTex;  // one for each size: the menu's textures are never freed
+bool g_pvLoading = false;    // nothing to show yet
 int g_pvShown = -1;          // the one with this setting's picture
 
 const char* pv_key(const Opt& o) {
@@ -56,7 +57,10 @@ const char* pv_key(const Opt& o) {
       if (it != s_has.end())
         return it->second ? k.key : nullptr;
       int v[2];
-      const bool has = g_pvApi.load()->values(k.key, v, 2) == 2;
+      const int n = g_pvApi.load()->values(k.key, v, 2);
+      if (n < 0)  // still looking for them
+        return nullptr;
+      const bool has = n == 2;
       s_has.emplace(k.key, has);
       return has ? k.key : nullptr;
     }
@@ -129,8 +133,9 @@ void pv_input() {
 const PvTex* pv_texture() {
   AuroraMenuImage im{};
   bool fresh = false;
-  if (const AuroraPreviewApi* api = g_pvApi.load();
-      api != nullptr && api->frame(g_pvKey, g_pvValues[g_pvSel], &im, &fresh) && fresh) {
+  const AuroraPreviewApi* api = g_pvApi.load();
+  g_pvLoading = api != nullptr && !api->frame(g_pvKey, g_pvValues[g_pvSel], &im, &fresh) && g_pvShown < 0;
+  if (fresh) {
     g_pvShown = 0;
     while (g_pvShown < static_cast<int>(g_pvTex.size()) &&
            (g_pvTex[g_pvShown].w != im.width || g_pvTex[g_pvShown].h != im.height))
@@ -141,6 +146,27 @@ const PvTex* pv_texture() {
       aurora_imgui_update_texture(g_pvTex[g_pvShown].id, im.width, im.height, im.rgba);
   }
   return g_pvShown >= 0 ? &g_pvTex[g_pvShown] : nullptr;
+}
+
+// The recomp's logo without its words, in grey, turning, and "Loading" under it. Not for a wait too short to be seen.
+void pv_loading(ImDrawList* dl, ImVec2 c, float s, double now, float a) {
+  a *= clamp01((static_cast<float>(now - g_pvT) - 0.2f) / 0.15f);
+  if (a <= 0.f)
+    return;
+  if (const Tex& t = image("loading_logo"); t.id != 0) {
+    // It turns on the point between its three rings: (0.503, 0.42) of the picture.
+    const float h = 190.f * s, ang = static_cast<float>(std::fmod(now, 1.8) / 1.8) * 6.2831853f;
+    const float cs = std::cos(ang), sn = std::sin(ang);
+    const auto pt = [&](float u, float v) {
+      const float x = (u - 0.503f) * h, y = (v - 0.42f) * h;
+      return ImVec2(c.x + x * cs - y * sn, c.y - 30.f * s + x * sn + y * cs);
+    };
+    dl->AddImageQuad(t.id, pt(0, 0), pt(1, 0), pt(1, 1), pt(0, 1), ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1),
+                     rgba(255, 255, 255, a));
+  }
+  const char* const lab = T("Cargando");
+  const float k = 1.5f * s;
+  text(dl, ImVec2(c.x - text_w(lab, k) * 0.5f, c.y + 125.f * s - mid_off(k)), k, rgba(255, 255, 255, a), lab);
 }
 
 // The values in a row centred at (cx, cy), the one shown in yellow, the setting's own underlined.
@@ -222,6 +248,8 @@ void pv_body(ImDrawList* dl, const Layout& L, const Opt& o, double now, float a,
   dl->AddRectFilled(i0, i1, rgba(0, 0, 0, a));
   if (t != nullptr)
     dl->AddImage(t->id, i0, i1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, a));
+  else if (g_pvLoading)
+    pv_loading(dl, ImVec2((i0.x + i1.x) * 0.5f, (i0.y + i1.y) * 0.5f), s, now, a);
   pv_values(dl, o, P(L.bw * 0.5f, 0).x, P(0, y0 + h + 42.f).y, w * s, s, a, click && !g_pvFull);
   if (o.desc != nullptr && o.desc[0] != 0) {
     float k = 1.1f * s;
@@ -241,7 +269,7 @@ void pv_body(ImDrawList* dl, const Layout& L, const Opt& o, double now, float a,
 }
 
 // Over the whole menu, pixel for pixel on a 1080p screen.
-void pv_full(ImDrawList* dl, const Layout& L, ImVec2 ds, const Opt& o, bool click) {
+void pv_full(ImDrawList* dl, const Layout& L, ImVec2 ds, const Opt& o, double now, bool click) {
   const float s = L.s;
   dl->AddRectFilled(ImVec2(0, 0), ds, rgba(0, 0, 0, 1.f));
   if (const PvTex* t = pv_texture(); t != nullptr) {
@@ -249,6 +277,8 @@ void pv_full(ImDrawList* dl, const Layout& L, ImVec2 ds, const Opt& o, bool clic
     const float fw = std::min(ds.x, ds.y * r), fh = fw / r;
     const ImVec2 f0((ds.x - fw) * 0.5f, (ds.y - fh) * 0.5f);
     dl->AddImage(t->id, f0, f0 + ImVec2(fw, fh));
+  } else if (g_pvLoading) {
+    pv_loading(dl, ImVec2(ds.x * 0.5f, ds.y * 0.5f), s, now, 1.f);
   }
   const float cy = ds.y - 40.f * s;
   dl->AddRectFilled(ImVec2(0, cy - 34.f * s), ds, rgba(0, 0, 12, 0.6f));

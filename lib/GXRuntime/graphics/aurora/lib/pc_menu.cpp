@@ -660,6 +660,27 @@ float g_catPos = 0.f, g_catFrom = 0.f;
 double g_catTime = -10.0;
 int g_catDir = 0;
 float g_scroll = 0.f, g_scrollTarget = 0.f, g_selY = 0.f;
+int g_mouseRow = -1;   // the row, if it was chosen with the mouse
+int g_wheelRows = 0;   // rows the wheel moves the list this frame
+
+// First row on screen of a list. It follows the row chosen with keys or pad, which keeps off the edge rows, and never one
+// chosen with the mouse: the rows must not move under the pointer. Only the wheel moves the list then.
+float list_first(float first, int row, int& mouseRow, float shown, float maxFirst) {
+  if (row != mouseRow) {
+    mouseRow = -1;
+    first = std::min(first, static_cast<float>(row) - 1.f);
+    first = std::max(first, static_cast<float>(row) - shown + 2.f);
+  }
+  return std::clamp(first, 0.f, maxFirst);
+}
+// Rows to go down (up: negative) by this frame's wheel; fractions of a notch (touchpads) add up.
+int wheel_rows() {
+  static float s_left = 0.f;
+  s_left -= ImGui::GetIO().MouseWheel;
+  const int rows = static_cast<int>(s_left);
+  s_left -= static_cast<float>(rows);
+  return rows;
+}
 bool g_snap = true;  // first frame after opening / a section change: no glide
 bool g_pad = false;      // the last input came from a gamepad (prompt icons)
 bool g_unblock = false;  // closed: the game gets its pad back once the close keys are up
@@ -1326,10 +1347,13 @@ float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alp
 // ---- Test hooks: SH_PCMENU_KEYS="t:KEY;t:KEY" presses those keys at t seconds of the SH_BURST clock
 // (aurora_burst_elapsed, so frame captures and key presses line up), one frame each ----
 // Pad: L1 R1 U D L R A X(west, back) Y(north, help) B(east) START. Keyboard: kQ kE kEsc kI kUp kDown kLeft kRight kEnter kF kO kDel.
+// Mouse: m640x300 moves it there (window), click, w1 / w-1 the wheel up / down.
 struct TestKey {
   double t;
   ImGuiKey key;
   int phase;
+  char mouse = 0;  // 'm', 'c', 'w'
+  float x = 0.f, y = 0.f;
 };
 std::vector<TestKey> g_testKeys;
 void test_keys(double now) {
@@ -1359,6 +1383,15 @@ void test_keys(double now) {
         if (colon == std::string::npos)
           continue;
         const std::string name = item.substr(colon + 1);
+        TestKey mouse{std::atof(item.c_str()), ImGuiKey_None, 0};
+        if (std::sscanf(name.c_str(), "m%fx%f", &mouse.x, &mouse.y) == 2)
+          mouse.mouse = 'm';
+        else if (std::sscanf(name.c_str(), "w%f", &mouse.y) == 1)
+          mouse.mouse = 'w';
+        else if (name == "click")
+          mouse.mouse = 'c';
+        if (mouse.mouse != 0)
+          g_testKeys.push_back(mouse);
         for (const auto& [n, k] : kNames)
           if (name == n)
             g_testKeys.push_back({std::atof(item.c_str()), k, 0});
@@ -1367,6 +1400,22 @@ void test_keys(double now) {
   }
   ImGuiIO& io = ImGui::GetIO();
   for (TestKey& k : g_testKeys) {
+    if (k.mouse != 0) {
+      if (k.phase == 0 && now >= k.t) {
+        if (k.mouse == 'm')
+          io.AddMousePosEvent(k.x, k.y);
+        else if (k.mouse == 'w')
+          io.AddMouseWheelEvent(0.f, k.y);
+        else
+          io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        k.phase = 1;
+      } else if (k.phase == 1) {
+        if (k.mouse == 'c')
+          io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        k.phase = 2;
+      }
+      continue;
+    }
     if (k.phase == 0 && now >= k.t) {
       if (k.key == ImGuiKey_None)
         g_requestOpen = true;
@@ -1478,6 +1527,8 @@ void open_menu(const AuroraRecompMenu* m) {
   g_catPos = g_catFrom = static_cast<float>(g_catTarget);
   g_catTime = -10.0;
   g_scrollTarget = 0.f;
+  g_mouseRow = -1;
+  g_wheelRows = 0;
   g_cap = g_live ? Cap::Idle : Cap::Arm;  // live: the game itself stays behind
   g_capRetake = false;  // this take covers it
   g_capSideFailed = g_capAspFailed = -1.f;
@@ -1736,7 +1787,7 @@ void draw(const AuroraRecompMenu* mp) {
       g_otherRow = g_row;
       g_otherSub = o.lo - 10;
       g_row = 0;
-      g_scroll = g_scrollTarget = g_selY = 0.f;
+      g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
       snd(2);
       return;
     }
@@ -1791,7 +1842,7 @@ void draw(const AuroraRecompMenu* mp) {
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
     g_otherSub = -1;
-    g_scroll = g_scrollTarget = g_selY = 0.f;
+    g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
   };
   auto change_row = [&](Opt& o, int dir) {
     if (change(o, dir)) {
@@ -1826,7 +1877,7 @@ void draw(const AuroraRecompMenu* mp) {
       if (g_otherSub >= 0 && std::strcmp(cats[g_cat].id, "sec_other") == 0) {
         g_otherSub = -1;  // back to the Otros sections
         g_row = g_otherRow;
-        g_scroll = g_scrollTarget = g_selY = 0.f;
+        g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
         snd(4);
       } else
         start_close();
@@ -1848,8 +1899,7 @@ void draw(const AuroraRecompMenu* mp) {
         g_row = (g_row + n - 1) % n;
       if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
         g_row = (g_row + 1) % n;
-      if (io.MouseWheel != 0.f)
-        g_row = std::clamp(g_row - static_cast<int>(io.MouseWheel), 0, n - 1);
+      g_wheelRows = wheel_rows();
       if (g_row != rowBefore)
         snd(1);
       Opt& o = c.opts[g_row];
@@ -1929,14 +1979,19 @@ void draw(const AuroraRecompMenu* mp) {
   const int nrows = static_cast<int>(cur.opts.size());
   g_row = std::clamp(g_row, 0, nrows - 1);
   {
-    // Keep the selected row off the window's edge rows when the list scrolls.
     const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
-    float target = g_scrollTarget;
-    if (static_cast<float>(g_row) < target + 1.f)
-      target = static_cast<float>(g_row) - 1.f;
-    if (static_cast<float>(g_row) > target + static_cast<float>(L.rows) - 2.f)
-      target = static_cast<float>(g_row) - static_cast<float>(L.rows) + 2.f;
-    g_scrollTarget = std::clamp(target, 0.f, maxFirst);
+    g_scrollTarget = list_first(g_scrollTarget, g_row, g_mouseRow, static_cast<float>(L.rows), maxFirst);
+    if (const float to = std::clamp(g_scrollTarget + static_cast<float>(g_wheelRows), 0.f, maxFirst); to != g_scrollTarget) {
+      g_scrollTarget = to;
+      // The row that ends under the pointer; with the pointer elsewhere, the same one while it is on screen.
+      const float at = ((mouse.y - L.o.y) / s - L.listY0) / L.pitch, x = (mouse.x - L.o.x) / s;
+      const bool over = at >= 0.f && at < static_cast<float>(L.rows) && x >= L.nameX - 34.f && x < L.sbX0 - 22.f;
+      const int first = static_cast<int>(to);
+      g_row = over ? first + static_cast<int>(at) : std::clamp(g_row, first, first + L.rows - 1);
+      g_row = g_mouseRow = std::clamp(g_row, 0, nrows - 1);
+      snd(1);
+    }
+    g_wheelRows = 0;
     const float a = 1.f - std::exp(-dt / 0.06f);
     g_scroll += (g_scrollTarget - g_scroll) * a;
     g_selY += (static_cast<float>(g_row) - g_selY) * a;
@@ -2151,7 +2206,7 @@ void draw(const AuroraRecompMenu* mp) {
       const ImVec2 ra = P(L.nameX - 34.f, top), rb = P(L.sbX0 - 22.f, top + L.pitch);
       if (!g_closing && hover(ra, rb) && mouse.y >= ca.y && mouse.y < cb.y) {
         if (moved || click)
-          g_row = i;
+          g_row = g_mouseRow = i;
         if (click && ctlBusy) {
         } else if (click) {
           if (opt.kind == Kind::Button)
@@ -2363,6 +2418,7 @@ void draw(const AuroraRecompMenu* mp) {
     // Left of it: Triangle, on a setting with pictures; with them open, the whole screen.
     if (!g_coop && !g_achMode && (pv_open() || pv_key(cur.opts[g_row]) != nullptr)) {
       const std::string lab = pv_open() ? std::string("[A] ") + T("Pantalla completa") : T("Comparar");
+      image("loading_logo");  // ready before it is needed
       const float k = 1.2f * s, tw = rich_w(lab, k), bw = pv_open() ? 0.f : btn_img(dl, style, 2, ImVec2(), ih, cA, true);
       const float hw = pad * 2.f + tw + (bw > 0.f ? bw + gap : 0.f);
       const ImVec2 hb(a.x - 14.f * s, b.y), ha(hb.x - hw, a.y);
@@ -2418,7 +2474,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   if (pv_open() && g_pvFull)
-    pv_full(dl, L, ds, cur.opts[g_row], click && wasFull);
+    pv_full(dl, L, ds, cur.opts[g_row], now, click && wasFull);
 
   toast(1.f);
   if (changed && m.apply != nullptr)

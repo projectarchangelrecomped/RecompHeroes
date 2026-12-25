@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -124,9 +126,11 @@ struct Session {
     std::mutex mu;
     std::condition_variable cv;
     std::atomic<bool> stop{false};  // set under the mutex
+    std::atomic<bool> ended{false};  // the worker
     int wanted = 0;              // value on screen
     std::vector<uint8_t> shown;  // its picture
     int shown_value = -1;
+    bool failed = false;         // nothing to show, ever
     uint32_t w = 0, h = 0, serial = 0, taken = 0;
     std::thread worker;
     ~Session() {
@@ -225,6 +229,12 @@ void Work(Session& s) {
         }
     };
     auto due = clock::now();
+    if (s.tracks.empty())
+        return;
+    if (const char* ms = std::getenv("SH_PREVIEW_DELAY"); ms != nullptr) {  // tests: a slow disk
+        std::unique_lock lk{s.mu};
+        s.cv.wait_for(lk, std::chrono::milliseconds(std::atoi(ms)), [&] { return s.stop.load(); });
+    }
     for (bool first = true;; first = false) {  // each time round the clips
         for (auto& t : s.tracks) {
             if (s.stop)
@@ -278,29 +288,61 @@ std::vector<int> Numbers(const std::string& s) {
 
 bool RatesOk(const std::vector<int>& r) { return r[0] > 0 && r.back() <= 1000 && std::is_sorted(r.begin(), r.end()); }
 
+// The files, found and read once when the game starts, on a thread of its own: a disk that is asleep takes seconds to
+// answer, and the render thread must not wait for it. Reading them leaves them in the system's cache.
+struct File {
+    std::filesystem::path path;
+    std::vector<int> numbers;
+    bool rates;
+};
+using Index = std::map<std::string, std::vector<File>>;  // by setting
+std::atomic<const Index*> g_index{nullptr};              // null: not ready. Never freed
+
+void MakeIndex() {
+    auto* const index = new Index;
+    std::error_code ec;
+    if (movie::Available())
+        for (auto it = std::filesystem::recursive_directory_iterator(Root(), ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            const auto utf8 = [](const std::filesystem::path& p) {  // string() throws with names outside the code page
+                const auto s = p.u8string();
+                return std::string(s.begin(), s.end());
+            };
+            const std::string name = utf8(it->path().stem());
+            const bool rates = !name.empty() && name[0] == 'r';
+            std::vector<int> numbers = Numbers(rates ? name.substr(1) : name);
+            if (it->path().extension() == ".webm" && !numbers.empty() && (!rates || RatesOk(numbers)))
+                (*index)[utf8(it->path().parent_path().filename())].push_back({it->path(), std::move(numbers), rates});
+        }
+    g_index = index;
+    std::vector<char> buf(1 << 18);
+    for (const auto& [key, files] : *index)
+        for (const File& f : files) {
+            std::ifstream in(f.path, std::ios::binary);
+            while (in.read(buf.data(), std::streamsize(buf.size()))) {
+            }
+        }
+}
+
 std::vector<std::unique_ptr<Track>> Tracks(const char* key) {
     std::vector<std::unique_ptr<Track>> v;
-    std::error_code ec;
-    for (auto it = std::filesystem::directory_iterator(Root() / key, ec); !ec && it != std::filesystem::directory_iterator();
-         it.increment(ec)) {
-        const auto stem = it->path().stem().u8string();  // string() throws with names outside the code page
-        const std::string name(stem.begin(), stem.end());
-        const bool rates = !name.empty() && name[0] == 'r';
-        std::vector<int> numbers = Numbers(rates ? name.substr(1) : name);
-        if (it->path().extension() != ".webm" || numbers.empty() || (rates && !RatesOk(numbers)))
-            continue;
-        auto t = std::make_unique<Track>();
-        t->SetUp(std::move(numbers), rates);
-        t->path = it->path();
-        v.push_back(std::move(t));
-    }
+    const Index* const index = g_index.load();
+    if (index == nullptr)
+        return v;
+    if (const auto it = index->find(key); it != index->end())
+        for (const File& f : it->second) {
+            auto t = std::make_unique<Track>();
+            t->SetUp(f.numbers, f.rates);
+            t->path = f.path;
+            v.push_back(std::move(t));
+        }
     return v;
 }
 
-// The values of a setting that have a picture or clip, in order.
+// The values of a setting that have a picture or clip, in order. -1: not known yet.
 int Values(const char* key, int* out, int max) {
-    if (!movie::Available())
-        return 0;
+    if (g_index.load() == nullptr)
+        return -1;
     std::vector<int> v;
     for (const auto& t : Tracks(key))
         v.insert(v.end(), t->values.begin(), t->values.end());
@@ -311,19 +353,36 @@ int Values(const char* key, int* out, int max) {
     return n;
 }
 
-// The picture of a value now; false until it is ready. fresh: its pixels changed since the last call. They stay valid
-// until the next one.
+// Closed sessions: one still reading its file is let go when it ends, not waited for.
+void Close() {
+    static std::vector<std::unique_ptr<Session>> s_closed;
+    if (g_session != nullptr) {
+        {
+            std::lock_guard lk{g_session->mu};
+            g_session->stop = true;
+        }
+        g_session->cv.notify_all();
+        s_closed.push_back(std::move(g_session));
+    }
+    std::erase_if(s_closed, [](const auto& s) { return s->ended.load(); });
+}
+
+// The picture of a value now; false until it is ready, a null one if its file cannot be read. fresh: its pixels changed
+// since the last call. They stay valid until the next one.
 bool Frame(const char* key, int value, AuroraMenuImage* out, bool* fresh) {
     if (g_session == nullptr || g_session->key != key) {
-        g_session.reset();
+        Close();
         auto s = std::make_unique<Session>();
         s->key = key;
         s->wanted = value;
         s->tracks = Tracks(key);
-        if (s->tracks.empty())
-            return false;
         Session* const raw = s.get();
-        s->worker = std::thread([raw] { Work(*raw); });
+        s->worker = std::thread([raw] {
+            Work(*raw);
+            std::lock_guard lk{raw->mu};
+            raw->failed = raw->serial == 0;
+            raw->ended = true;
+        });
         g_session = std::move(s);
     }
     static std::vector<uint8_t> s_pixels;  // the caller's copy: the worker goes on
@@ -332,6 +391,11 @@ bool Frame(const char* key, int value, AuroraMenuImage* out, bool* fresh) {
     if (s.wanted != value) {
         s.wanted = value;
         s.cv.notify_all();
+    }
+    if (s.failed) {
+        *out = {};
+        *fresh = false;
+        return true;
     }
     if (s.serial == 0 || s.shown_value != value)
         return false;
@@ -343,9 +407,11 @@ bool Frame(const char* key, int value, AuroraMenuImage* out, bool* fresh) {
     return true;
 }
 
-void Close() { g_session.reset(); }
 constexpr AuroraPreviewApi kApi{Values, Frame, Close};
 }  // namespace
 
-void SettingPreviewsInit() { aurora_preview_set_api(&kApi); }
+void SettingPreviewsInit() {
+    std::thread(MakeIndex).detach();
+    aurora_preview_set_api(&kApi);
+}
 }  // namespace sh

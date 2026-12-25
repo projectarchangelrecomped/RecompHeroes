@@ -164,8 +164,9 @@ extern "C" struct AuroraAchItem {
 };
 // What each value of a setting looks like (Opciones PC > Triangle). Render thread.
 extern "C" struct AuroraPreviewApi {
-  int (*values)(const char* key, int* out, int max);  // values with a picture or clip, ascending
+  int (*values)(const char* key, int* out, int max);  // values with a picture or clip, ascending; -1: not known yet
   // The value's picture now (a clip: its current frame, the same in every value). fresh: new pixels since the last call.
+  // False: still loading. A null image: it cannot be read.
   bool (*frame)(const char* key, int value, AuroraMenuImage* out, bool* fresh);
   void (*close)();
 };
