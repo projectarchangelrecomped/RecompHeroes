@@ -249,6 +249,10 @@ const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 int ParseDeadZone(const std::string& v) {
     return !v.empty() && std::isdigit((unsigned char)v[0]) ? std::clamp(std::atoi(v.c_str()), 0, 50) : -1;
 }
+// 100, the original, if it is not a number.
+int ParsePercent(const std::string& v, int lo, int hi) {
+    return !v.empty() && std::isdigit((unsigned char)v[0]) ? std::clamp(std::atoi(v.c_str()), lo, hi) : 100;
+}
 std::string DeadZoneName(int pct) { return pct < 0 ? "original" : std::to_string(pct > 50 ? 50 : pct); }
 
 int SystemLanguage() {
@@ -434,9 +438,9 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("mouse"); it != kv.end())
         s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % int(std::size(kMouseModes));
     if (auto it = kv.find("mouse_sensitivity"); it != kv.end())
-        s.mouse_sensitivity = std::clamp(std::atoi(it->second.c_str()), 10, 300);
+        s.mouse_sensitivity = ParsePercent(it->second, 10, 300);
     if (auto it = kv.find("camera_distance"); it != kv.end())
-        s.camera_distance = std::clamp(std::atoi(it->second.c_str()), kCameraDistanceMin, kCameraDistanceMax);
+        s.camera_distance = ParsePercent(it->second, kCameraDistanceMin, kCameraDistanceMax);
     if (auto it = kv.find("skip_intro"); it != kv.end())
         s.skip_intro = ParseBool(it->second);
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
@@ -805,7 +809,6 @@ void SettingsApplyRenderer() {
             .invert_camera_y = &g_settings.invert_camera_y,
             .mouse = &g_settings.mouse,
             .mouse_sensitivity = &g_settings.mouse_sensitivity,
-            .camera_distance = nullptr,  // only in the ini
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,

@@ -346,13 +346,6 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                          T("Velocidad del ratón al girar la cámara y en el tipo B de PC 2004 (100: la original)."),
                          Kind::Slider, gs, ss, {}, 10, 300, 10});
   }
-  if (m.camera_distance != nullptr) {
-    auto [g, s] = integer(m.camera_distance);
-    pads.opts.push_back({T("Distancia de la cámara"),
-                         T("Distancia de la cámara que te sigue en las fases, la que puedes girar. Las cámaras fijas no "
-                         "cambian. 100: la original."),
-                         Kind::Slider, g, s, {}, 70, 180, 10});
-  }
   if (m.rumble_strength != nullptr) {
     auto [g, s] = integer(m.rumble_strength);
     s = [p = m.rumble_strength](int v) {
@@ -1745,7 +1738,7 @@ void draw(const AuroraRecompMenu* mp) {
       snd(2);
       return;
     }
-    ctl::reset(o.lo);
+    ctl::reset(m, o.lo);
     ctl::store(m);
     ctl::apply();
     changed = true;
@@ -2347,7 +2340,7 @@ void draw(const AuroraRecompMenu* mp) {
     const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
     back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, ath);
     back_arrow(dl, aa, aw, ah, white, ath);
-    if (click && hover(a, b))
+    if (click && !ctlBusy && hover(a, b))
       start_close();
   }
 

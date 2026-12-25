@@ -56,7 +56,6 @@ extern "C" struct AuroraRecompMenu {
   bool* invert_camera_y;      // Controles: camera up-down inverted
   int* mouse;                 // Controles: PAD_PC_MOUSE_*; null = hidden
   int* mouse_sensitivity;     // Controles: percent, 10..300
-  int* camera_distance;       // Controles: the follow camera's, percent, 70..180; null = hidden
   bool* main_menu_exit;       // Otros: EXIT card in the game's main menu (runtime main_menu_exit.cpp)
   bool* hold_b_skip_cutscene;  // Otros: holding Back skips in-stage cutscenes (cutscene_skip.cpp)
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)

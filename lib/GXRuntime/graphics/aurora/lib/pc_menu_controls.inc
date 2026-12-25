@@ -4,8 +4,9 @@
 // a button or key already used by another action swaps with it. The keyboard cell holds a key and a mouse input
 // (a button or the wheel), each one the player's.
 // Saved in SonicHeroes.ini ("id=name|...", ';' starts an ini comment), empty = the defaults: controls_pad; the keys
-// in controls_keys, the mouse in controls_mouse or controls_mouse_pc (types A and B), so that each has its own. One controller mapping for every controller (pad.cpp PADSetUserButtonMapping); the
-// keyboard and the mouse on the port that has them (coop.cpp). Notas: docs/notas_codigo.md#pc_controls
+// in controls_keys, the mouse in controls_mouse or controls_mouse_pc (types A and B), so that each has its own. One
+// controller mapping for every controller (pad.cpp PADSetUserButtonMapping); the keyboard and the mouse on the port
+// that has them (coop.cpp). Notas: docs/notas_codigo.md#pc_controls
 
 namespace ctl {
 
@@ -380,12 +381,15 @@ void clear(int i, int col) {
     assign_mouse(i, PAD_KEY_INVALID);
 }
 
-void reset(int which) {  // 1 controller, 2 keyboard and mouse
+void reset(const AuroraRecompMenu& m, int which) {  // 1 controller, 2 keyboard and mouse, both of its sets
   if (which == 1) {
     g_padCustom = false;
     pad_defaults(g_pad);
   } else {
     g_keyCustom = g_mouseCustom = false;
+    for (char* ini : {m.controls_mouse, m.controls_mouse_pc})
+      if (ini != nullptr)
+        *ini = 0;
     for (int i = 0; i < kN; ++i) {
       g_key[i] = default_key(i);
       g_mouse[i] = default_mouse(i);

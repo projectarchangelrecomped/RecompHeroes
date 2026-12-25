@@ -397,12 +397,11 @@ mouse: what moving it does. off; buttons: nothing; camera; pc_a, pc_b. Choosing 
     faster than a trigger allows) in a wrap of periConvertPadData. The digital L / R go with it: 80134728 looks
     at them to hand a stage's scripted camera to the player. R takes the camera around to the right, so the
     view turns left: the mouse to the right is L. Left-right only: that camera has no pitch.
-camera_distance, 70 to 180 %, only in the ini (hidden in the menu): fn_8013568C places that camera (and no other) from the distance (+0) and the height
-  (+0xC) of its parameters (*8042C7B0). Both are scaled for the call and put back; never farther than the game's own
-  limit, 100 units (its distance is 45, 65 with 2 players). Collisions and smoothing come after, untouched.
-2004 PC release, from its manual and Tsonic_win.exe; nothing of it is needed or shipped.
-  Its keys (one-player table at 0x8CB190) are not an option: any key can be bound.
-  Mouse (types A and B, Mouse_Assign's defaults): left held = move, left + right = jump, right = action, wheel
+camera_distance, 70 to 180 %, only in the ini: fn_8013568C places that camera (and no other) from the distance (+0)
+  and the height (+0xC) of its parameters (*8042C7B0). Both are scaled for the call and put back; never farther than the
+  game's own limit, 100 units (its distance is 45, 65 with 2 players). Collisions and smoothing come after, untouched.
+pc_a, pc_b behave as the mouse of the 2004 PC release does by default; nothing of it is needed or shipped.
+  There: left held = move, left + right = jump, right = action, wheel
     click = Team Blast, wheel = formation, with right held = camera, all three = pause. Moving it never turns the
     camera. Ours have no combinations: right = jump (with left held to move, the same gesture), wheel click =
     action, and Team Blast, camera and pause stay on their keys.
