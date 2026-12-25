@@ -83,16 +83,17 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Display:** aspect ratio, full screen, V-Sync, video format, 4:3 menus, frame rate and FPS counter.
 - **Graphics:** internal resolution (native or a multiple of 640×480), texture and anisotropic filtering, model shine and renderer.
 - **Interface:** HUD mode, HD font, subtitle background and size, HUD filtering.
-- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding, camera inversion, vibration.
+- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
 - **Achievements:** RetroAchievements on or off, popup style and volume.
 
 ### Other tab
-- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, moon jump, endless flight, and endless boost and time in special stages.
+- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, and endless boost and time in special stages.
 - **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
 - **Fixes** for quirks of the original game, each one optional.
+- **JP Disc settings** (off by default): mouths, title logo and short voices of the Japanese version, all of them already on the disc.
 
 ### RetroAchievements
 - Optional (casual mode only, no hardcore): nothing connects until you sign in from **Extra > Achievements**, where you then see your achievement list with badges and details. It can be turned off in PC Settings.
@@ -105,8 +106,9 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - The HUD keeps its proportions and is anchored to the screen edges. Videos and 2D menus can stay 4:3.
 
 ### Mod support
-- **Dolphin texture packs** (`tex1_…` DDS/PNG). They load at startup and can be toggled live.
+- **Dolphin texture packs** (`tex1_…` DDS/PNG). They load in the background and can be toggled live.
 - **Disc file replacements** (a `files/` folder or disc-relative paths).
+- **Mods made for the PC release:** voices, music and videos. Their other files only work on PC and are skipped.
 - **Gecko codes** from Dolphin `.ini` files. Codes that write data work. Codes that patch the game's machine code cannot apply, because that code is recompiled.
 - One folder per mod in `mods/`, extracted exactly as downloaded.
 
