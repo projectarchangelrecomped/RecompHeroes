@@ -150,6 +150,7 @@ std::filesystem::path DvdHostPath(const std::string& name);
 bool DvdFromMod(const std::string& name);  // that file comes from a mod
 struct DvdPerf {
     uint32_t opens, reads;
+bool DvdEntryFromMod(uint32_t entry);      // the same by its number
     double open_ms, seek_ms, read_ms;
 };
 void DvdPerfTake(DvdPerf* out);

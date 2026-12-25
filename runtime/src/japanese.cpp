@@ -1,6 +1,5 @@
-// Otros > Opciones JP del disco: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod with
-// Japanese voices (pc_mods.cpp) brings the mouths and the short voices too, and the logo if it changes the
-// title.
+// Other > JP Disc settings: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod
+// with Japanese voices (pc_mods.cpp) brings the mouths and the short voices too, and the logo if it changes the title.
 // Notas: docs/notas_codigo.md#jp_version
 #include <cstdint>
 #include <cstring>
@@ -72,7 +71,7 @@ bool PutVoices(bool japanese, uint32_t aram, uint32_t room, uint32_t tables, uin
     return true;
 }
 
-// The Japanese file for the one the game asks for ("" = that one). A mod's file always wins.
+// The Japanese file for the one the game asks for ("" = that one).
 std::string JapanesePath(std::string_view path) {
     const auto ends = [&](std::string_view s) { return path.size() >= s.size() && path.substr(path.size() - s.size()) == s; };
     constexpr std::string_view kScript = "_e.scr", kTitle = "_us.one";
@@ -92,8 +91,10 @@ void SetJapaneseMod(bool voices, bool logo) {
 void SyncJapaneseVoices() {
     static bool s_japanese = false;    // the bank now in place; the game loads the English one at boot
     static uint8_t s_mark[0x50] = {};  // first sample of the bank put here
-    static int s_failed = -1;          // language that could not be loaded: not tried again
+    static int s_failed = -1;          // language that could not be loaded: not tried again until the option changes
     const bool want = g_settings.jp_voices || g_mod_voices;
+    if (!want && !s_japanese)
+        s_failed = -1;
     if ((!want && !s_japanese) || s_failed == int(want))
         return;
     s_failed = -1;
@@ -149,7 +150,8 @@ void wrap_fn_80093290(PPCContext& ctx, uint8_t* base) {
     sub_80093290_orig(ctx, base);
 }
 
-// DVDConvertPathToEntrynum(path) -> the file's number. The Japanese path is shorter: written over the game's for the call.
+// DVDConvertPathToEntrynum(path) -> the file's number (-1: none). A mod's file wins over the Japanese one, looked up by its
+// number: the seven title folders use the same names. The Japanese path is shorter: written over the game's for the call.
 PPC_EXTERN_FUNC(sub_801D8644_orig);
 void wrap_DVDConvertPathToEntrynum(PPCContext& ctx, uint8_t* base) {
     constexpr uint32_t kMax = 128u;
@@ -159,9 +161,14 @@ void wrap_DVDConvertPathToEntrynum(PPCContext& ctx, uint8_t* base) {
     char* const path = reinterpret_cast<char*>(base + at);
     const size_t size = strnlen(path, kMax);
     const std::string own(path, size), japanese = size < kMax ? sh::JapanesePath(own) : std::string();
-    if (japanese.empty() || japanese.size() > size || sh::DvdFromMod(own))
-        return sub_801D8644_orig(ctx, base);
+    sub_801D8644_orig(ctx, base);
+    const uint64_t entry = ctx.r[3];
+    if (japanese.empty() || japanese.size() > size || sh::DvdEntryFromMod(uint32_t(entry)))
+        return;
     std::memcpy(path, japanese.c_str(), japanese.size() + 1);
+    ctx.r[3] = at;
     sub_801D8644_orig(ctx, base);
     std::memcpy(path, own.c_str(), size + 1);
+    if (int32_t(uint32_t(ctx.r[3])) < 0)
+        ctx.r[3] = entry;
 }

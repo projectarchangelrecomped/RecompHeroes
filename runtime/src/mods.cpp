@@ -207,7 +207,7 @@ void ScanMods() {
                 if (Lower(text).find("[gecko") != std::string::npos)
                     m.codes++;
             } else if (m.pc) {
-                m.files += PcModFileWorks(it->path());
+                m.files += PcModFileWorks(it->path()) || Lower(it->path().filename().string()) == "bank3e.pac";
             } else if (ext != ".txt" && ext != ".md" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" &&
                        ext != ".dds" && ext != ".url" && ext != ".pdf" && ext != ".json" && ext != ".gif" &&
                        ext != ".webp" && ext != ".htm" && ext != ".html") {

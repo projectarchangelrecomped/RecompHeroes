@@ -824,7 +824,8 @@ the game's code is recompiled to native code and never read back from memory.
 Mods of the PC release (Reloaded-II): recognized by ModConfig.json or a dvdroot folder. Of them only .adx, .afs and .sfd
   are used, CRI's formats are the same everywhere; models, textures, collisions, texts and sound banks (.pac) are laid
   out for the PC, so they are left out instead of crashing the game. The mod list says so. GameCube mods: unchanged.
-.afs: must have as many voices as the disc's (4815, SH_VOICE_E.afs): the game asks for them by number.
+.afs: must have as many voices as the disc's (4815, SH_VOICE_E.afs): the game asks for them by number. The files that
+  count in the list are the ones used, plus bank3e.pac, which decides the language (below).
 Japanese voices: SH_VOICE_E carries no language, so the mod's bank3e.pac tells. It holds the short voices, the same 117
   as SE_VOICE_J / SE_VOICE_E.mlt: its clip lengths, sorted, are compared with both. Seconds apart, summed over the clips:
   Xbox J 8.7 E 12.6, PC Japanese J 7.6 E 11.5, PC English J 4.1 E 2.6. Then the disc's Japanese mouths, short voices and
