@@ -219,6 +219,7 @@ void LogStack() {
 #endif
 
 void OnAbort(int) {
+    plat::BlockShiftShortcuts(false);
     Log("CRASH: abort() en hilo %lu", plat::ThreadId());
     LogStack();
     if (g_log)

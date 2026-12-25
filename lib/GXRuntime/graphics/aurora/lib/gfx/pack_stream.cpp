@@ -110,12 +110,16 @@ bool halve(ConvertedTexture& image) {
   const uint64_t top = calc_texture_size(image.format, image.width, image.height, 1);
   if (image.mips > 1) {
     ByteBuffer rest{image.data.size() - static_cast<size_t>(top)};
+    if (rest.data() == nullptr)
+      return false;
     std::memcpy(rest.data(), image.data.data() + top, rest.size());
     image.data = std::move(rest);
     --image.mips;
   } else if (image.format == wgpu::TextureFormat::RGBA8Unorm || image.format == wgpu::TextureFormat::BGRA8Unorm) {
     const uint32_t w = image.width / 2, h = image.height / 2;
     ByteBuffer half{size_t(w) * h * 4};
+    if (half.data() == nullptr)
+      return false;
     const uint8_t* src = image.data.data();
     uint8_t* dst = half.data();
     const size_t pitch = size_t(image.width) * 4;

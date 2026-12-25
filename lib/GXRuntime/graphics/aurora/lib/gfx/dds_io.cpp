@@ -119,6 +119,9 @@ std::optional<ByteBuffer> read_binary_file(const std::filesystem::path& path) no
     return std::nullopt;
   }
   ByteBuffer bytes{static_cast<size_t>(file.size)};
+  if (bytes.data() == nullptr) {
+    return std::nullopt;
+  }
   if (!file.read(bytes.data(), bytes.size())) {
     return std::nullopt;
   }
@@ -335,6 +338,9 @@ std::optional<ConvertedTexture> parse_dds_bytes(ArrayRef<uint8_t> bytes) noexcep
     return std::nullopt;
   }
   ByteBuffer data{static_cast<size_t>(image->size)};
+  if (data.data() == nullptr) {
+    return std::nullopt;
+  }
   std::memcpy(data.data(), bytes.data() + image->layout.dataOffset, data.size());
   return ConvertedTexture{
       .format = image->layout.format,
@@ -358,6 +364,9 @@ std::optional<ConvertedTexture> load_dds_file(const std::filesystem::path& path)
     return std::nullopt;
   }
   ByteBuffer data{static_cast<size_t>(image->size)};
+  if (data.data() == nullptr) {  // no memory
+    return std::nullopt;
+  }
   const size_t have = std::min<size_t>(headerBytes - image->layout.dataOffset, data.size());
   std::memcpy(data.data(), headers + image->layout.dataOffset, have);
   if (!file.read(data.data() + have, data.size() - have)) {

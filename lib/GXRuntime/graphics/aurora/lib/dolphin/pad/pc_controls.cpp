@@ -19,7 +19,7 @@ extern "C" double aurora_burst_elapsed();
 
 namespace aurora::pc_controls {
 namespace {
-constexpr float kDragPerCount = 0.006f;   // type B: stick per mouse count (Tsonic_win.exe)
+constexpr float kDragPerCount = 0.006f;   // type B: stick per mouse count
 constexpr float kCursorGain = 4.f;        // type A: stick per half window
 constexpr float kCursorDeadZone = 0.025f;
 constexpr float kPcStickDeadZone = 40.f, kPcStickRange = 60.f, kPcStickFull = 128.f;
