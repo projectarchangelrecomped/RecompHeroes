@@ -40,7 +40,7 @@ constexpr uint64_t kOptionsHex[2] = {0x42c9bc618d433e21ull, 0x363f39cfb06b0cb9ul
 
 // SH_SETAT="t:key=v,key=v;t:key=v": at t seconds (SH_BURST clock) change those settings
 // (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, video 0/1/2, btn, nitteam, hdfont,
-// bettercam, dzl/dzr dead zones -1|0..50, invx/invy).
+// bettercam, dzl/dzr dead zones -1|0..50, invx/invy, mod0 first mod on/off).
 struct SetAt {
     double t;
     std::string changes;
@@ -129,6 +129,8 @@ void ApplySetAt(const std::string& changes) {
             g.subtitle_size = i;
         else if (k == "hdfont")
             g.hd_font = i != 0;
+        else if (k == "mod0")  // the first mod of the list on or off, as in its menu
+            ModsSet(0, i);
     }
     Log("SH_SETAT: %s", changes.c_str());
     SettingsApplyRenderer();

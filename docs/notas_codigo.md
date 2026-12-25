@@ -443,6 +443,7 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
 ```
 debugHeroes.exe               a window asks for the team and the stage; "Juego normal" is the title and the saves
 debugHeroes.exe --team 1 --stage 2   straight in: teams 0 Sonic 1 Dark 2 Rose 3 Chaotix; stages as in the window (0 normal)
+--stage 2,6,9 with SH_DBG_STAGE_SECS=<s>    one stage after another, that long each (memory, load times).
 SH_DBG_TEAM / SH_DBG_STAGE    the same. Hidden tests (SH_WINDOW_RECT, SH_BURST, SH_PADKEYS, SH_SKIP_INTRO) never open it.
 F9                            the window again, at any time
 No save is loaded, so nothing of the player's is written. Spot of the stage: SH_DBG_START (cheats.cpp).
@@ -901,10 +902,20 @@ in the first frame of a stage, 0.6-1.1 s with a PNG pack, long enough to starve 
    take Dawn's device lock, which a preempted low-priority thread would hold against the renderer.
    One uploader thread creates the textures and submits the copies through two 8 MB staging buffers,
    each reused once the GPU has read it: that wait paces the uploads.
-Budget: 45 % of a dedicated card's memory (4 GB at most), a quarter of a shared one's (2 GB). Over
-it, what was drawn longest ago leaves (down to 70 %); nothing is loaded ahead past it; if what is on
-screen alone fills it, new images come in at half size instead of paging video memory.
-Tests: SH_PACK_VRAM_MB=<n> (budget); SH_PACK_LOG=1: pack_stream.txt (a line per burst), pack_log2.txt (each lookup),
+What stays in video memory is what the game holds: mods.cpp keeps every RwTexture between its load and
+its destruction (RwTextureDestroy, fn_801A491C, the only way out: dictionaries call it too), so the set
+of each stage is known exactly, for any mod and without tables. Once the last texture of a file is
+destroyed the file leaves ~10 s after its last draw (a restart, or the next stage with the same team,
+finds it there), at once if room is short. A pack turned on or off while playing is counted again.
+Budget, the last resort: 45 % of a dedicated card's memory (4 GB at most), a quarter of a shared one's
+(2 GB). Over it, what was drawn longest ago leaves (down to 70 %); nothing is loaded ahead past it; if
+what is on screen alone fills it, new images come in at half size instead of paging video memory.
+When the GPU has no memory for one, the budget goes down to what fits, the game's texture is drawn and
+the file is tried again later (each time waiting longer). The budget grows back x1.5 every ~5 s and the
+halved images on screen are loaded whole when they fit: nothing stays worse until the game is closed.
+A texture the pack has ready is not processed: only its first level is decoded, for our own art hooks.
+Tests: SH_PACK_VRAM_MB=<n> (budget); SH_PACK_OOM=<from>,<to> (game frames without video memory); SH_PACK_LOG=1: pack_stream.txt (a line per burst), pack_use.txt (what the game
+holds and what is in memory), pack_log2.txt (each lookup),
 pack_hits.txt (what was replaced), hd_font_log.txt and hd_text_log.txt.
 2026-12-22, worst frame entering a stage, PNG pack: Casino Park 657 -> 49 ms, Bingo Highway 697 ->
 54, Power Plant 1100 -> 58 (75 ms in Casino Park without mods); 4 CPU threads, Power Plant 751 -> 76.

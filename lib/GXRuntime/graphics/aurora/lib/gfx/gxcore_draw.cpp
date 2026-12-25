@@ -1780,30 +1780,36 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     const uint64_t upload_fails0 = texture_upload_failures();
     ++g_texPerfCount;
     std::vector<uint8_t> decoded;
-    uint32_t level_offset = 0;
-    for (uint32_t l = 0; l < level_count; ++l) {
-      const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
-      const uint32_t lsize = l == 0 ? std::min(gx_level_size(format, width, height), size)
-                                    : level_bytes[l];
-      std::vector<uint8_t> level;
-      if (gxc::is_ci_format(format)) {
-        if (has_tlut && tlut_data != nullptr)
-          level = gxc::decode_ci(format, lw, lh, bytes + level_offset, lsize,
-                                 tlut_format, tlut_entries,
-                                 static_cast<const uint8_t*>(tlut_data),
-                                 tlut_available);
-      } else {
-        level = gxc::decode_texture(format, lw, lh, bytes + level_offset, lsize);
+    uint32_t level_offset = 0, next_level = 0;
+    const auto decode_levels = [&](uint32_t end) {
+      for (; next_level < std::min(end, level_count); ++next_level) {
+        const uint32_t l = next_level;
+        const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
+        const uint32_t lsize = l == 0 ? std::min(gx_level_size(format, width, height), size)
+                                      : level_bytes[l];
+        std::vector<uint8_t> level;
+        if (gxc::is_ci_format(format)) {
+          if (has_tlut && tlut_data != nullptr)
+            level = gxc::decode_ci(format, lw, lh, bytes + level_offset, lsize,
+                                   tlut_format, tlut_entries,
+                                   static_cast<const uint8_t*>(tlut_data),
+                                   tlut_available);
+        } else {
+          level = gxc::decode_texture(format, lw, lh, bytes + level_offset, lsize);
+        }
+        if (level.empty()) {
+          if (l == 0)
+            decoded.clear();
+          level_count = l;
+          break;
+        }
+        decoded.insert(decoded.end(), level.begin(), level.end());
+        level_offset += lsize;
       }
-      if (level.empty()) {
-        if (l == 0)
-          decoded.clear();
-        level_count = l;
-        break;
-      }
-      decoded.insert(decoded.end(), level.begin(), level.end());
-      level_offset += lsize;
-    }
+    };
+    // Only the first level: it says whether the texture gets art of ours, and the rest is not needed when a
+    // texture pack has it.
+    decode_levels(1u);
     const auto perf_t1 = PerfClock::now();
     g_texPerfMs[0] += std::chrono::duration<double, std::milli>(perf_t1 - perf_t0).count();
     auto perf_t2 = perf_t1;
@@ -1816,6 +1822,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       // Debug: SH_TEX_DUMP=<dir> writes every distinct decoded texture (level 0) as TGA.
       static const char* s_dump_dir = std::getenv("SH_TEX_DUMP");
       if (s_dump_dir != nullptr) {
+        decode_levels(level_count);
         static absl::flat_hash_map<uint64_t, bool> s_dumped;
         if (s_dumped.emplace(content_hash ^ (uint64_t(address) * 0x9E3779B97F4A7C15ull), true).second) {
           char path[512];
@@ -1885,22 +1892,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
           up_w = rw;
           up_h = rh;
           level_count = 1;  // UI art: single level
-        } else if (smooth && level_count == 1u) {
-          decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
-          up_w = width * 4u;
-          up_h = height * 4u;
-        } else if (bleed && level_count == 1u) {
-          gxc::bleed_transparent(decoded, width, height, 2);
         }
-      } else if (smooth && level_count == 1u) {
-        decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
-        up_w = width * 4u;
-        up_h = height * 4u;
-      } else if (bleed && level_count == 1u) {
-        gxc::bleed_transparent(decoded, width, height, 2);
       }
-      perf_t2 = PerfClock::now();
-      g_texPerfMs[1] += std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
       // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
       texture_replacement::PackTexture pack;
       if (!own_replacement && texture_replacement::has_source_replacements())
@@ -1908,6 +1901,18 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
             width, height, format, bytes, std::min(gx_level_size(format, width, height), size),
             tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u);
       pack_pending = pack.pendingId;
+      if (!pack.handle && !own_replacement) {
+        decode_levels(level_count);
+        if (smooth && level_count == 1u) {
+          decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
+          up_w = width * 4u;
+          up_h = height * 4u;
+        } else if (bleed && level_count == 1u) {
+          gxc::bleed_transparent(decoded, width, height, 2);
+        }
+      }
+      perf_t2 = PerfClock::now();
+      g_texPerfMs[1] += std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
       if (pack.handle) {
         handle = std::move(pack.handle);
         ++gxc::g_pack_texture_hits;

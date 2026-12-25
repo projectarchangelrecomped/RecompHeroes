@@ -412,6 +412,7 @@ void SetJapaneseMod(bool voices, bool logo);  // japanese.cpp: what a mod has in
 void ModsLoadTextures(const std::filesystem::path& mods_dir);  // after the renderer exists
 void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uint8_t>& dol);
 void ModsCheatsTick();  // once per retrace, game thread
+void ModsTexturesFrame();  // once per game frame, game thread: texture packs turned on or off
 
 // ---- perf.cpp, profiler.cpp ----
 void PerfGameFrame();  // game thread frame (GXCopyDisp)

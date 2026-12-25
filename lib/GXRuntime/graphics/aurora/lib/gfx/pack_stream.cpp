@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <thread>
 
@@ -38,11 +39,15 @@ constexpr uint64_t kSlotBytes = 8u << 20;          // staging of one submit; two
 constexpr uint64_t kDecodedLimit = 96u << 20;      // decoded images waiting for the GPU
 constexpr uint64_t kInUseFrames = 120;             // drawn within ~2 s: never evicted
 constexpr uint64_t kRecentFrames = 600;            // drawn or loaded within ~10 s: the stage's working set
+constexpr uint64_t kRetryFrames = 300;             // after the GPU had no memory: next try, and the budget grows
 
 struct Item {
   State state = State::Loading;
   bool drawn = false;    // requested by a draw: frame() reports it
   bool started = false;  // a worker has it
+  uint8_t halved = 0;    // times `handle` was halved: the whole image takes its place when there is room
+  uint8_t tries = 0;     // times in a row the GPU had no memory for it: after the third, each wait doubles
+  uint64_t retry = 0;    // frame of the next try (0: none pending)
   FilePtr file;
   TextureHandle handle;
   uint64_t bytes = 0;
@@ -51,6 +56,7 @@ struct Item {
 struct Upload {
   uint64_t id = 0;
   ConvertedTexture image;
+  uint8_t halved = 0;
   TextureHandle handle;
   uint32_t mip = 0, row = 0;  // next block row to copy
   uint64_t offset = 0;        // of `mip` in the image
@@ -60,12 +66,21 @@ LoadFn s_load = nullptr;
 std::mutex s_mutex;
 std::condition_variable s_workCv, s_uploadCv;
 absl::flat_hash_map<uint64_t, Item> s_items;
+// The files behind the textures the game has loaded: how many of those it still holds. At 0 the file was of the
+// stage or menu before and leaves. (Files drawn without having been loaded through a dictionary are not here.)
+struct Use {
+  uint32_t held = 0;
+  uint64_t left = 0;  // frame the last one was destroyed
+};
+absl::flat_hash_map<uint64_t, Use> s_use;
+std::vector<TextureHandle> s_replaced;  // halved images whose full one has arrived
 std::deque<uint64_t> s_drawn, s_ahead;  // to load: wanted by a draw / loaded by the game
 std::deque<Upload> s_decoded;
 uint64_t s_decodedBytes = 0;
 uint64_t s_residentBytes = 0;
-uint64_t s_recentBytes = 0;  // working set at the last check, plus what was loaded since
-uint64_t s_budget = 0;
+uint64_t s_recentBytes = 0;  // working set at the last check, with what was loaded and left since
+uint64_t s_budget = 0, s_fullBudget = 0;  // now / before the GPU ever ran out of memory
+uint64_t s_budgetGrows = 0;  // frame of its next step back up
 uint64_t s_seq = 0;
 bool s_pressure = false;  // the working set alone fills the budget: new images at half size
 bool s_stop = false;
@@ -156,6 +171,12 @@ void end_one_locked() {
   s_burst = {};
 }
 
+// The game has destroyed every texture of this file.
+bool left_locked(uint64_t id) {
+  const auto it = s_use.find(id);
+  return it != s_use.end() && it->second.held == 0;
+}
+
 bool ahead_allowed_locked() { return s_residentBytes + s_decodedBytes < s_budget; }
 
 void worker() {
@@ -175,22 +196,28 @@ void worker() {
     auto it = s_items.find(id);
     if (it == s_items.end() || it->second.started)
       continue;
-    if (ahead && s_recentBytes + s_decodedBytes > s_budget / 100 * 80) {
-      s_items.erase(it);  // no room to load ahead: only if it gets drawn
+    const bool whole = it->second.handle != nullptr;  // to take the place of its half
+    if (ahead && (s_recentBytes + s_decodedBytes > s_budget / 100 * 80 || (whole && s_pressure))) {
+      if (whole)
+        it->second.started = true;  // the half stays for now
+      else
+        s_items.erase(it);  // no room to load ahead: only if it gets drawn
       continue;
     }
     it->second.started = true;
     const FilePtr file = it->second.file;
-    const bool half = s_pressure;
+    const int halvings = whole ? 0 : std::max(std::min<int>(it->second.tries, 2), s_pressure ? 1 : 0);
     if (s_busy++ == 0)
       s_burst = {.start = std::chrono::steady_clock::now()};
     lk.unlock();
     auto image = s_load(*file);
-    const bool halved = image.has_value() && half && halve(*image);
+    uint8_t halved = 0;
+    while (image.has_value() && halved < halvings && halve(*image))
+      ++halved;
     lk.lock();
     it = s_items.find(id);
     if (it == s_items.end() || !image.has_value()) {
-      if (it != s_items.end()) {
+      if (it != s_items.end() && !it->second.handle) {
         it->second.state = State::Failed;
         if (it->second.drawn)
           s_finished.push_back(id);
@@ -198,9 +225,9 @@ void worker() {
       end_one_locked();
       continue;
     }
-    s_burst.halved += halved ? 1 : 0;
+    s_burst.halved += halved != 0 ? 1 : 0;
     s_decodedBytes += image->data.size();
-    Upload up{.id = id, .image = std::move(*image)};
+    Upload up{.id = id, .image = std::move(*image), .halved = halved};
     if (it->second.drawn)
       s_decoded.push_front(std::move(up));
     else
@@ -219,6 +246,16 @@ bool out_of_memory() {
                              });
   g_instance.WaitAny(future, UINT64_MAX);
   return oom;
+}
+
+// Debug: SH_PACK_OOM=<from>,<to>: between those game frames the GPU has no memory for any pack image.
+bool simulated_shortage(uint64_t seq) {
+  static const char* e = std::getenv("SH_PACK_OOM");
+  if (e == nullptr)
+    return false;
+  static const char* to = std::strchr(e, ',');
+  static const uint64_t first = std::strtoull(e, nullptr, 10), last = to ? std::strtoull(to + 1, nullptr, 10) : ~0ull;
+  return seq >= first && seq <= last;
 }
 
 // The texture, or null when the GPU has no memory for it.
@@ -357,6 +394,7 @@ void uploader() {
     for (;;) {
       if (!current) {
         FilePtr file;
+        bool shortage = false;
         {
           std::lock_guard lk{s_mutex};
           if (s_decoded.empty())
@@ -365,18 +403,24 @@ void uploader() {
           s_decoded.pop_front();
           if (const auto it = s_items.find(current->id); it != s_items.end())
             file = it->second.file;
+          shortage = simulated_shortage(s_seq);
         }
-        if (file)
+        if (file && !shortage)
           current->handle = create_texture(current->image, file->label);
         if (!current->handle) {
           std::lock_guard lk{s_mutex};
           if (const auto it = s_items.find(current->id); file && it != s_items.end()) {
-            // No video memory: the game's texture stays, and less is kept from now on.
-            it->second.state = State::Failed;
-            if (it->second.drawn)
-              s_finished.push_back(current->id);
-            s_budget = std::max<uint64_t>(std::min(s_budget, s_residentBytes) / 100 * 80, 128u << 20);
-            Log.warn("texture packs: no video memory for {}, budget now {} MB", file->label, s_budget >> 20);
+            // No video memory: what there was stays (the game's texture, or this one's half), no more than what is
+            // there now is kept for a while, and it is tried again.
+            Item& item = it->second;
+            item.retry = s_seq + (kRetryFrames << std::clamp(item.tries - 2, 0, 4));
+            item.tries = static_cast<uint8_t>(std::min(item.tries + 1, 100));
+            s_pressure = true;
+            s_budgetGrows = s_seq + kRetryFrames;
+            if (const uint64_t fits = std::max<uint64_t>(s_residentBytes, 128u << 20); fits < s_budget) {
+              s_budget = fits;
+              Log.warn("texture packs: no video memory for {}, budget now {} MB", file->label, s_budget >> 20);
+            }
           }
           s_decodedBytes -= current->image.data.size();
           end_one_locked();
@@ -415,7 +459,14 @@ void uploader() {
       if (const auto it = s_items.find(up.id); it != s_items.end()) {
         Item& item = it->second;
         up.handle->lastUse = s_seq;
+        if (item.handle) {
+          s_replaced.push_back(std::move(item.handle));
+          s_residentBytes -= std::min(s_residentBytes, item.bytes);
+        }
         item.state = State::Ready;
+        item.halved = up.halved;
+        item.tries = 0;
+        item.retry = 0;
         item.handle = std::move(up.handle);
         item.bytes = bytes;
         s_residentBytes += bytes;
@@ -437,7 +488,7 @@ void uploader() {
 void start_locked() {
   if (!s_threads.empty() || s_stop)
     return;
-  s_budget = video_memory_budget();
+  s_budget = s_fullBudget = video_memory_budget();
   const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
   const unsigned workers = std::clamp(cores / 3u, 1u, 6u);
   Log.info("texture packs: {} threads, {} MB of video memory", workers, s_budget >> 20);
@@ -449,6 +500,59 @@ void start_locked() {
 void drop_locked(decltype(s_items)::iterator it) {
   s_residentBytes -= std::min(s_residentBytes, it->second.bytes);
   s_items.erase(it);
+}
+
+// After a lack of video memory: the budget grows back, what did not fit is tried again and the halved images in use
+// are loaded whole, as room appears.
+void recover_locked(uint64_t seq) {
+  if (s_budget < s_fullBudget && seq >= s_budgetGrows) {
+    s_budget = std::min(s_fullBudget, s_budget / 2 * 3);
+    s_budgetGrows = seq + kRetryFrames;
+  }
+  uint64_t room = s_budget / 100 * 75;
+  room -= std::min(room, s_residentBytes + s_decodedBytes);
+  for (auto it = s_items.begin(); it != s_items.end();) {
+    auto& [id, item] = *it;
+    const auto current = it++;
+    if (item.retry > seq)
+      continue;
+    if (!item.handle) {
+      if (item.retry == 0)
+        continue;
+      if (!item.drawn && left_locked(id)) {
+        s_items.erase(current);
+        continue;
+      }
+      item.retry = 0;
+      item.started = false;
+      (item.drawn ? s_drawn : s_ahead).push_back(id);
+    } else if (const uint64_t whole = item.bytes << (2 * item.halved); item.halved != 0 && !s_pressure && whole < room &&
+               item.handle->lastUse + kInUseFrames >= seq) {
+      room -= whole;
+      item.retry = seq + kRetryFrames;  // not asked for again meanwhile
+      item.started = false;
+      s_ahead.push_back(id);
+    }
+  }
+}
+
+// Debug: SH_PACK_LOG=1, pack_use.txt: what the game holds and what is in video memory, every 5 s.
+void log_use_locked(uint64_t seq, size_t dropped) {
+  static std::FILE* f = std::getenv("SH_PACK_LOG") != nullptr ? std::fopen("pack_use.txt", "w") : nullptr;
+  if (f == nullptr || (dropped == 0 && seq % 300 != 0))
+    return;
+  uint64_t files = 0, bytes = 0, halved = 0, waiting = 0;
+  for (const auto& [id, item] : s_items) {
+    halved += item.halved != 0;
+    waiting += item.retry != 0 && !item.handle;
+    if (const auto use = s_use.find(id); use != s_use.end() && use->second.held != 0)
+      ++files, bytes += item.bytes;
+  }
+  std::fprintf(f, "%llu: game %llu files %.1f MB, memory %zu files %.1f of %llu MB, dropped %zu, halved %llu, waiting %llu\n",
+               (unsigned long long)seq, (unsigned long long)files, double(bytes) / 1048576.0, s_items.size(),
+               double(s_residentBytes) / 1048576.0, (unsigned long long)(s_budget >> 20), dropped,
+               (unsigned long long)halved, (unsigned long long)waiting);
+  std::fflush(f);
 }
 } // namespace
 
@@ -476,6 +580,8 @@ void shutdown() noexcept {
   s_ahead.clear();
   s_decoded.clear();
   s_finished.clear();
+  s_use.clear();
+  s_replaced.clear();
   s_decodedBytes = s_residentBytes = s_recentBytes = 0;
   s_busy = 0;
   s_burst = {};
@@ -503,8 +609,11 @@ Lookup request(uint64_t id, const FilePtr& file) noexcept {
 void prefetch(uint64_t id, const FilePtr& file) noexcept {
   std::lock_guard lk{s_mutex};
   start_locked();
+  const bool back = s_use[id].held++ == 0;
   auto [it, added] = s_items.try_emplace(id);
   if (!added) {
+    if (back)
+      s_recentBytes += it->second.bytes;
     if (it->second.handle)
       it->second.handle->lastUse = s_seq;  // loaded again by the game: part of its working set
     return;
@@ -514,14 +623,31 @@ void prefetch(uint64_t id, const FilePtr& file) noexcept {
   s_workCv.notify_one();
 }
 
+void release(uint64_t id) noexcept {
+  std::lock_guard lk{s_mutex};
+  const auto use = s_use.find(id);
+  if (use == s_use.end() || use->second.held == 0 || --use->second.held != 0)
+    return;
+  use->second.left = s_seq;
+  const auto it = s_items.find(id);
+  if (it == s_items.end())
+    return;
+  if (it->second.handle)
+    s_recentBytes -= std::min(s_recentBytes, it->second.bytes);
+  else if (!it->second.started && !it->second.drawn)
+    s_items.erase(it);  // still in the queue: no longer needed
+}
+
 void forget(uint64_t id) noexcept {
   std::lock_guard lk{s_mutex};
+  s_use.erase(id);
   if (const auto it = s_items.find(id); it != s_items.end())
     drop_locked(it);
 }
 
 void forget_all() noexcept {
   std::lock_guard lk{s_mutex};
+  s_use.clear();
   s_items.clear();
   s_residentBytes = 0;
 }
@@ -533,34 +659,62 @@ void frame(uint64_t seq, std::vector<Finished>& finished, std::vector<TextureHan
     if (const auto it = s_items.find(id); it != s_items.end())
       finished.push_back({id, it->second.handle});
   s_finished.clear();
+  std::move(s_replaced.begin(), s_replaced.end(), std::back_inserter(evicted));
+  s_replaced.clear();
   if (seq % 15 != 0 || s_items.empty())
     return;
+  const auto drop = [&](uint64_t id) {
+    const auto it = s_items.find(id);
+    evicted.push_back(it->second.handle);
+    drop_locked(it);
+  };
+  const uint64_t comfortable = s_budget / 100 * 70;
   uint64_t recent = 0;
-  std::vector<std::pair<uint64_t, uint64_t>> idle;  // last use, id
-  const bool over = s_residentBytes > s_budget;
+  struct Idle {
+    uint64_t lastUse, id;
+    bool expired;
+  };
+  std::vector<Idle> left, idle;  // of the stage before / of this one, not drawn lately
   for (const auto& [id, item] : s_items) {
     if (!item.handle)
       continue;
-    if (item.handle->lastUse + kRecentFrames >= seq)
+    const uint64_t lastUse = item.handle->lastUse;
+    const bool drawn = lastUse + kInUseFrames >= seq;
+    if (left_locked(id)) {
+      // Kept a little: a restart or the next stage may load it again.
+      if (!drawn)
+        left.push_back({lastUse, id, std::max(lastUse, s_use[id].left) + kRecentFrames < seq});
+      continue;
+    }
+    if (lastUse + kRecentFrames >= seq)
       recent += item.bytes;
-    if (over && item.handle->lastUse + kInUseFrames < seq)
-      idle.emplace_back(item.handle->lastUse, id);
+    if (!drawn)
+      idle.push_back({lastUse, id, false});
   }
   s_recentBytes = recent;
+  const auto older = [](const Idle& a, const Idle& b) { return a.lastUse < b.lastUse; };
+  std::sort(left.begin(), left.end(), older);
+  size_t dropped = 0;
+  for (const Idle& i : left)
+    if (i.expired || s_residentBytes + s_decodedBytes > comfortable) {
+      drop(i.id);
+      ++dropped;
+    }
+  const bool over = s_residentBytes > s_budget;
   if (over) {
-    std::sort(idle.begin(), idle.end());
-    for (const auto& [use, id] : idle) {
-      if (s_residentBytes <= s_budget / 100 * 70)
+    std::sort(idle.begin(), idle.end(), older);
+    for (const Idle& i : idle) {
+      if (s_residentBytes <= comfortable)
         break;
-      const auto it = s_items.find(id);
-      evicted.push_back(it->second.handle);
-      drop_locked(it);
+      drop(i.id);
     }
   }
+  log_use_locked(seq, dropped);
   if (s_residentBytes > s_budget / 100 * 90)
     s_pressure = s_pressure || over || recent > s_budget / 100 * 90;
   else if (s_residentBytes < s_budget / 100 * 75)
     s_pressure = false;
+  recover_locked(seq);
   s_workCv.notify_all();
 }
 } // namespace aurora::gfx::pack_stream

@@ -334,6 +334,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     g_present_count++;
     sh::TeamBlastGateFrame();
     sh::CheatsFrame(ctx);
+    sh::ModsTexturesFrame();
 #ifdef SH_DEBUG_TOOLS
     sh::DebugStartFrame(ctx);
 #endif

@@ -11,11 +11,13 @@
 #include <aurora/texture.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sh {
@@ -265,29 +267,51 @@ void ModsLoadTextures(const std::filesystem::path& mods_dir) {
     }
 }
 
-// A texture the game has added to a dictionary (r4 = RwTexture), its texels already in memory.
+// The textures the game holds now: RwTexture -> id of its texture pack file (0: none has it). Exactly what each stage
+// uses, whatever the mod. Game thread.
+static std::unordered_map<uint32_t, uint64_t> g_textures;
+static uint32_t g_raster_ext = 0;                 // offset of the GameCube data in a RwRaster
+static std::atomic<bool> g_packs_changed{false};  // a pack turned on or off while playing (render thread)
+
+// A texture the game has added to a dictionary, its texels already in memory: its pack file starts loading.
 // RwTexture +0x00 raster. RwRaster +0x0C width, +0x10 height, +0x14 depth, +0x23 format (0x20 / 0x40:
 // 8 / 4-bit palette). The raster's GameCube data (offset at r13 - 0x6318): +0x0C GX format, +0x1C
 // texels, +0x20 palette.
-void ModsPrefetchTexture(PPCContext& ctx, uint32_t texture) {
+static uint64_t PrefetchTexture(uint32_t texture) {
     const uint32_t raster = IsGuestRam(texture, 4) ? Read32(texture) : 0;
-    const uint32_t ext = raster + Read32(uint32_t(ctx.r[13]) + 0xFFFF9CE8u);
+    const uint32_t ext = raster + g_raster_ext;
     if (!IsGuestRam(raster, 0x28) || !IsGuestRam(ext, 0x34))
-        return;
+        return 0;
     const uint32_t w = Read32(raster + 0x0C), h = Read32(raster + 0x10), depth = Read32(raster + 0x14);
     const uint32_t format = Read32(ext + 0x0C), texels = Read32(ext + 0x1C), palette = Read32(ext + 0x20);
     if (w == 0 || h == 0 || w > 1024 || h > 1024 || format > 0xE)
-        return;
+        return 0;
     const bool wide = format == 0x1 || format == 0x2 || format == 0x9;    // 8x4 texel tiles: I8, IA4, C8
     const bool nibble = format == 0x0 || format == 0x8 || format == 0xE;  // 8x8 tiles: I4, C4, CMPR
     const uint32_t tw = wide || nibble ? 8 : 4, th = nibble ? 8 : 4;
     const uint32_t bytes = (w + tw - 1) / tw * ((h + th - 1) / th) * (format == 0x6 ? 64 : 32);
     if (!IsGuestRam(texels, bytes))
-        return;
+        return 0;
     const bool indexed = (Read32(raster + 0x20) & 0x60u) != 0;
     const uint32_t colours = indexed && depth <= 8 ? 2u << depth : 0;
     const void* tlut = colours != 0 && IsGuestRam(palette, colours) ? GuestPtr(palette, colours) : nullptr;
-    aurora::texture::prefetch_replacement(w, h, format, GuestPtr(texels, bytes), bytes, tlut, tlut ? colours : 0);
+    return aurora::texture::prefetch_replacement(w, h, format, GuestPtr(texels, bytes), bytes, tlut,
+                                                 tlut ? colours : 0);
+}
+
+// Loaded, or loaded again at the same address, or added to another dictionary: counted once.
+static void HoldTexture(uint32_t texture) {
+    uint64_t& id = g_textures[texture];
+    const uint64_t before = id;
+    id = PrefetchTexture(texture);
+    aurora::texture::release_replacement(before);
+}
+
+static void DropTexture(uint32_t texture) {
+    if (const auto it = g_textures.find(texture); it != g_textures.end()) {
+        aurora::texture::release_replacement(it->second);
+        g_textures.erase(it);
+    }
 }
 
 int ModsTexturePacksLoaded() {
@@ -336,6 +360,7 @@ void ModsSet(int i, int on_value) {
             m.group = {};
             m.tex_loaded = false;
         }
+        g_packs_changed = true;
     }
     Log("mod \"%s\": %s", m.name.c_str(), on ? "activado" : "desactivado");
     SettingsSave();
@@ -561,6 +586,12 @@ void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uin
         }
 }
 
+void ModsTexturesFrame() {
+    if (g_packs_changed.exchange(false))  // what is on screen now loads (and leaves) as if it had been there before
+        for (const auto& entry : g_textures)
+            HoldTexture(entry.first);
+}
+
 void ModsCheatsTick() {
     for (auto& c : g_gecko)
         if (!c.disabled)
@@ -574,5 +605,16 @@ PPC_EXTERN_FUNC(sub_801A4B3C_orig);
 void wrap_fn_801A4B3C(PPCContext& ctx, uint8_t* base) {
     const uint32_t texture = uint32_t(ctx.r[4]);
     sub_801A4B3C_orig(ctx, base);
-    sh::ModsPrefetchTexture(ctx, texture);
+    sh::g_raster_ext = sh::Read32(uint32_t(ctx.r[13]) + 0xFFFF9CE8u);
+    if (sh::g_boot_mods)
+        sh::HoldTexture(texture);
+}
+
+PPC_EXTERN_FUNC(sub_801A491C_orig);
+// RwTextureDestroy (r3 = texture): one reference less (+0x54); the last one frees it.
+void wrap_fn_801A491C(PPCContext& ctx, uint8_t* base) {
+    const uint32_t texture = uint32_t(ctx.r[3]);
+    if (sh::IsGuestRam(texture, 0x58) && sh::Read32(texture + 0x54u) == 1u)
+        sh::DropTexture(texture);
+    sub_801A491C_orig(ctx, base);
 }

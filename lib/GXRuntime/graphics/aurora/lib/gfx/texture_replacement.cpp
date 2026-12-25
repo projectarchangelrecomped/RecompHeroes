@@ -1398,21 +1398,23 @@ std::string build_texture_replacement_name(const GXTexObj_& obj) noexcept {
 } // namespace aurora::gfx::texture_replacement
 
 namespace aurora::texture {
-bool prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
+uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
                           const void* tlut, uint32_t tlutBytes) {
   if (!gfx::texture_replacement::has_source_replacements()) {
-    return false;
+    return 0;
   }
   const auto key = gfx::texture_replacement::raw_source_key(width, height, format, data, size, tlut, tlutBytes);
   if (!key.has_value()) {
-    return false;
+    return 0;
   }
   std::lock_guard lk(s_registryMutex);
   const auto* entry = gfx::texture_replacement::find_source_entry_locked(*key);
   if (entry == nullptr || entry->kind != EntryKind::File) {
-    return false;
+    return 0;
   }
   gfx::pack_stream::prefetch(entry->id, entry->file);
-  return true;
+  return entry->id;
 }
+
+void release_replacement(uint64_t id) { gfx::pack_stream::release(id); }
 } // namespace aurora::texture

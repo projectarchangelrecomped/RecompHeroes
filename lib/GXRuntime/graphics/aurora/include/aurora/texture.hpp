@@ -67,9 +67,11 @@ void reload_replacement_directory(const std::filesystem::path& root, Replacement
                                   ReplacementOptions options = {});
 
 // The game has just loaded this texture (level-0 texels and, for CI formats, its palette, as in guest
-// memory): its replacement, if there is one, starts loading in the background. False: there is none.
-bool prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
+// memory): its replacement, if there is one, starts loading in the background. Its id; 0: there is none.
+uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
                           const void* tlut, uint32_t tlutBytes);
+// The game has destroyed the texture that got that id: its replacement can leave video memory.
+void release_replacement(uint64_t id);
 
 } // namespace aurora::texture
 
