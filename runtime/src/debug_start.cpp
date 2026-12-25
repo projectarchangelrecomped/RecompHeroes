@@ -6,6 +6,7 @@
 #include <windows.h>
 #endif
 #include <SDL3/SDL_keyboard.h>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +32,9 @@ constexpr uint32_t kMenuHost = 0x80303EC8u;         // EasySelect: +4 = 5 makes 
 constexpr uint32_t kStageModules = 0x80240B10u;     // {s32 id, char* module}, ended by -1
 
 int g_team = 0, g_stage = 0;  // stage 0: the normal game
+// --stage 2,6,9 with SH_DBG_STAGE_SECS=<s>: one after another, that long each (memory and load times).
+std::vector<int> g_tour;
+double g_tour_secs = 0.0;
 
 void Call(PPCContext& ctx, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32_t a2 = 0) {
     const PPCContext saved = ctx;
@@ -185,6 +189,15 @@ bool Pick() {
 bool Pick() { return false; }  // Linux: --team / --stage only
 #endif
 
+void SetStages(const char* list) {
+    g_tour.clear();
+    for (const char* p = list; *p != 0;) {
+        char* end = nullptr;
+        g_tour.push_back(int(std::strtol(p, &end, 10)));
+        p = *end == ',' && end != p ? end + 1 : "";
+    }
+}
+
 bool PickKeyPressed() {
     static bool down = false;
     int n = 0;
@@ -197,21 +210,25 @@ bool PickKeyPressed() {
 }  // namespace
 
 bool DebugStart() {
-    int team = -1, stage = -1;
+    int team = -1;
     if (const char* e = std::getenv("SH_DBG_TEAM"); e != nullptr && *e)
         team = std::atoi(e);
     if (const char* e = std::getenv("SH_DBG_STAGE"); e != nullptr && *e)
-        stage = std::atoi(e);
+        SetStages(e);
     const std::vector<std::string>& args = plat::Args();
     for (size_t i = 1; i + 1 < args.size(); ++i) {
         if (args[i] == "--team")
             team = std::atoi(args[i + 1].c_str());
         else if (args[i] == "--stage")
-            stage = std::atoi(args[i + 1].c_str());
+            SetStages(args[i + 1].c_str());
     }
-    if (stage >= 0 || team >= 0) {
+    if (!g_tour.empty() || team >= 0) {
         g_team = team >= 0 && team < 4 ? team : 0;
-        g_stage = stage >= 0 ? stage : 2;
+        g_stage = g_tour.empty() ? 2 : g_tour.front();
+        if (!g_tour.empty())
+            g_tour.erase(g_tour.begin());
+        if (const char* e = std::getenv("SH_DBG_STAGE_SECS"); e != nullptr)
+            g_tour_secs = std::atof(e);
         return true;
     }
 #ifdef _WIN32
@@ -230,13 +247,27 @@ void DebugStartFrame(PPCContext& ctx) {
     static int menu_frames = 0;
     const uint32_t ms = Read32(kModeSwitchPtr);
     const uint32_t mode = IsGuestRam(ms, 0x40u) ? Read32(ms + 0x38u) : ~0u;
+    const bool in_stage = mode == 2u && Read32(kManager + 0x0Cu) >= 2u;
+    const auto go = [&] {
+        booted = false;
+        menu_frames = 0;
+        if (in_stage)
+            Write32(kManager + 0x0Cu, 8u);  // out of it, then in again from the menus
+    };
     if (PickKeyPressed()) {
-        if (Pick() && g_stage > 0) {
-            booted = false;
-            menu_frames = 0;
-            if (mode == 2u && Read32(kManager + 0x0Cu) >= 2u)
-                Write32(kManager + 0x0Cu, 8u);  // in a stage: out of it, then in again from the menus
-        }
+        if (Pick() && g_stage > 0)
+            go();
+        return;
+    }
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point entered{};
+    if (!booted || !in_stage)
+        entered = Clock::now();
+    else if (!g_tour.empty() && g_tour_secs > 0.0 &&
+             std::chrono::duration<double>(Clock::now() - entered).count() >= g_tour_secs) {
+        g_stage = g_tour.front();
+        g_tour.erase(g_tour.begin());
+        go();
         return;
     }
     if (booted || g_stage <= 0)
