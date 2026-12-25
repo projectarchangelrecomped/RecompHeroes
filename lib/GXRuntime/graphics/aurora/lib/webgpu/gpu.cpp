@@ -67,6 +67,7 @@ static wgpu::Adapter g_adapter;
 wgpu::Instance g_instance;
 wgpu::AdapterInfo g_adapterInfo;
 static wgpu::SurfaceCapabilities g_surfaceCapabilities;
+uint32_t g_maxTextureSize = 8192;
 uint64_t g_deviceMemoryBytes = 0;
 bool g_deviceMemoryShared = false;
 bool g_hasCoreFeatures = false;
@@ -925,6 +926,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
   {
     wgpu::Limits supportedLimits{};
     g_adapter.GetLimits(&supportedLimits);
+    g_maxTextureSize = supportedLimits.maxTextureDimension2D == 0 ? 8192 : supportedLimits.maxTextureDimension2D;
     wgpu::CompatibilityModeLimits compatibilityModeLimits{wgpu::CompatibilityModeLimits::Init{
         .maxStorageBuffersInVertexStage = 2,
         .maxStorageBuffersInFragmentStage = 2,

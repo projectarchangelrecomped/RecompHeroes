@@ -614,7 +614,8 @@ load_file_replacement(const aurora::gfx::pack_stream::File& file) noexcept {
   }
 
   std::vector<aurora::gfx::ConvertedTexture> more;
-  for (uint32_t mipLevel = 1; mipLevel <= file.mipFiles; ++mipLevel) {
+  const uint32_t side = std::max(base->width, base->height);  // the last level is 1x1, whatever files there are
+  for (uint32_t mipLevel = 1; mipLevel <= file.mipFiles && (side >> mipLevel) != 0; ++mipLevel) {
     const auto mipPath = file.path.parent_path() / fmt::format("{}_mip{}{}", fs_path_to_string(file.path.stem()),
                                                                 mipLevel, fs_path_to_string(file.path.extension()));
     auto lvl = load_texture_file(mipPath);

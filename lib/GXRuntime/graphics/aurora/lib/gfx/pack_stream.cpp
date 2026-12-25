@@ -104,7 +104,8 @@ uint64_t video_memory_budget() {
 // Half size: the next level when the image has one, a 2x2 average of 32-bit colour otherwise. Other
 // images (BC without mips) stay as they are.
 bool halve(ConvertedTexture& image) {
-  if (image.width < 128 || image.height < 128 || image.width % 8 != 0 || image.height % 8 != 0)
+  if (image.width < 128 || image.height < 128 || image.width % 8 != 0 || image.height % 8 != 0 ||
+      !is_block_aligned(image.format, image.width / 2, image.height / 2))
     return false;
   const uint64_t top = calc_texture_size(image.format, image.width, image.height, 1);
   if (image.mips > 1) {
@@ -204,8 +205,19 @@ void worker() {
   }
 }
 
-// The texture, or null when the GPU has no memory for it (an allocation failure outside an error
-// scope would end the game).
+// Whether what was created since PushErrorScope(OutOfMemory) failed. Outside of a scope that failure would end the game.
+bool out_of_memory() {
+  bool oom = false;
+  const wgpu::Future future =
+      g_device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly,
+                             [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView) {
+                               oom = status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError;
+                             });
+  g_instance.WaitAny(future, UINT64_MAX);
+  return oom;
+}
+
+// The texture, or null when the GPU has no memory for it.
 TextureHandle create_texture(const ConvertedTexture& image, const std::string& label) {
   const wgpu::Extent3D size{image.width, image.height, 1};
   const wgpu::TextureDescriptor descriptor{
@@ -219,14 +231,7 @@ TextureHandle create_texture(const ConvertedTexture& image, const std::string& l
   };
   g_device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
   wgpu::Texture texture = g_device.CreateTexture(&descriptor);
-  bool oom = false;
-  const wgpu::Future future =
-      g_device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly,
-                             [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView) {
-                               oom = status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError;
-                             });
-  g_instance.WaitAny(future, UINT64_MAX);
-  if (oom || !texture)
+  if (out_of_memory() || !texture)
     return {};
   const wgpu::TextureViewDescriptor viewDescriptor{
       .label = label.c_str(),
@@ -282,9 +287,10 @@ bool open_slot(Slot& slot) {
     };
     g_device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
     slot.buffer = g_device.CreateBuffer(&descriptor);
-    const wgpu::Future future = g_device.PopErrorScope(
-        wgpu::CallbackMode::WaitAnyOnly, [](wgpu::PopErrorScopeStatus, wgpu::ErrorType, wgpu::StringView) {});
-    g_instance.WaitAny(future, UINT64_MAX);
+    if (out_of_memory()) {  // its mapped memory is not real
+      slot = {};
+      return false;
+    }
     slot.data = slot.buffer ? static_cast<uint8_t*>(slot.buffer.GetMappedRange(0, kSlotBytes)) : nullptr;
   }
   return slot.data != nullptr;

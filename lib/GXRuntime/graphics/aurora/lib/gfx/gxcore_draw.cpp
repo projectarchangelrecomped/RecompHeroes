@@ -1753,7 +1753,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     if (it != g_textureCache.end()) {
       ++g_textureCacheStats.hits;
       if (it->second)
-        it->second->lastUse = g_texSeq;
+        it->second->lastUse.store(g_texSeq, std::memory_order_relaxed);
       return it->second;
     }
     // New content for this identity: evict any prior entry cached at the same
@@ -2024,7 +2024,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       return TextureHandle{};
     }
     if (handle)
-      handle->lastUse = g_texSeq;
+      handle->lastUse.store(g_texSeq, std::memory_order_relaxed);
     g_textureCache.emplace(key, handle);
     if (pack_pending != 0u)
       g_packWaiting[pack_pending].push_back(key);

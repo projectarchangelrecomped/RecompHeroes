@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "../webgpu/gpu.hpp"
 #include "texture.hpp"
 
 namespace aurora::gfx::dds {
@@ -352,7 +353,8 @@ std::optional<ConvertedTexture> load_dds_file(const std::filesystem::path& path)
     return std::nullopt;
   }
   const auto image = parse_dds_headers({headers, headerBytes}, file.size);
-  if (!image.has_value() || image->layout.dataOffset > headerBytes) {
+  if (!image.has_value() || image->layout.dataOffset > headerBytes ||
+      std::max(image->width, image->height) > webgpu::g_maxTextureSize) {
     return std::nullopt;
   }
   ByteBuffer data{static_cast<size_t>(image->size)};

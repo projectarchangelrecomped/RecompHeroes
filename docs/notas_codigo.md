@@ -892,7 +892,8 @@ in the first frame of a stage, 0.6-1.1 s with a PNG pack, long enough to starve 
 Budget: 45 % of a dedicated card's memory (4 GB at most), a quarter of a shared one's (2 GB). Over
 it, what was drawn longest ago leaves (down to 70 %); nothing is loaded ahead past it; if what is on
 screen alone fills it, new images come in at half size instead of paging video memory.
-Tests: SH_PACK_LOG=1 (pack_stream.txt, a line per burst), SH_PACK_VRAM_MB=<n> (budget).
+Tests: SH_PACK_VRAM_MB=<n> (budget); SH_PACK_LOG=1: pack_stream.txt (a line per burst), pack_log2.txt (each lookup),
+pack_hits.txt (what was replaced), hd_font_log.txt and hd_text_log.txt.
 2026-12-22, worst frame entering a stage, PNG pack: Casino Park 657 -> 49 ms, Bingo Highway 697 ->
 54, Power Plant 1100 -> 58 (75 ms in Casino Park without mods); 4 CPU threads, Power Plant 751 -> 76.
 ```
