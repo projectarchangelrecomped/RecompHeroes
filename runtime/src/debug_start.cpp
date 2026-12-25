@@ -272,7 +272,8 @@ void DebugStartFrame(PPCContext& ctx) {
     }
     if (booted || g_stage <= 0)
         return;
-    menu_frames = mode == 0u || mode == 1u || mode == 4u ? menu_frames + 1 : 0;
+    const bool menus = (mode == 0u || mode == 1u || mode == 4u) && g_rel_sec[1][2] != 0u;  // advertiseD loaded
+    menu_frames = menus ? menu_frames + 1 : 0;
     if (menu_frames >= 30) {
         booted = true;
         Boot(ctx);

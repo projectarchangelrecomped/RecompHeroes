@@ -1097,18 +1097,16 @@ void clear_replacements() {
 }
 
 ReplacementGroup load_replacement_directory(const std::filesystem::path& root, ReplacementOptions options) {
-  ReplacementGroup group;
   if (root.empty() || !ensure_directory(root)) {
-    return group;
+    return {};
   }
 
   const auto dumpRoot = std::filesystem::path{reinterpret_cast<const char8_t*>(g_config.cachePath)} / "texture_dumps";
   if (g_config.allowTextureDumps && !ensure_directory(dumpRoot)) {
-    return group;
+    return {};
   }
 
-  std::vector<ReplacementCandidate> candidates;
-  absl::flat_hash_set<std::string> mipFiles;  // <name>_mipN.<ext> next to a texture
+  std::vector<std::filesystem::path> list;
   const bool checkDumps = is_relative_to(dumpRoot, root);
   std::error_code ec;
   for (std::filesystem::recursive_directory_iterator it(
@@ -1129,7 +1127,17 @@ ReplacementGroup load_replacement_directory(const std::filesystem::path& root, R
     if (checkDumps && is_relative_to(path, dumpRoot)) {
       continue;
     }
+    list.push_back(path);
+  }
+  return load_replacement_files(root, list, std::move(options));
+}
 
+ReplacementGroup load_replacement_files(const std::filesystem::path& root, std::span<const std::filesystem::path> list,
+                                        ReplacementOptions options) {
+  ReplacementGroup group;
+  std::vector<ReplacementCandidate> candidates;
+  absl::flat_hash_set<std::string> mipFiles;  // <name>_mipN.<ext> next to a texture
+  for (const auto& path : list) {
     const auto extension = fs_path_to_string(path.extension());
     if (!iequals_ascii(extension, ".dds") && !iequals_ascii(extension, ".png")) {
       continue;

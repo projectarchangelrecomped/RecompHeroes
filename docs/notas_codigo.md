@@ -857,6 +857,26 @@ conditions work; code patches (writes into the executable's code, C2 assembly in
 the game's code is recompiled to native code and never read back from memory.
 ```
 
+## dvd-drive
+
+`runtime/src/dvd.cpp` (DvdStartRead, DriveThread), `runtime/src/devices.cpp` (DiExecute, UpdateDi)
+
+```
+The console's drive reads on its own and interrupts at the end; the game goes on meanwhile. Reading inside the DI register
+  write stopped the whole game: a voice of a mod on a USB SSD that had gone to sleep took 28-41 ms (once 2991 ms), two or
+  three frames lost on every line of dialogue. Same for any disk that sleeps, a card, the antivirus scan on open.
+Now a thread reads. DI commands go one at a time, so there is one read in flight at most; DOL_DI_COMMAND_DEFERRED keeps
+  TSTART up until UpdateDi sees it done (SyncSources: interrupt check and DI register reads).
+The game waits up to 1 ms for it first. Nearly all reads end within that (OS cache, SSD), and then nothing changes: the
+  command completes inside the register write, as before. Without that wait, on 2 cores the guest's idle loop kept the CPU
+  the thread needed: 1.4 ms per read, 1.1 s more to start.
+BREAK, or a new command: DvdCancelRead waits, the thread is writing to the game's memory.
+Videos are not read here (movie_player.cpp has its own thread).
+Tests: SH_DVD_DELAY_MS=35:SH_VOICE makes only those files slow; SH_DVD_LOG=2 lists the reads, 3 with the guest callers.
+Mod folders are gone over once (ModRead): file replacements, the menu's list, Gecko codes and texture packs share the list.
+  4598-texture pack: 570 ms of the start before, about 150 now.
+```
+
 ## pc_mods
 
 `runtime/src/pc_mods.cpp`, `runtime/src/dvd.cpp` (ApplyFileMods)

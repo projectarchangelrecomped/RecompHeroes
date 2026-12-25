@@ -147,7 +147,11 @@ bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::pa
 const std::vector<uint8_t>& DvdFst();
 bool DvdInit(const std::filesystem::path& game_dir);
 extern std::filesystem::path g_game_dir;  // the exported disc (game/)
-bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
+// The drive reads one command at a time on its own thread. Game thread:
+enum class DvdState : int { Idle, Reading, Done, Failed };
+DvdState DvdStartRead(uint64_t disc_offset, void* out, uint32_t length);  // Reading: it takes a while, WakeIdle at the end
+DvdState DvdTakeRead();  // of a read that took a while: Done / Failed once
+void DvdCancelRead();    // the game breaks the command: returns when nothing is being written any more
 std::filesystem::path DvdHostPath(const std::string& name);
 bool DvdFromMod(const std::string& name);  // that file comes from a mod
 bool DvdEntryFromMod(uint32_t entry);      // the same by its number
@@ -396,6 +400,11 @@ bool PakFile(const std::string& name, std::vector<uint8_t>& bytes);             
 // ---- mods.cpp ----
 // Mod folders that load: not starting with '_' or '.', not turned off; name order.
 std::vector<std::filesystem::path> ModsEnabled(const std::filesystem::path& mods_dir);
+struct ModContents {
+    std::vector<std::filesystem::path> files;  // in every subfolder
+    bool pc = false;                           // made for the PC release (pc_mods.cpp)
+};
+const ModContents& ModRead(const std::filesystem::path& mod);  // its folder, gone over once
 void ModsMenuInit(const std::filesystem::path& mods_dir);  // options menu list (render thread)
 int ModsCount();
 const char* ModsName(int i);
@@ -406,7 +415,6 @@ int ModsNeedRestart();
 int ModsTexturePacksLoaded();
 
 // ---- pc_mods.cpp ----
-bool IsPcMod(const std::filesystem::path& mod);
 bool PcModFileWorks(const std::filesystem::path& file);  // a PC mod's file this game reads as it is
 bool IsJapaneseBank(const std::filesystem::path& pac, const std::filesystem::path& game_dir);
 void SetJapaneseMod(bool voices, bool logo);  // japanese.cpp: what a mod has in Japanese

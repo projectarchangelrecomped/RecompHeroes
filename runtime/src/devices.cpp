@@ -799,6 +799,16 @@ uint32_t ExiRead(uint32_t off) {
 }
 
 // ---------------------------------------------------------------- DI (disc drive over game/)
+DolDiCommandResult DiResult(DvdState read) {
+    if (read == DvdState::Reading)
+        return DOL_DI_COMMAND_DEFERRED;
+    if (read == DvdState::Done)
+        return DOL_DI_COMMAND_COMPLETE;
+    Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)g_di.command[1] << 2, g_di.command[2],
+        g_di.dma_address);
+    return DOL_DI_COMMAND_ERROR;
+}
+
 DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
     const uint32_t op = cmd->command[0] >> 24;
     switch (op) {
@@ -815,12 +825,11 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
         if (length > cmd->dma_length)
             length = cmd->dma_length;
         uint8_t* dst = GuestPtr(cmd->dma_address, length);
-        if (!dst || !DvdRead(offset, dst, length)) {
-            Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)offset, length,
-                cmd->dma_address);
+        if (!dst) {
+            Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)offset, length, cmd->dma_address);
             return DOL_DI_COMMAND_ERROR;
         }
-        return DOL_DI_COMMAND_COMPLETE;
+        return DiResult(DvdStartRead(offset, dst, length));
     }
     case 0x12: {  // inquiry
         if (uint8_t* dst = GuestPtr(cmd->dma_address, 0x20)) {
@@ -838,6 +847,14 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
     default:
         return DOL_DI_COMMAND_COMPLETE;
     }
+}
+
+// The read the drive was doing has ended: the command completes, with its interrupt.
+void UpdateDi() {
+    if (g_di.control & DOL_DI_CONTROL_TSTART)
+        if (const DvdState read = DvdTakeRead(); read != DvdState::Idle)
+            dol_di_complete_command(&g_di, DiResult(read));  // Reading: nothing yet
+    dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&g_di));
 }
 
 // ---------------------------------------------------------------- AI
@@ -876,7 +893,7 @@ void SyncSources() {
     UpdateSi();
     UpdateExi();
     UpdateAi();
-    dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&g_di));
+    UpdateDi();
     dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DSP, DspInterruptPending());
 }
 
@@ -1274,6 +1291,8 @@ void ppc_mmio_write(uint32_t ea, uint32_t value, uint32_t size) {
         }();
         if (s_log && (a & 0x3Fu) == 0u && (value & 0x10u))  // DISR write acking TCINT
             Log("di ack %.4f lr %s", PerfSeconds(), SymbolName(g_ctx.lr));
+        if ((a & 0x3Fu) == DOL_DI_STATUS_OFF && (value & DOL_DI_STATUS_BREAK))
+            DvdCancelRead();
         dol_di_mmio_write(&g_di, nullptr, ea & ~3u, 4, value);
         RaiseIrq();
         return;

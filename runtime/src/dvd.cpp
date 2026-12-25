@@ -1,17 +1,20 @@
 // Disc reads served from the exported game/ directory: disc offsets are mapped back to the
 // files they came from through the disc's own FST (game/sys/fst.bin).
 #include "bytes.h"
+#include "disc_assets.h"
 #include "runtime.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <list>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,14 +58,6 @@ std::list<OpenFile> g_open;  // LRU of open handles
 // FST names are Shift-JIS; the exporter wrote them as Unicode file names.
 std::filesystem::path FstName(const std::string& name) { return plat::FstName(name); }
 
-
-bool ReadAll(const std::filesystem::path& path, std::vector<uint8_t>* out) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f)
-        return false;
-    out->assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-    return true;
-}
 
 FILE* Handle(const DiscFile* file) {
     for (auto it = g_open.begin(); it != g_open.end(); ++it) {
@@ -177,17 +172,11 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
     g_override.assign(count, {});
     bool japanese = false, japanese_logo = false;
     for (const auto& mod : mods) {
-        const bool pc = IsPcMod(mod);
+        const ModContents& contents = ModRead(mod);
+        const bool pc = contents.pc;
         bool voices = false, title = false;  // of the PC release: Japanese voices, its own title
         int replaced = 0, skipped = 0;
-        for (auto it = std::filesystem::recursive_directory_iterator(
-                 mod, std::filesystem::directory_options::skip_permission_denied, ec);
-             it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-            if (ec)
-                break;
-            if (!it->is_regular_file())
-                continue;
-            const auto& file = it->path();
+        for (const auto& file : contents.files) {
             const std::wstring fname = LowerW(file.filename().wstring());
             if (fname.rfind(L"tex1_", 0) == 0)
                 continue;
@@ -248,7 +237,8 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
 bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir, bool mods) {
     g_fst.clear();
     g_override.clear();
-    if (!ReadAll(game_dir / "sys" / "fst.bin", &g_fst))
+    g_fst = disc::ReadAll(game_dir / "sys" / "fst.bin");
+    if (g_fst.empty())
         return false;
     if (mods)
         ApplyFileMods(game_dir, mods_dir);
@@ -297,11 +287,11 @@ bool DvdInit(const std::filesystem::path& game_dir) {
     g_game_dir = game_dir;
     g_files.clear();
     const auto sys = game_dir / "sys";
-    std::vector<uint8_t> boot;
+    const std::vector<uint8_t> boot = disc::ReadAll(sys / "boot.bin");
     if (g_fst.empty() && !DvdPrepare(game_dir, {}, false))
         return false;
     const std::vector<uint8_t>& fst = g_fst;
-    if (!ReadAll(sys / "boot.bin", &boot) || boot.size() < 0x440)
+    if (boot.size() < 0x440)
         return false;
     const uint32_t dol_off = Be32(&boot[0x420]);
     const uint32_t fst_off = Be32(&boot[0x424]);
@@ -371,12 +361,36 @@ bool DvdFromMod(const std::string& name) {
 
 bool DvdEntryFromMod(uint32_t entry) { return entry < g_override.size() && !g_override[entry].empty(); }
 
-bool DvdRead(uint64_t offset, void* out, uint32_t length) {
-    // SH_DVD_DELAY_MS=<n> (tests): every read waits n ms first, a slow card / disc.
-    static const int s_delay_ms = [] { const char* v = std::getenv("SH_DVD_DELAY_MS"); return v ? std::atoi(v) : 0; }();
-    if (s_delay_ms > 0)
-        std::this_thread::sleep_for(std::chrono::milliseconds(s_delay_ms));
-    uint8_t* dst = (uint8_t*)out;
+namespace {
+std::string g_read_chain;  // SH_DVD_LOG=3: guest call chain that asked for the read in progress
+
+int LogReads() {
+    static const int s_level = [] {
+        const char* v = std::getenv("SH_DVD_LOG");
+        return v && v[0] >= '2' ? v[0] - '0' : 0;
+    }();
+    return s_level;
+}
+
+// Guest call chain (LR, then saved return addresses). Game thread.
+std::string GuestChain() {
+    std::string chain = std::string(" <- ") + SymbolName(g_ctx.lr);
+    uint32_t sp = g_ctx.r[1];
+    for (int k = 0; k < 18 && IsGuestRam(sp); k++) {
+        const uint32_t next = Read32(sp);
+        if (!next || !IsGuestRam(next))
+            break;
+        chain += " <- ";
+        chain += SymbolName(Read32(next + 4));
+        sp = next;
+    }
+    return chain + " [hilo " + std::to_string(Read32(0x800000E4u)) + "]";
+}
+
+bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
+    // SH_DVD_DELAY_MS=<n>[:<name>] (tests): a slow card / disc, every read (of the files whose name has that) takes n ms more.
+    static const char* const s_delay = std::getenv("SH_DVD_DELAY_MS");
+    static const char* const s_delay_name = s_delay ? std::strchr(s_delay, ':') : nullptr;
     while (length) {
         auto it = std::upper_bound(g_files.begin(), g_files.end(), offset,
                                    [](uint64_t o, const DiscFile& f) { return o < f.offset; });
@@ -410,32 +424,14 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         if (std::fread(dst, 1, n, fp) != n)
             return false;
         const double t_read = PerfSeconds();
+        if (s_delay && (!s_delay_name || file->path.filename().string().find(s_delay_name + 1) != std::string::npos))
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(s_delay)));
         if (file->special_bank && g_settings.chao_voices)
             WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
-        static const int s_log_reads = [] {
-            const char* v = std::getenv("SH_DVD_LOG");
-            return v && v[0] >= '2' ? v[0] - '0' : 0;
-        }();
-        if (s_log_reads) {
-            std::string chain;  // SH_DVD_LOG=3: guest call chain (LR, then saved return addresses)
-            if (s_log_reads >= 3) {
-                chain = std::string(" <- ") + SymbolName(g_ctx.lr);
-                uint32_t sp = g_ctx.r[1];
-                for (int k = 0; k < 18 && IsGuestRam(sp); k++) {
-                    const uint32_t next = Read32(sp);
-                    if (!next || !IsGuestRam(next))
-                        break;
-                    chain += " <- ";
-                    chain += SymbolName(Read32(next + 4));
-                    sp = next;
-                }
-            }
-            if (s_log_reads >= 3)
-                chain += " [hilo " + std::to_string(Read32(0x800000E4u)) + "]";
+        if (LogReads())
             Log("dvd read %.4f %s +%llX %u%s", t0, file->path.filename().string().c_str(),
-                (unsigned long long)(offset - file->offset), n, chain.c_str());
-        }
+                (unsigned long long)(offset - file->offset), n, g_read_chain.c_str());
         g_dvd_reads.fetch_add(1, std::memory_order_relaxed);
         g_dvd_us.fetch_add((uint64_t)(read_ms * 1000.0), std::memory_order_relaxed);
         g_dvd_seek_us.fetch_add((uint64_t)((t_seek - t0) * 1000000.0), std::memory_order_relaxed);
@@ -450,6 +446,74 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         length -= n;
     }
     return true;
+}
+
+// The drive, on its own thread: one command at a time, as on the console. The game waits for a read only while it is as
+// good as instant, so a slow disk (one that sleeps, a card, the antivirus scan on open) delays the data, never a frame.
+// Notas: docs/notas_codigo.md#dvd-drive
+constexpr std::chrono::milliseconds kInstant{1};
+struct {
+    std::mutex mutex;  // of all below
+    std::condition_variable change;
+    DvdState state = DvdState::Idle;
+    bool waiting = false;  // the game is, for this read
+    uint64_t offset = 0;
+    uint8_t* out = nullptr;
+    uint32_t length = 0;
+} g_drive;
+
+void DriveThread(void*) {
+    std::unique_lock lock(g_drive.mutex);
+    for (;;) {
+        g_drive.change.wait(lock, [] { return g_drive.state == DvdState::Reading; });
+        lock.unlock();
+        const bool ok = Read(g_drive.offset, g_drive.out, g_drive.length);  // not written while it reads
+        lock.lock();
+        g_drive.state = ok ? DvdState::Done : DvdState::Failed;
+        if (g_drive.waiting)
+            g_drive.change.notify_all();
+        else
+            WakeIdle();
+    }
+}
+
+DvdState TakeRead() {
+    const DvdState state = g_drive.state;
+    if (state != DvdState::Reading)
+        g_drive.state = DvdState::Idle;
+    return state;
+}
+}  // namespace
+
+DvdState DvdStartRead(uint64_t offset, void* out, uint32_t length) {
+    static const bool s_started = (plat::StartThread("disc", DriveThread, nullptr), true);
+    (void)s_started;
+    DvdCancelRead();
+    if (LogReads() >= 3)
+        g_read_chain = GuestChain();
+    std::unique_lock lock(g_drive.mutex);
+    g_drive.offset = offset;
+    g_drive.out = static_cast<uint8_t*>(out);
+    g_drive.length = length;
+    g_drive.state = DvdState::Reading;
+    g_drive.waiting = true;
+    g_drive.change.notify_all();
+    g_drive.change.wait_for(lock, kInstant, [] { return g_drive.state != DvdState::Reading; });
+    g_drive.waiting = false;
+    return TakeRead();
+}
+
+DvdState DvdTakeRead() {
+    std::lock_guard lock(g_drive.mutex);
+    return TakeRead();
+}
+
+void DvdCancelRead() {
+    std::unique_lock lock(g_drive.mutex);
+    g_drive.waiting = true;
+    g_drive.change.wait(lock, [] { return g_drive.state != DvdState::Reading; });
+    g_drive.waiting = false;
+    TakeRead();
 }
 
 }  // namespace sh

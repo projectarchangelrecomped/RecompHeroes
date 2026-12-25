@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -115,18 +116,46 @@ std::string ToUtf8(const std::filesystem::path& p) {
     return std::string(u.begin(), u.end());
 }
 
+}  // namespace
+
+const ModContents& ModRead(const std::filesystem::path& mod) {
+    static std::map<std::filesystem::path, ModContents> s_mods;
+    const auto [at, added] = s_mods.try_emplace(mod);
+    ModContents& m = at->second;
+    if (!added)
+        return m;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(
+             mod, std::filesystem::directory_options::skip_permission_denied |
+                      std::filesystem::directory_options::follow_directory_symlink, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        const bool file = it->is_regular_file();
+        // Reloaded-II's: its description, or a dvdroot folder in case it was left out
+        if (!m.pc && it.depth() <= 3)
+            m.pc = SameName(it->path().filename().string(), file ? "ModConfig.json" : "dvdroot");
+        if (file)
+            m.files.push_back(it->path());
+    }
+    return m;
+}
+
+namespace {
 aurora::texture::ReplacementGroup LoadTexturePack(const std::filesystem::path& mod, int priority) {
     aurora::texture::ReplacementOptions opt;
     opt.priority = priority;
-    opt.accept = [mod](const std::filesystem::path& file) {
-        for (const auto& part : file.parent_path().lexically_relative(mod)) {
-            const std::string raw = part.string();
-            if (IsOtherGameFolder(raw) || IsButtonSetFolder(Lower(raw)))
-                return false;
+    // The files of a folder come together: each folder is looked at once.
+    opt.accept = [mod, folder = std::filesystem::path(), wanted = false](const std::filesystem::path& file) mutable {
+        if (std::filesystem::path parent = file.parent_path(); parent != folder) {
+            folder = std::move(parent);
+            wanted = true;
+            for (const auto& part : folder.lexically_relative(mod)) {
+                const std::string raw = part.string();
+                wanted = wanted && !IsOtherGameFolder(raw) && !IsButtonSetFolder(Lower(raw));
+            }
         }
-        return true;
+        return wanted;
     };
-    return aurora::texture::load_replacement_directory(mod, opt);
+    return aurora::texture::load_replacement_files(mod, ModRead(mod).files, opt);
 }
 
 // Mod description in the PC menu, in the game language (0 en, 1 de, 2 fr, 3 es, 4 it).
@@ -191,25 +220,20 @@ void ScanMods() {
         m.underscore = m.name[0] == '_';
         if (m.underscore)
             m.name.erase(0, 1);
-        m.pc = IsPcMod(dir);
-        for (auto it = std::filesystem::recursive_directory_iterator(
-                 dir, std::filesystem::directory_options::skip_permission_denied, ec);
-             it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-            if (ec)
-                break;
-            if (!it->is_regular_file())
-                continue;
-            const std::string fname = Lower(it->path().filename().string());
-            const std::string ext = Lower(it->path().extension().string());
+        const ModContents& contents = ModRead(dir);
+        m.pc = contents.pc;
+        for (const auto& file : contents.files) {
+            const std::string fname = Lower(file.filename().string());
+            const std::string ext = Lower(file.extension().string());
             if (fname.rfind("tex1_", 0) == 0) {
                 m.textures++;
             } else if (ext == ".ini") {
-                std::ifstream in(it->path(), std::ios::binary);
+                std::ifstream in(file, std::ios::binary);
                 std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
                 if (Lower(text).find("[gecko") != std::string::npos)
                     m.codes++;
             } else if (m.pc) {
-                m.files += PcModFileWorks(it->path()) || Lower(it->path().filename().string()) == "bank3e.pac";
+                m.files += PcModFileWorks(file) || fname == "bank3e.pac";
             } else if (ext != ".txt" && ext != ".md" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" &&
                        ext != ".dds" && ext != ".url" && ext != ".pdf" && ext != ".json" && ext != ".gif" &&
                        ext != ".webp" && ext != ".htm" && ext != ".html") {
@@ -576,14 +600,9 @@ void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uin
     if (!std::filesystem::is_directory(mods_dir, ec))
         return;
     for (const auto& mod : ModsEnabled(mods_dir))
-        for (auto it = std::filesystem::recursive_directory_iterator(
-                 mod, std::filesystem::directory_options::skip_permission_denied, ec);
-             it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-            if (ec)
-                break;
-            if (it->is_regular_file() && Lower(it->path().extension().string()) == ".ini")
-                LoadGeckoFile(it->path(), mod.filename().string());
-        }
+        for (const auto& file : ModRead(mod).files)
+            if (Lower(file.extension().string()) == ".ini")
+                LoadGeckoFile(file, mod.filename().string());
 }
 
 void ModsTexturesFrame() {

@@ -63,6 +63,9 @@ void unregister_replacements(const ReplacementKey& key);
 void clear_replacements();
 
 ReplacementGroup load_replacement_directory(const std::filesystem::path& root, ReplacementOptions options = {});
+// The same with the folder's files already listed.
+ReplacementGroup load_replacement_files(const std::filesystem::path& root, std::span<const std::filesystem::path> list,
+                                        ReplacementOptions options = {});
 void reload_replacement_directory(const std::filesystem::path& root, ReplacementGroup& group,
                                   ReplacementOptions options = {});
 

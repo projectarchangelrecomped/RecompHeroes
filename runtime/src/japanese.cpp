@@ -3,13 +3,12 @@
 // Notas: docs/notas_codigo.md#jp_version
 #include <cstdint>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "bytes.h"
+#include "disc_assets.h"
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
 
@@ -53,8 +52,7 @@ bool ParseBank(const std::vector<uint8_t>& file, Bank* bank) {
 
 bool PutVoices(bool japanese, uint32_t aram, uint32_t room, uint32_t tables, uint32_t tables_size) {
     const char* const name = japanese ? "SE_VOICE_J.mlt" : "SE_VOICE_E.mlt";
-    std::ifstream in(DvdHostPath(name), std::ios::binary);
-    const std::vector<uint8_t> file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::vector<uint8_t> file = disc::ReadAll(DvdHostPath(name));
     Bank bank;
     if (!ParseBank(file, &bank)) {
         Log("voces: %s no esta o no es un banco de sonido", name);
