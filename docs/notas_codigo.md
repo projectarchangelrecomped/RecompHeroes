@@ -436,6 +436,18 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
   enemy with a shield and Team Sonic. In good light it changes little (characters, the special stages' balls).
 ```
 
+## debug_start
+
+`runtime/src/debug_start.cpp` (debugHeroes only)
+
+```
+debugHeroes.exe               a window asks for the team and the stage; "Juego normal" is the title and the saves
+debugHeroes.exe --team 1 --stage 2   straight in: teams 0 Sonic 1 Dark 2 Rose 3 Chaotix; stages as in the window (0 normal)
+SH_DBG_TEAM / SH_DBG_STAGE    the same. Hidden tests (SH_WINDOW_RECT, SH_BURST, SH_PADKEYS, SH_SKIP_INTRO) never open it.
+F9                            the window again, at any time
+No save is loaded, so nothing of the player's is written. Spot of the stage: SH_DBG_START (cheats.cpp).
+```
+
 ## jp_version
 
 `runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Opciones JP del disco), all off by default

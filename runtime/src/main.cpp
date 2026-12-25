@@ -884,6 +884,10 @@ static int RunGameImpl() {
             !std::filesystem::exists(game / "sys" / "main.dol"))
             return 0;
     }
+#ifdef SH_DEBUG_TOOLS
+    if (!DebugStart())  // debugHeroes: team and stage
+        return 0;
+#endif
 
     std::vector<uint8_t> dol;
     if (!ReadFileBytes(game / "sys" / "main.dol", &dol))

@@ -110,6 +110,8 @@ bool PauseMenuControls();  // pause_options.cpp: the pause menu is up (one call 
 uint16_t HostPadButtons(uint32_t port = 0);  // devices.cpp: the pad's own buttons (before runtime injection)
 void CutsceneSkipFrame(PPCContext& ctx, uint8_t* base);  // cutscene_skip.cpp: every frame
 void ApplyTeamBlastHoming();    // team_blast_homing.cpp: nitpick_team_blast_homing on the live capsules
+bool DebugStart();                      // debug_start.cpp (debugHeroes): team and stage; false = window closed
+void DebugStartFrame(PPCContext& ctx);  // per game frame
 void CheatsFrame(PPCContext& ctx);  // cheats.cpp: per game frame, Otros > Trucos (F4 F12 F5 F10)
 bool CheatFreecamPad(uint16_t buttons, int sx, int sy, int cx, int cy, int tl, int tr);  // F4: true = the camera takes the pad
 void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camera's frame, before its update
@@ -148,9 +150,9 @@ extern std::filesystem::path g_game_dir;  // the exported disc (game/)
 bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
 std::filesystem::path DvdHostPath(const std::string& name);
 bool DvdFromMod(const std::string& name);  // that file comes from a mod
+bool DvdEntryFromMod(uint32_t entry);      // the same by its number
 struct DvdPerf {
     uint32_t opens, reads;
-bool DvdEntryFromMod(uint32_t entry);      // the same by its number
     double open_ms, seek_ms, read_ms;
 };
 void DvdPerfTake(DvdPerf* out);
