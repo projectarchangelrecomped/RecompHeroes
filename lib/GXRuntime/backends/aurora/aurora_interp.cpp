@@ -382,33 +382,7 @@ bool flipped(const FlipInfo& a, const gxc::DrawPlan& b) {
     return std::fabs(a.p33 - b.constants.projection[3][3]) > 0.5f;
 }
 
-// A jump of the position between the two frames' matrices.
-bool moved_far(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
-    float ta[3], tb[3];
-    translation(a, ta);
-    translation(b, tb);
-    // A jump moves the object far for its distance from the camera. Turning the camera sweeps far
-    // objects by hundreds of units in view space per frame (distance x angle): an absolute limit
-    // took every camera turn (stick, loops, scripted camera paths) for a cut and dropped to 60.
-    // Now it must also be over half the distance (about 29 degrees of turn in one game frame).
-    const float d2 = dist2(ta, tb);
-    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
-    return d2 > g_snap_dist * g_snap_dist && d2 > 0.25f * far2;
-}
-
-// Still where it was (within a tenth of its distance from the camera).
-bool in_place(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
-    float ta[3], tb[3];
-    translation(a, ta);
-    translation(b, tb);
-    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
-    return dist2(ta, tb) <= 0.01f * far2;
-}
-
-// A jump between the two frames' matrices: draw it without blending.
-bool jumped(const gxc::DrawPlan& a, const gxc::DrawPlan& b) { return moved_far(a, b) || flipped(a, b); }
-
-// The same tests on recorded poses (pair_frames: no reads into the plans).
+// The tests on recorded poses (pair_frames: no reads into the plans).
 void pose_of(const gxc::DrawPlan& p, Pose& o) {
     std::memcpy(o.m, p.constants.posnormalmatrix, sizeof o.m);
     o.p33 = p.constants.projection[3][3];
@@ -446,19 +420,24 @@ bool flipped(const Pose& a, const Pose& b) {
     return flipped(f, b);
 }
 
+// A jump of the position between the two frames' matrices.
 bool moved_far(const Pose& a, const Pose& b) {
     float ta[3], tb[3];
     translation(a, ta);
     translation(b, tb);
+    // A jump moves the object far for its distance from the camera. Turning the camera sweeps far
+    // objects by hundreds of units in view space per frame (distance x angle): an absolute limit
+    // took every camera turn (stick, loops, scripted camera paths) for a cut and dropped to 60.
+    // Now it must also be over half the distance (about 29 degrees of turn in one game frame).
     const float d2 = dist2(ta, tb);
     const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
     return d2 > g_snap_dist * g_snap_dist && d2 > 0.25f * far2;
 }
 
+// A jump between the two frames' matrices: draw it without blending.
 bool jumped(const Pose& a, const Pose& b) { return moved_far(a, b) || flipped(a, b); }
 
-// A turn under ~150 degrees in place, nothing else (no move, no mirror, same projection).
-// SH_INTERP_NLERP=0: off (turns over 90 degrees snap, as before).
+// Still where it was (within a tenth of its distance from the camera).
 bool in_place(const Pose& a, const Pose& b) {
     float ta[3], tb[3];
     translation(a, ta);
@@ -467,6 +446,8 @@ bool in_place(const Pose& a, const Pose& b) {
     return dist2(ta, tb) <= 0.01f * far2;
 }
 
+// A turn under ~150 degrees in place, nothing else (no move, no mirror, same projection).
+// SH_INTERP_NLERP=0: off (turns over 90 degrees snap, as before).
 bool soft_turn(const Pose& a, const Pose& b) {
     static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
     if (!s_on || moved_far(a, b) || std::fabs(a.p33 - b.p33) > 0.5f || !in_place(a, b))
