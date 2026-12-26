@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "bytes.h"
+#include "disc_assets.h"
 #include "platform.h"
 #include "runtime.h"
 
@@ -1251,6 +1252,61 @@ void UpscaleBlock(const uint8_t* lo, uint32_t w, uint32_t h, int x0, int y0, int
                     &up[((size_t(y0 - ey0) * kScale + y) * uw + size_t(x0 - ex0) * kScale) * 4], size_t(bw) * kScale * 4);
 }
 
+// The digits of the disc's second text font (advertise/sonic_e.prs: the emblem count after a stage)
+// look nothing like the Arial references: their cells are known by their exact shape and drawn with
+// ArchangelFont. Notas: docs/notas_codigo.md#hd_font-disc-digits
+struct DiscDigits {
+    std::array<std::string, 10> shape;            // coverage >= half (levels 2 and 3 of 0-3)
+    std::array<std::vector<uint8_t>, 10> hd;      // kHd x kHd coverage
+};
+DiscDigits g_digits;
+std::once_flag g_digitsOnce;
+// Where the disc's digits sit in their cell (their one-third fringe rows included).
+constexpr float kDigitCap = 14.f + 2.f / 3.f, kDigitBase = 20.f + 1.f / 3.f;
+
+void BuildDiscDigits() {
+    const std::vector<uint8_t> prs = disc::ReadAll(g_game_dir / "files" / "advertise" / "sonic_e.prs");
+    std::vector<uint8_t> f;
+    if (prs.empty() || !disc::Prs(prs.data(), prs.size(), f))
+        return;
+    constexpr size_t kEntry = 0x10 + kCell * kCell / 4;  // u16 code (LE), ..., 2 bpp rows
+    int found = 0;
+    for (size_t o = 0x100; o + kEntry <= f.size(); o += kEntry) {
+        const int code = f[o] | f[o + 1] << 8;
+        if (code < '0' || code > '9')
+            continue;
+        std::string shape(kCell * kCell / 8, '\0');
+        int x0 = kCell, x1 = 0;
+        for (int i = 0; i < kCell * kCell; ++i) {
+            if (((f[o + 0x10 + size_t(i) / 4] >> (6 - 2 * (i % 4))) & 3) < 2)
+                continue;
+            shape[size_t(i) >> 3] = char(uint8_t(shape[size_t(i) >> 3]) | (1 << (i & 7)));
+            x0 = std::min(x0, i % kCell), x1 = std::max(x1, i % kCell + 1);
+        }
+        if (x1 <= x0 || !HdLetterGlyph(code, kDigitCap * kScale, kDigitBase * kScale, float(x0 + x1) * 0.5f * kScale,
+                                       kHd, g_digits.hd[size_t(code - '0')]))
+            continue;
+        g_digits.shape[size_t(code - '0')] = std::move(shape);
+        ++found;
+    }
+    Log("hd font: %d cifras del disco con ArchangelFont", found);
+}
+
+// The disc digit the cell at (x, y) holds, or -1. By coverage, not by the recognition's alpha shape: this
+// font's atlas is opaque on every inked texel, the level is its grey.
+int DiscDigit(const uint8_t* lo, uint32_t w, int x, int y) {
+    std::string shape(kCell * kCell / 8, '\0');
+    for (int i = 0; i < kCell * kCell; ++i) {
+        const uint8_t* p = &lo[(size_t(y + i / kCell) * w + size_t(x + i % kCell)) * 4];
+        if (p[0] * p[3] >= 128 * 255)
+            shape[size_t(i) >> 3] = char(uint8_t(shape[size_t(i) >> 3]) | (1 << (i & 7)));
+    }
+    for (int d = 0; d < 10; ++d)
+        if (g_digits.shape[size_t(d)] == shape)
+            return d;
+    return -1;
+}
+
 const uint64_t* HdFontCells(uint32_t* count) {
     std::lock_guard lock(g_mutex);
     if (!g_cellSigFresh)
@@ -1273,6 +1329,7 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     }
     if (w != kAtlas || h != kAtlas)
         return false;
+    std::call_once(g_digitsOnce, BuildDiscDigits);  // before g_mutex: it takes menu_assets' own
     // A text atlas: white letters (grey antialiased edges), nothing under the 21 rows of cells.
     // Anything else there (ink under the rows, a coloured cell) is no letter and gets smoothed,
     // while the rest of the atlas is still redrawn: rejecting the whole atlas for one such cell left
@@ -1287,6 +1344,7 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
         int16_t cx, cy, bw, bh;
         int code, x0, x1;
         bool lead;  // inside the leading run of letters / empty cells
+        int digit;  // the disc digit it holds (drawn with ArchangelFont), or -1
     };
     static std::vector<uint8_t> s_lo;
     static std::vector<Cell> s_cells;
@@ -1333,14 +1391,16 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                 if (!faint)
                     continue;
                 ++s_count;
-                int code = -1, x0 = 0, x1 = 0;
+                int code = -1, x0 = 0, x1 = 0, digit = -1;
                 if (any && !colour && bw == kCell && bh == kCell && cy < 21) {
                     // The same letters come back in every text: their recognition is kept by shape
                     // (it was most of the 2-3 ms each new atlas spent here).
                     std::string key(kCell * kCell / 8, '\0');
                     for (int i = 0; i < kCell * kCell; ++i)
                         key[size_t(i) >> 3] = char(uint8_t(key[size_t(i) >> 3]) | (mask[i] << (i & 7)));
-                    if (auto k = g_known.find(key); k != g_known.end()) {
+                    if (digit = DiscDigit(lo, w, cx * kCell, cy * kCell); digit >= 0) {
+                        code = '0' + digit;
+                    } else if (auto k = g_known.find(key); k != g_known.end()) {
                         code = k->second[0], x0 = k->second[1], x1 = k->second[2];
                     } else {
                         code = Classify(mask, x0, x1);
@@ -1356,7 +1416,7 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                 s_lead += lead && code >= 0;
                 if (cx == 0 && cy == 0)
                     s_lead0 = code >= 0;
-                s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1, lead});
+                s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1, lead, digit});
             }
         s_lo.assign(lo, lo + bytes);
         ++s_gen;
@@ -1399,7 +1459,10 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     const bool mostly = strict || (letters >= 4 && letters * 3 >= cells);
     // Otherwise: a leading run of letters; cells past the last letter are copied 4x unsmoothed.
     // Notas: docs/notas_codigo.md#hd_font-leading-letters
-    const bool ok = strict ? letters > 0 : mostly || (s_lead0 && lead >= 3);
+    // A disc digit is an exact match: it needs no run of letters (the emblem count is one to three cells,
+    // maybe followed by the stage's stale memory).
+    const bool digits = !s_cells.empty() && s_cells[0].cx == 0 && s_cells[0].cy == 0 && s_cells[0].digit >= 0;
+    const bool ok = strict ? letters > 0 : mostly || (s_lead0 && lead >= 3) || digits;
     size_t last_letter = 0;
     for (size_t i = 0; i < s_cells.size(); ++i)
         if (s_cells[i].code >= 0)
@@ -1463,9 +1526,10 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                     }
                 continue;
             }
-            const std::vector<uint8_t>& a = Draw(c.code, c.x0, c.x1);
+            const std::vector<uint8_t>& a = c.digit >= 0 ? g_digits.hd[size_t(c.digit)] : Draw(c.code, c.x0, c.x1);
             ++pf_let;
-            g_cellSig[size_t(c.cy) * kGrid + c.cx] = SigMix(SigMix(SigMix(4, uint64_t(c.code)), uint64_t(c.x0)), uint64_t(c.x1)) | 1u;
+            const uint64_t kind = c.digit >= 0 ? 5 : 4;
+            g_cellSig[size_t(c.cy) * kGrid + c.cx] = SigMix(SigMix(SigMix(kind, uint64_t(c.code)), uint64_t(c.x0)), uint64_t(c.x1)) | 1u;
             for (int y = 0; y < kHd; ++y) {  // white, coverage in alpha (the cell is not cleared first)
                 uint32_t* row = reinterpret_cast<uint32_t*>(&hd4x[((size_t(c.cy) * kHd + y) * hw + size_t(c.cx) * kHd) * 4]);
                 const uint8_t* src = &a[size_t(y) * kHd];
@@ -1597,6 +1661,7 @@ void Preload() {
     std::call_once(g_once, Init);
     if (!g_ready)
         return;
+    std::call_once(g_digitsOnce, BuildDiscDigits);
     {
         std::lock_guard lock(g_mutex);
         EnsureSheets();

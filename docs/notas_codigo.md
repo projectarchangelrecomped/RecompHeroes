@@ -703,6 +703,22 @@ to the last letter found are smoothed, the rest (stale memory the game does not 
 copied 4x.
 ```
 
+## hd_font disc digits
+
+`runtime/src/hd_font.cpp` (BuildDiscDigits), `runtime/src/menu_assets.cpp` (HdLetterGlyph)
+
+```
+advertise/sonic_e.prs is the disc's second text font (blocky letters), loaded only by autosaveD:
+the emblem count after a stage (sub_90201540 writes the digits, sub_902017AC draws them). Its
+digits match no Arial reference, so they stayed in the original texels. A cell whose shape is
+exactly one of the ten disc digits (read from the player's disc; by coverage, the atlas is opaque
+and keeps the level in its grey) is drawn with ArchangelFont: the disc digit's cap height and
+baseline, centred on its ink, never stretched. ArchangelFont's digits are squared, drawn by us on
+the letters' own weights (only its 4 is still Russo's), so they read like the disc's. Such a digit
+in the first cell is enough for the atlas to be redrawn: the screen's atlas holds only the count,
+plus the stage's stale memory.
+```
+
 ## hd_font stroke
 
 `runtime/src/hd_font.cpp` (FitOutline, FillNotch)
