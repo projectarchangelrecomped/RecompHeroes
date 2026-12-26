@@ -201,8 +201,7 @@
     },
     "linux": { "glibc": "2.39", "graphics": { "vulkan": "1.1" } },
     "minimum": {
-      "cpu": "x86-64 with AVX2",
-      "cpu_features": ["avx2"],
+      "cpu": "Any 64-bit (x86-64)",
       "storage": "~1.5 GB (exported game data plus the executable)"
     }
   }
