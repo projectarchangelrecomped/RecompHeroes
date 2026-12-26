@@ -118,12 +118,13 @@ std::string ToUtf8(const std::filesystem::path& p) {
 
 }  // namespace
 
-const ModContents& ModRead(const std::filesystem::path& mod) {
+const ModContents& ModRead(const std::filesystem::path& mod, bool again) {
     static std::map<std::filesystem::path, ModContents> s_mods;
     const auto [at, added] = s_mods.try_emplace(mod);
     ModContents& m = at->second;
-    if (!added)
+    if (!added && !again)
         return m;
+    m = {};
     std::error_code ec;
     for (auto it = std::filesystem::recursive_directory_iterator(
              mod, std::filesystem::directory_options::skip_permission_denied |
@@ -377,6 +378,7 @@ void ModsSet(int i, int on_value) {
     m.on = on;
     if (g_boot_mods && m.textures) {
         if (on && !m.tex_loaded) {
+            ModRead(m.dir, true);  // its files may have changed since the game started
             m.group = LoadTexturePack(m.dir, ModPriority(m));
             m.tex_loaded = true;
         } else if (!on && m.tex_loaded) {

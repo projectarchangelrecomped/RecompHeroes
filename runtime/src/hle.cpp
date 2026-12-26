@@ -767,6 +767,11 @@ void hook_OSSleepThread(PPCContext& ctx, uint8_t*) {
     }
 }
 void hook_OSSetAlarm(PPCContext& ctx, uint8_t*) {
+    // The DVD library gives a read 10 to 20 s; then its alarm (AlarmHandlerForTimeout) takes the drive for broken
+    // until the game is closed. Here a read always ends, done or failed, and a disk that wakes up, a cloud folder or
+    // the PC back from sleep can take longer: that alarm never goes off (the read cancels it when it ends).
+    if (ctx.r[7] == 0x801D7B34u)
+        ctx.r[5] = 0x00FFFFFFu;  // high word of the ticks
     static bool trace = std::getenv("SH_TRACE_PC") != nullptr;
     static std::set<uint32_t> seen;
     if (trace && seen.insert(ctx.lr).second)

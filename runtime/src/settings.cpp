@@ -700,13 +700,14 @@ static void MenuApply() {
 }
 
 // More than 60 FPS (frame interpolation) only inside levels: the title, menus, team select and
-// videos stay at the game's own 60. Called on every REL link/unlink and settings change (reask:
+// videos stay at the game's own 60. Called every frame (ApplyHudMode), REL link/unlink and settings change (reask:
 // the option was applied again: the pace guard measures anew even with the same value).
 void ApplyFrameRate(bool reask) {
     int hz = g_settings.frame_rate;
-    if (const char* e = std::getenv("SH_INTERP"))  // tests: SH_INTERP=120
-        hz = std::atoi(e);
-    if (!StageLoaded() || MovieLoaded())  // prerendered videos: never interpolated (#95)
+    static const char* const test_hz = std::getenv("SH_INTERP");  // tests: SH_INTERP=120
+    if (test_hz != nullptr)
+        hz = std::atoi(test_hz);
+    if (!StageOrLoading() || MovieLoaded())  // prerendered videos: never interpolated (#95)
         hz = 60;
     static int applied = -1;
     if (hz != applied || (reask && hz > 60)) {
