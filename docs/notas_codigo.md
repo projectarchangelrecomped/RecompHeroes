@@ -941,6 +941,9 @@ the content-hashed cache stays bounded to a few live entries per buffer instead 
 every historical frame. A few, not one: animated textures cycle a handful of contents through
 one buffer, and a single slot made them decode again every frame (stage water, 2x per frame).
 Small textures (16 KB or less: animated water/shadow frames) keep a longer history.
+A key is listed once: an entry can also leave the cache on its own (a texture pack's image after its stage, an
+HD font atlas written again), and the texture comes back with the key it had. Listed again each time, five visits to a
+stage filled the list with one key, and its push evicted the texture just loaded: decoded again every frame.
 Retired decoded textures, reused for new content of the same size. Some textures get new texels
 (or a new palette) every frame (Ocean Palace: a 64x64 I8 water map and an 8x8 C8 HUD element):
 each new content used to create a texture, a view and a bind group, Dawn calls that take the

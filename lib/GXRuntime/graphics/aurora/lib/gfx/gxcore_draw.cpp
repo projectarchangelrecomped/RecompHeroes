@@ -328,7 +328,11 @@ struct AddrSlot {
   std::vector<TextureKey> keys;  // oldest first
   static size_t keep(uint32_t bytes) { return bytes <= 16384u ? 24u : 4u; }
   void push(const TextureKey& k) {
-    if (keys.size() >= keep(k.size)) {
+    // Already here when its entry left the cache some other way (a texture pack lets go of a stage's images, the HD
+    // font reuses an atlas). A second copy per load filled the list, and the texture then evicted itself every frame.
+    if (const auto dup = std::find(keys.begin(), keys.end(), k); dup != keys.end()) {
+      keys.erase(dup);
+    } else if (keys.size() >= keep(k.size)) {
       if (const auto it = g_textureCache.find(keys.front()); it != g_textureCache.end()) {
         TextureHandle old = std::move(it->second);
         g_textureCache.erase(it);
