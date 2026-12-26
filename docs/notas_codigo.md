@@ -872,6 +872,28 @@ Codes listed under [Gecko_Enabled] run; with no such section every code of the f
 They are applied once per retrace on the game thread, like Dolphin. Memory writes and
 conditions work; code patches (writes into the executable's code, C2 assembly inserts) cannot:
 the game's code is recompiled to native code and never read back from memory.
+Conditions follow the original handler (docs/codehandler.s in Dolphin), a stack of bits: each condition pushes one, also
+inside a false one; bit 0 of its address ("endif, then if") takes the one before out first. E2T000VV takes VV out (0 is
+valid) and T is the "else", which does nothing inside another false condition. E0 takes them all out. The two halves of
+E0 / E2 set ba and po only if not 0. Codes with data after their first line (06, 08, C0, C2, C4, F2, F4, F6) are skipped whole.
+Checked against a model of that handler with 60000 random codes: a counter in its place differed in 15850.
+```
+
+## mods disc files
+
+`runtime/src/dvd.cpp` (ApplyFileMods, PlaceMods), `runtime/src/mods.cpp` (ListFiles), `runtime/src/platform_*.cpp` (Utf8)
+
+```
+The game finds a file by its position on the disc, 32 bits of bytes in the FST: 4 GB. Mod files go past the end of the disc,
+2704 MB free. Only the file that wins gets a place: before, one replaced by a later mod kept its own, and past the limit the
+rest were left out with no notice.
+Videos are what fills it (22 Xbox ones: 2404 MB) and our player opens them by name, so they do not depend on it: placed last,
+smallest first, and one with no room keeps the original's FST entry, only for Sofdec. Without videos the disc has 851 MB
+of files, so the rest cannot fill 2704 MB in practice; if it did, the log names each file left out.
+Names: compared as UTF-8 text from plat::Utf8, which never fails. path::string(), u8string() and wstring() throw on a name
+they cannot convert, and that closed the game at start: on Linux any name not in UTF-8 (a zip made on Windows in another
+language), on Windows one that is not valid UTF-16. A name that is not UTF-8 is read as Shift-JIS, as the disc's are.
+The same for a link that goes round (ListFiles): it is skipped; is_directory() and is_regular_file() without an error_code throw.
 ```
 
 ## dvd-drive

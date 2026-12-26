@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <compare>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -18,8 +19,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#include <cwctype>
 
 #include "platform.h"
 
@@ -73,10 +72,10 @@ FILE* Handle(const DiscFile* file) {
     g_dvd_open_us.fetch_add((uint64_t)(open_ms * 1000.0), std::memory_order_relaxed);
     static const bool s_log = std::getenv("SH_DVD_LOG") != nullptr;  // debug: disc files opened
     if (s_log)
-        Log("dvd open %s %.1f ms", file->path.string().c_str(), open_ms);
+        Log("dvd open %s %.1f ms", plat::Utf8(file->path).c_str(), open_ms);
     if (open_ms > 10.0) {  // perf.log: slow opens (antivirus scan on open, cold disk)
         char line[512];
-        std::snprintf(line, sizeof line, "dvd    abrir %.1f ms %s (%u KB)", open_ms, file->path.filename().string().c_str(),
+        std::snprintf(line, sizeof line, "dvd    abrir %.1f ms %s (%u KB)", open_ms, plat::Utf8(file->path.filename()).c_str(),
                       file->size / 1024u);
         PerfText(line);
     }
@@ -106,12 +105,8 @@ void DvdPerfTake(DvdPerf* out) {
 namespace {
 std::vector<uint8_t> g_fst;                      // disc FST, mod files patched in
 std::vector<std::filesystem::path> g_override;   // per FST entry: mod file serving it
-
-std::wstring LowerW(std::wstring s) {
-    for (wchar_t& c : s)
-        c = (wchar_t)towlower(c);
-    return s;
-}
+std::vector<bool> g_off_disc;                    // per FST entry: that file has no place on the disc, only its name
+std::map<std::string, std::filesystem::path> g_by_name;  // lower-case disc file name -> host file, mods included
 
 void Put32(uint8_t* p, uint32_t v) {
     p[0] = (uint8_t)(v >> 24);
@@ -128,9 +123,42 @@ uint32_t AfsCount(const std::filesystem::path& file) {
     return in && h[0] == 'A' && h[1] == 'F' && h[2] == 'S' ? uint32_t(h[4] | h[5] << 8 | h[6] << 16) | uint32_t(h[7]) << 24 : 0;
 }
 
+// The place of each mod file in the FST the game sees: past the end of the disc, one after another. A disc position is 32 bits
+// of bytes, so there is room up to 4 GB. The player of videos opens them by name (DvdHostPath): they go last, smallest first,
+// and one with no room left still plays; only Sofdec, its fallback, would read the original.
+void PlaceMods(const std::vector<uint64_t>& sizes, uint64_t disc_end) {
+    constexpr uint64_t kAlign = 0x8000u, kEnd = 0xFFFF0000u, kMaxSize = 0x7FFFFFFFu;  // the game's file sizes are signed
+    struct File {
+        bool video;
+        uint64_t size;
+        uint32_t entry;
+        auto operator<=>(const File&) const = default;
+    };
+    std::vector<File> files;
+    for (uint32_t i = 0; i < g_override.size(); i++)
+        if (!g_override[i].empty())
+            files.push_back({plat::LowerUtf8(g_override[i].extension()) == ".sfd", sizes[i], i});
+    std::sort(files.begin(), files.end());
+    g_off_disc.assign(g_override.size(), false);
+    uint64_t next = (disc_end + kAlign - 1) / kAlign * kAlign;
+    for (const File& f : files) {
+        if (f.size <= kMaxSize && next + f.size <= kEnd) {
+            Put32(&g_fst[f.entry * 12 + 4], (uint32_t)next);
+            Put32(&g_fst[f.entry * 12 + 8], (uint32_t)f.size);
+            next += (f.size / kAlign + 1) * kAlign;  // an empty file has its own place too
+            continue;
+        }
+        Log("mods: %s (%llu MB) no cabe en el disco, %s", plat::Utf8(g_override[f.entry].filename()).c_str(),
+            (unsigned long long)(f.size >> 20), f.video ? "se abre por su nombre" : "se usa el del juego");
+        if (f.video)
+            g_off_disc[f.entry] = true;
+        else
+            g_override[f.entry].clear();
+    }
+}
+
 // Disc file mods: every file under mods\<mod>\ whose path ends like a disc file (files\...,
-// <anything>\files\..., or the bare disc path) replaces that file, at any size: it gets a new
-// offset past the end of the disc in the FST the game sees. Code (main.dol, .rel modules) is
+// <anything>\files\..., or the bare disc path) replaces that file, at any size (PlaceMods). Code (main.dol, .rel modules) is
 // recompiled into the executable and cannot be swapped; Dolphin texture packs (tex1_*) are not
 // disc files. Of a mod made for the PC release only the files that are the same on both are used; if
 // its voices are Japanese, the disc's Japanese short voices and mouths go with them, and its title
@@ -144,13 +172,13 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
         return;
     const char* strings = (const char*)g_fst.data() + count * 12;
     const size_t strings_size = g_fst.size() - count * 12;
-    std::map<std::wstring, uint32_t> by_path;  // lower-case disc path ("files/x/y") -> entry
+    std::map<std::string, uint32_t> by_path;  // lower-case disc path ("files/x/y") -> entry
     uint64_t disc_end = 0x57058000ull;          // GameCube disc size
     struct Dir {
-        std::wstring path;
+        std::string path;
         uint32_t end;
     };
-    std::vector<Dir> stack{{L"", count}};
+    std::vector<Dir> stack{{"", count}};
     for (uint32_t i = 1; i < count; i++) {
         while (stack.size() > 1 && i >= stack.back().end)
             stack.pop_back();
@@ -158,85 +186,85 @@ void ApplyFileMods(const std::filesystem::path& game_dir, const std::filesystem:
         const uint32_t name_off = Be32(e) & 0x00FFFFFFu;
         if (name_off >= strings_size)
             return;
-        const std::wstring name = FstName(std::string(strings + name_off)).wstring();
-        const std::wstring path = stack.back().path.empty() ? name : stack.back().path + L"/" + name;
+        const std::string name = plat::LowerUtf8(FstName(strings + name_off));
+        const std::string path = stack.back().path.empty() ? name : stack.back().path + "/" + name;
         if (e[0] != 0) {
             stack.push_back({path, Be32(e + 8)});
         } else {
-            by_path[LowerW(path)] = i;
+            by_path[path] = i;
             disc_end = std::max<uint64_t>(disc_end, (uint64_t)Be32(e + 4) + Be32(e + 8));
         }
     }
-    uint64_t next = (disc_end + 0x7FFFu) & ~0x7FFFull;
     const std::vector<std::filesystem::path> mods = ModsEnabled(mods_dir);  // later mods win
     g_override.assign(count, {});
+    std::vector<uint64_t> sizes(count);
     bool japanese = false, japanese_logo = false;
     for (const auto& mod : mods) {
         const ModContents& contents = ModRead(mod);
         const bool pc = contents.pc;
         bool voices = false, title = false;  // of the PC release: Japanese voices, its own title
+        const std::string mod_name = plat::Utf8(mod.filename());
         int replaced = 0, skipped = 0;
         for (const auto& file : contents.files) {
-            const std::wstring fname = LowerW(file.filename().wstring());
-            if (fname.rfind(L"tex1_", 0) == 0)
+            const std::string fname = plat::LowerUtf8(file.filename());
+            if (fname.rfind("tex1_", 0) == 0)
                 continue;
             if (pc && !PcModFileWorks(file)) {
-                if (fname == L"bank3e.pac")
+                if (fname == "bank3e.pac")
                     japanese = voices = IsJapaneseBank(file, game_dir);
-                title |= fname == L"adv_title_us.one";
+                title |= fname == "adv_title_us.one";
                 ++skipped;
                 continue;
             }
-            std::vector<std::wstring> parts;
+            std::vector<std::string> parts;
             for (const auto& part : file.lexically_relative(mod))
-                parts.push_back(LowerW(part.wstring()));
+                parts.push_back(plat::LowerUtf8(part));
             uint32_t entry = 0;
             for (size_t k = 0; k < parts.size() && entry == 0; k++) {
-                std::wstring key;
+                std::string key;
                 for (size_t j = k; j < parts.size(); j++)
-                    key += (j > k ? L"/" : L"") + parts[j];
+                    key += (j > k ? "/" : "") + parts[j];
                 if (auto f = by_path.find(key); f != by_path.end())
                     entry = f->second;
             }
             if (entry == 0)
                 continue;
-            const std::wstring ext = LowerW(file.extension().wstring());
-            if (ext == L".rel" || ext == L".dol") {
-                Log("mod \"%s\": %s es codigo recompilado, no se puede sustituir", mod.filename().string().c_str(),
-                    file.filename().string().c_str());
+            const std::string ext = plat::LowerUtf8(file.extension());
+            if (ext == ".rel" || ext == ".dol") {
+                Log("mod \"%s\": %s es codigo recompilado, no se puede sustituir", mod_name.c_str(), fname.c_str());
                 continue;
             }
             const auto size = std::filesystem::file_size(file, ec);
-            if (ec || size >= 0x80000000ull || next + size >= 0xFFFF0000ull)
-                continue;
-            if (pc && ext == L".afs" && AfsCount(file) != AfsCount(game_dir / "files" / "SH_VOICE_E.afs")) {
-                Log("mod \"%s\": %s no tiene las voces de este juego, se ignora", mod.filename().string().c_str(),
-                    file.filename().string().c_str());
+            if (ec) {
+                Log("mod \"%s\": %s no se puede leer, se ignora", mod_name.c_str(), fname.c_str());
                 continue;
             }
-            uint8_t* e = &g_fst[entry * 12];
-            Put32(e + 4, (uint32_t)next);
-            Put32(e + 8, (uint32_t)size);
+            if (pc && ext == ".afs" && AfsCount(file) != AfsCount(game_dir / "files" / "SH_VOICE_E.afs")) {
+                Log("mod \"%s\": %s no tiene las voces de este juego, se ignora", mod_name.c_str(), fname.c_str());
+                continue;
+            }
             g_override[entry] = file;
-            next = (next + size + 0x7FFFu) & ~0x7FFFull;
+            sizes[entry] = size;
             replaced++;
         }
         if (replaced)
-            Log("mod \"%s\": %d archivos del disco", mod.filename().string().c_str(), replaced);
+            Log("mod \"%s\": %d archivos del disco", mod_name.c_str(), replaced);
         if (title)
             japanese_logo = voices;
         if (pc)
-            Log("mod \"%s\": de la version de PC, %d archivos que solo valen alli", mod.filename().string().c_str(), skipped);
+            Log("mod \"%s\": de la version de PC, %d archivos que solo valen alli", mod_name.c_str(), skipped);
     }
     if (japanese)
         Log("mods: voces en japones");
     SetJapaneseMod(japanese, japanese && japanese_logo);
+    PlaceMods(sizes, disc_end);
 }
 }  // namespace
 
 bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir, bool mods) {
     g_fst.clear();
     g_override.clear();
+    g_off_disc.clear();
     g_fst = disc::ReadAll(game_dir / "sys" / "fst.bin");
     if (g_fst.empty())
         return false;
@@ -286,6 +314,7 @@ void PrefetchMenus() {
 bool DvdInit(const std::filesystem::path& game_dir) {
     g_game_dir = game_dir;
     g_files.clear();
+    g_by_name.clear();
     const auto sys = game_dir / "sys";
     const std::vector<uint8_t> boot = disc::ReadAll(sys / "boot.bin");
     if (g_fst.empty() && !DvdPrepare(game_dir, {}, false))
@@ -331,12 +360,14 @@ bool DvdInit(const std::filesystem::path& game_dir) {
             return false;
         const std::string name(strings + name_off);
         const auto path = stack.back().path / FstName(name);
-        if (dir)
+        if (dir) {
             stack.push_back({path, Be32(e + 8)});
-        else
-            g_files.push_back({Be32(e + 4), Be32(e + 8),
-                               i < g_override.size() && !g_override[i].empty() ? g_override[i] : path,
-                               name == "se_s40_tbl.bin"});
+            continue;
+        }
+        const auto& host = DvdEntryFromMod(i) ? g_override[i] : path;
+        g_files.push_back({Be32(e + 4), Be32(e + 8), DvdEntryFromMod(i) && g_off_disc[i] ? path : host,
+                           name == "se_s40_tbl.bin"});
+        g_by_name.emplace(plat::LowerUtf8(FstName(name)), host);  // some names repeat: the first one
     }
     std::sort(g_files.begin(), g_files.end(),
               [](const DiscFile& a, const DiscFile& b) { return a.offset < b.offset; });
@@ -347,11 +378,8 @@ bool DvdInit(const std::filesystem::path& game_dir) {
 
 // Host file of a disc file, by name ("E0000_GC.sfd", any case; mods included). Empty if none.
 std::filesystem::path DvdHostPath(const std::string& name) {
-    const std::wstring want = LowerW(FstName(name).filename().wstring());
-    for (const DiscFile& f : g_files)
-        if (LowerW(f.path.filename().wstring()) == want)
-            return f.path;
-    return {};
+    const auto file = g_by_name.find(plat::LowerUtf8(FstName(name).filename()));
+    return file != g_by_name.end() ? file->second : std::filesystem::path();
 }
 
 bool DvdFromMod(const std::string& name) {
@@ -424,20 +452,20 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
         if (std::fread(dst, 1, n, fp) != n)
             return false;
         const double t_read = PerfSeconds();
-        if (s_delay && (!s_delay_name || file->path.filename().string().find(s_delay_name + 1) != std::string::npos))
+        if (s_delay && (!s_delay_name || plat::Utf8(file->path.filename()).find(s_delay_name + 1) != std::string::npos))
             std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(s_delay)));
         if (file->special_bank && g_settings.chao_voices)
             WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
         if (LogReads())
-            Log("dvd read %.4f %s +%llX %u%s", t0, file->path.filename().string().c_str(),
+            Log("dvd read %.4f %s +%llX %u%s", t0, plat::Utf8(file->path.filename()).c_str(),
                 (unsigned long long)(offset - file->offset), n, g_read_chain.c_str());
         g_dvd_reads.fetch_add(1, std::memory_order_relaxed);
         g_dvd_us.fetch_add((uint64_t)(read_ms * 1000.0), std::memory_order_relaxed);
         g_dvd_seek_us.fetch_add((uint64_t)((t_seek - t0) * 1000000.0), std::memory_order_relaxed);
         if (const double ms = read_ms; ms > 10.0) {
             char line[512];
-            std::snprintf(line, sizeof line, "dvd    leer %.1f ms %s (%u KB)", ms, file->path.filename().string().c_str(),
+            std::snprintf(line, sizeof line, "dvd    leer %.1f ms %s (%u KB)", ms, plat::Utf8(file->path.filename()).c_str(),
                           n / 1024u);
             PerfText(line);
         }

@@ -5,6 +5,7 @@
 //  - Mods are applied in name order; a later mod wins over an earlier one.
 // The button icons stay ours: a pack's Xbox / PlayStation button sets are skipped, and our button
 // art (button_icons.cpp) takes priority over any pack texture.
+#include "platform.h"
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
 
@@ -111,9 +112,33 @@ std::vector<ModEntry> g_mod_list;
 bool g_mods_scanned = false;
 bool g_boot_mods = true;  // global "mods" setting when the game started
 
-std::string ToUtf8(const std::filesystem::path& p) {
-    const std::u8string u = p.u8string();
-    return std::string(u.begin(), u.end());
+// Inside a folder, links followed: this one leads back to a folder it is in.
+bool LeadsBack(const std::filesystem::path& link, const std::filesystem::path& dir) {
+    std::error_code ec;
+    const std::filesystem::path to = std::filesystem::canonical(link, ec);
+    const std::filesystem::path at = ec ? std::filesystem::path() : std::filesystem::canonical(dir, ec);
+    return !ec && std::mismatch(to.begin(), to.end(), at.begin(), at.end()).first == to.end();
+}
+
+// Every file under dir, in name order on any disk. What cannot be read (a broken link, no permission) is left out and the
+// rest goes on.
+void ListFiles(const std::filesystem::path& dir, int depth, ModContents& m) {
+    std::error_code ec, bad;
+    std::vector<std::pair<std::string, std::filesystem::directory_entry>> entries;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        entries.emplace_back(plat::LowerUtf8(it->path().filename()), *it);
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [name, entry] : entries) {
+        const bool folder = entry.is_directory(bad), file = !folder && entry.is_regular_file(bad);
+        // Reloaded-II's: its description, or a dvdroot folder in case it was left out
+        if (!m.pc && depth <= 3)
+            m.pc = file ? name == "modconfig.json" : name == "dvdroot";
+        if (file)
+            m.files.push_back(entry.path());
+        else if (folder && depth < 32 &&
+                 (entry.symlink_status(bad).type() == std::filesystem::file_type::directory || !LeadsBack(entry.path(), dir)))
+            ListFiles(entry.path(), depth + 1, m);
+    }
 }
 
 }  // namespace
@@ -125,18 +150,7 @@ const ModContents& ModRead(const std::filesystem::path& mod, bool again) {
     if (!added && !again)
         return m;
     m = {};
-    std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(
-             mod, std::filesystem::directory_options::skip_permission_denied |
-                      std::filesystem::directory_options::follow_directory_symlink, ec);
-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        const bool file = it->is_regular_file();
-        // Reloaded-II's: its description, or a dvdroot folder in case it was left out
-        if (!m.pc && it.depth() <= 3)
-            m.pc = SameName(it->path().filename().string(), file ? "ModConfig.json" : "dvdroot");
-        if (file)
-            m.files.push_back(it->path());
-    }
+    ListFiles(mod, 0, m);
     return m;
 }
 
@@ -150,7 +164,7 @@ aurora::texture::ReplacementGroup LoadTexturePack(const std::filesystem::path& m
             folder = std::move(parent);
             wanted = true;
             for (const auto& part : folder.lexically_relative(mod)) {
-                const std::string raw = part.string();
+                const std::string raw = plat::Utf8(part);
                 wanted = wanted && !IsOtherGameFolder(raw) && !IsButtonSetFolder(Lower(raw));
             }
         }
@@ -198,7 +212,7 @@ void DescribeMod(ModEntry& m) {
     }
     if (d.empty())
         d = t[3];
-    d += std::string(t[4]) + "mods\\" + ToUtf8(m.dir.filename());
+    d += std::string(t[4]) + "mods\\" + plat::Utf8(m.dir.filename());
     m.desc = d;
 }
 
@@ -209,23 +223,24 @@ void ScanMods() {
     std::error_code ec;
     std::vector<std::filesystem::path> dirs;
     for (const auto& e : std::filesystem::directory_iterator(g_mods_dir, ec)) {
-        const std::string name = ToUtf8(e.path().filename());
-        if (e.is_directory() && !name.empty() && name[0] != '.')
+        const std::string name = plat::Utf8(e.path().filename());
+        std::error_code bad;
+        if (e.is_directory(bad) && !name.empty() && name[0] != '.')
             dirs.push_back(e.path());
     }
     std::sort(dirs.begin(), dirs.end());
     for (const auto& dir : dirs) {
         ModEntry m;
         m.dir = dir;
-        m.name = ToUtf8(dir.filename());
+        m.name = plat::Utf8(dir.filename());
         m.underscore = m.name[0] == '_';
         if (m.underscore)
             m.name.erase(0, 1);
         const ModContents& contents = ModRead(dir);
         m.pc = contents.pc;
         for (const auto& file : contents.files) {
-            const std::string fname = Lower(file.filename().string());
-            const std::string ext = Lower(file.extension().string());
+            const std::string fname = plat::LowerUtf8(file.filename());
+            const std::string ext = plat::LowerUtf8(file.extension());
             if (fname.rfind("tex1_", 0) == 0) {
                 m.textures++;
             } else if (ext == ".ini") {
@@ -256,8 +271,9 @@ std::vector<std::filesystem::path> ModsEnabled(const std::filesystem::path& mods
     std::vector<std::filesystem::path> mods;
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec)) {
-        const std::string name = ToUtf8(e.path().filename());
-        if (e.is_directory() && !name.empty() && name[0] != '_' && name[0] != '.' && !IsDisabledInIni(name))
+        const std::string name = plat::Utf8(e.path().filename());
+        std::error_code bad;
+        if (e.is_directory(bad) && !name.empty() && name[0] != '_' && name[0] != '.' && !IsDisabledInIni(name))
             mods.push_back(e.path());
     }
     std::sort(mods.begin(), mods.end());
@@ -468,7 +484,7 @@ void LoadGeckoFile(const std::filesystem::path& file, const std::string& mod) {
         n++;
     }
     if (n)
-        Log("mod \"%s\": %d codigos Gecko (%s)", mod.c_str(), n, file.filename().string().c_str());
+        Log("mod \"%s\": %d codigos Gecko (%s)", mod.c_str(), n, plat::Utf8(file.filename()).c_str());
 }
 
 void DisableCode(GeckoCode& c, const char* why) {
@@ -476,62 +492,73 @@ void DisableCode(GeckoCode& c, const char* why) {
     Log("codigo Gecko \"%s\" desactivado: %s", c.name.c_str(), why);
 }
 
+// Conditions: 2x memory, Ax registers and counters, CE range of the base address, F6 search.
+bool IsCondition(uint32_t ct) {
+    return (ct & 0xE0u) == 0x20u || (ct & 0xE0u) == 0xA0u || (ct & 0xEEu) == 0xCEu;
+}
+
+// Words of data after the first line of a code.
+size_t DataWords(uint32_t ct, uint32_t w0, uint32_t w1) {
+    if (ct == 0xF2u || ct == 0xF4u)
+        return size_t(w1 & 0xFFu) * 2u;  // assembly with a checksum
+    if (ct == 0xF6u)
+        return size_t(w0 & 0xFFu) * 2u;
+    switch (ct & 0xEEu) {
+    case 0x06u: return (size_t(w1) + 7u) / 8u * 2u;  // bytes
+    case 0x08u: return 2u;                           // serial write
+    case 0xC0u:
+    case 0xC2u:
+    case 0xC4u: return size_t(w1) * 2u;  // assembly
+    default: return 0u;
+    }
+}
+
+// As the original code handler (codehandler.s), one code at a time. Notas: docs/notas_codigo.md#mods-gecko-codes
 void RunCode(GeckoCode& c) {
-    const uint32_t ba_default = 0x80000000u;
-    uint32_t ba = ba_default, po = ba_default;
-    int skip = 0;  // > 0 while inside a false condition (nesting depth)
+    uint32_t ba = 0x80000000u, po = 0x80000000u;
+    uint32_t off = 0;  // a bit for each condition still open, the innermost in bit 0: 1 = it or one around it is false
     const auto& w = c.words;
     for (size_t i = 0; i + 1 < w.size() && !c.disabled; i += 2) {
         const uint32_t w0 = w[i], w1 = w[i + 1];
         const uint32_t ct = w0 >> 24;
         const uint32_t type = ct & 0xEEu;  // drop address bit 24 and the ba/po selector
         const uint32_t addr = ((ct & 0x10u) ? po : ba) + (w0 & 0x01FFFFFFu);
-        if (type >= 0x20u && type <= 0x2Eu) {  // conditions
-            if (skip) {
-                skip++;
-                continue;
-            }
-            if (w0 & 1u)  // "endif, then if"
-                ;
-            const uint32_t a = addr & ~1u;
-            if (!GuestPtr(a, 4)) {
-                skip = 1;
-                continue;
-            }
-            bool ok;
-            if (type <= 0x26u) {
-                const uint32_t v = Read32(a);
-                ok = type == 0x20 ? v == w1 : type == 0x22 ? v != w1 : type == 0x24 ? v > w1 : v < w1;
+        if (IsCondition(ct) || ct == 0xF6u) {
+            if ((w0 & 1u) && ct != 0xF6u)
+                off >>= 1;  // ends the one before first
+            off = off << 1 | (off & 1u);
+        }
+        if (ct == 0xE0u || ct == 0xE2u) {
+            if (ct == 0xE0u) {  // ends them all
+                off = 0;
             } else {
-                const uint32_t v = Read16(a) & ~(w1 >> 16) & 0xFFFFu, x = w1 & 0xFFFFu;
-                ok = type == 0x28 ? v == x : type == 0x2A ? v != x : type == 0x2C ? v > x : v < x;
+                off >>= w0 & 0x1Fu;  // ends that many (none: only the "else")
+                if ((w0 & 0x00100000u) && !(off & 2u))
+                    off ^= 1u;  // else
             }
-            if (!ok)
-                skip = 1;
-            continue;
-        }
-        if (ct == 0xE2u) {  // endif(s)
-            const uint32_t n = std::max<uint32_t>(w0 & 0xFFu, 1u);
-            skip = skip > (int)n ? skip - (int)n : 0;
-            if (!skip) {
-                if (w1 >> 16)
-                    ba = w1 & 0xFFFF0000u;
-                if (w1 & 0xFFFFu)
-                    po = w1 << 16;
-            }
-            continue;
-        }
-        if (ct == 0xE0u) {  // full terminator
-            skip = 0;
-            ba = (w1 >> 16) ? (w1 & 0xFFFF0000u) : ba_default;
-            po = (w1 & 0xFFFFu) ? (w1 << 16) : ba_default;
+            if (w1 >> 16)
+                ba = w1 & 0xFFFF0000u;
+            if (w1 & 0xFFFFu)
+                po = w1 << 16;
             continue;
         }
         if (ct == 0xF0u)
             break;
-        if (skip) {
-            if (type == 0x06u)  // string payload lines
-                i += ((w1 + 7u) / 8u) * 2u;
+        if (off & 1u) {
+            i += DataWords(ct, w0, w1);
+            continue;
+        }
+        if (type >= 0x20u && type <= 0x2Eu) {
+            const bool word = type <= 0x26u;
+            const uint32_t a = addr & (word ? ~3u : ~1u);
+            bool met = false;
+            if (GuestPtr(a, word ? 4u : 2u)) {
+                const uint32_t v = word ? Read32(a) : Read16(a) & ~(w1 >> 16) & 0xFFFFu, x = word ? w1 : w1 & 0xFFFFu;
+                const uint32_t test = type & 6u;
+                met = test == 0u ? v == x : test == 2u ? v != x : test == 4u ? v > x : v < x;
+            }
+            if (!met)
+                off |= 1u;
             continue;
         }
         switch (type) {
@@ -603,8 +630,8 @@ void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uin
         return;
     for (const auto& mod : ModsEnabled(mods_dir))
         for (const auto& file : ModRead(mod).files)
-            if (Lower(file.extension().string()) == ".ini")
-                LoadGeckoFile(file, mod.filename().string());
+            if (plat::LowerUtf8(file.extension()) == ".ini")
+                LoadGeckoFile(file, plat::Utf8(mod.filename()));
 }
 
 void ModsTexturesFrame() {

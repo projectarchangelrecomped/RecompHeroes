@@ -230,6 +230,12 @@ bool HasEnv(const char* name) { return GetEnvironmentVariableA(name, nullptr, 0)
 std::filesystem::path PathFromUtf8(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
 }
+std::string Utf8(const std::filesystem::path& p) {
+    const std::wstring& w = p.native();
+    std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr);
+    return s;
+}
 std::filesystem::path FstName(const std::string& name) {
     const int n = MultiByteToWideChar(932, 0, name.data(), (int)name.size(), nullptr, 0);
     std::wstring w(n > 0 ? n : 0, L' ');

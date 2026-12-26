@@ -11,19 +11,11 @@
 #include <vector>
 
 #include "bytes.h"
+#include "platform.h"
 #include "runtime.h"
 
 namespace sh {
 namespace {
-std::string LowerName(const std::filesystem::path& p) {
-    const std::u8string u = p.u8string();
-    std::string s(u.begin(), u.end());
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z')
-            c = char(c + 32);
-    return s;
-}
-
 // Part of a file, up to its end. The banks are mostly samples, not needed here.
 std::vector<uint8_t> ReadPart(std::ifstream& in, uint64_t at, size_t size) {
     std::vector<uint8_t> b(size);
@@ -91,12 +83,12 @@ float Distance(const std::vector<float>& a, const std::vector<float>& b) {
 // CRI's own formats are the same on every console; the rest of a PC mod (models, textures, collisions, texts) is laid
 // out for the PC and would crash this game.
 bool PcModFileWorks(const std::filesystem::path& file) {
-    const std::string ext = LowerName(file.extension());
+    const std::string ext = plat::LowerUtf8(file.extension());
     return ext == ".adx" || ext == ".afs" || ext == ".sfd";
 }
 
 bool IsJapaneseBank(const std::filesystem::path& pac, const std::filesystem::path& game_dir) {
-    if (LowerName(pac.filename()) != "bank3e.pac")
+    if (plat::LowerUtf8(pac.filename()) != "bank3e.pac")
         return false;
     const std::vector<float> clips = PcClips(pac);
     const std::vector<float> jp = DiscClips(game_dir / "files" / "SE_VOICE_J.mlt");

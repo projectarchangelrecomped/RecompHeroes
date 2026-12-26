@@ -1,6 +1,7 @@
 // User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
 #include <atomic>
 #include <aurora/recomp_bridge.h>
+#include "platform.h"
 #include "runtime.h"
 
 #ifdef _WIN32
@@ -693,7 +694,7 @@ void SettingsSave() {
     std::ofstream out(g_settings_path, std::ios::binary | std::ios::trunc);
     for (const std::string& l : lines)
         out << l << "\n";
-    Log("settings: saved %s", g_settings_path.string().c_str());
+    Log("settings: saved %s", plat::Utf8(g_settings_path).c_str());
 }
 
 static void MenuApply() {

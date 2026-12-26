@@ -26,6 +26,7 @@
 #include <sanitizer/tsan_interface.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -295,6 +296,51 @@ std::filesystem::path FstName(const std::string& name) {
         return std::filesystem::path(name);
     out.resize(out.size() - out_left);
     return std::filesystem::path(out);
+}
+
+namespace {
+// Bytes of the UTF-8 character at s[i], 0 if there is none.
+size_t Utf8Char(const std::string& s, size_t i) {
+    const auto c = (unsigned char)s[i];
+    const size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+    if (i + n > s.size())
+        return 0;
+    for (size_t k = 1; k < n; k++)
+        if (((unsigned char)s[i + k] & 0xC0) != 0x80)
+            return 0;
+    return n;
+}
+bool IsUtf8(const std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        const size_t n = Utf8Char(s, i);
+        if (n == 0)
+            return false;
+        i += n;
+    }
+    return true;
+}
+}  // namespace
+
+std::string Utf8(const std::filesystem::path& p) {
+    const std::string& raw = p.native();
+    if (IsUtf8(raw))
+        return raw;
+    std::string out;
+    for (size_t a = 0; a < raw.size();) {  // each folder may have its own encoding
+        const size_t b = std::min(raw.find('/', a), raw.size());
+        std::string part = raw.substr(a, b - a);
+        if (!IsUtf8(part))
+            part = FstName(part).native();
+        for (size_t i = 0; i < part.size();) {
+            const size_t n = Utf8Char(part, i);
+            out += n ? part.substr(i, n) : "\xEF\xBF\xBD";
+            i += std::max<size_t>(n, 1);
+        }
+        if (b < raw.size())
+            out += '/';
+        a = b + 1;
+    }
+    return out;
 }
 
 namespace {

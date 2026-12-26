@@ -572,7 +572,7 @@ bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
             std::filesystem::remove(tmp, ec);
     }
     if (!ok) {
-        Log("tarjeta: no se pudo guardar %s", g_card_path.string().c_str());
+        Log("tarjeta: no se pudo guardar %s", plat::Utf8(g_card_path).c_str());
         return false;
     }
     g_card_saved.store(ver, std::memory_order_release);
@@ -932,9 +932,9 @@ void DevicesInit() {
         if (FILE* f = plat::Fopen(g_card_path, "rb")) {
             std::fread(g_card.data(), 1, kCardSize, f);
             std::fclose(f);
-            Log("memory card A: %s", g_card_path.string().c_str());
+            Log("memory card A: %s", plat::Utf8(g_card_path).c_str());
         } else {
-            Log("memory card A: new card %s", g_card_path.string().c_str());
+            Log("memory card A: new card %s", plat::Utf8(g_card_path).c_str());
         }
     }
     for (auto& c : g_exi)

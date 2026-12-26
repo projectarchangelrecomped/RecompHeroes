@@ -240,7 +240,7 @@ void Work(Session& s) {
             if (s.stop)
                 return;
             if (!t->Open()) {
-                Log("previews: %s no se puede abrir (%d)", t->path.filename().string().c_str(), t->src.Error());
+                Log("previews: %s no se puede abrir (%d)", plat::Utf8(t->path.filename()).c_str(), t->src.Error());
                 return;
             }
         }
