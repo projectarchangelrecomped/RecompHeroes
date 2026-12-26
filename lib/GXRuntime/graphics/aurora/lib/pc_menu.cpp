@@ -508,6 +508,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       add(cheats, m.cheat_flyinf, T("Vuelo infinito"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
       add(cheats, m.cheat_spboost, T("Impulso infinito en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
       add(cheats, m.cheat_sptime, T("Tiempo infinito en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
+      add(cheats, m.cheat_keepkey, T("Conservar la llave de la fase especial"), T("La llave de la fase especial no se pierde al recibir un golpe ni al perder una vida. Al reiniciar la fase o salir de ella, sí."));
     }
     struct Section {
       const char* name;

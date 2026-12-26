@@ -355,6 +355,9 @@ namespace {
 // player table is set and it is not a title demo: InitDemoData 0x8001468C's caller sets MODESWITCH
 // flag 0x18 to 1, the menu host's Init 0x800A9ED4 clears it).
 void PlayerCheats() {
+    // Special Stage key (MODESWITCH +0x26: 0 = the team has it, 1 = not): a hit and a lost life do not take it
+    // away (config/recomp.ini [patch] 2 and 3). Restart, leaving the stage and entering the Special Stage still do.
+    g_ppc_patch_on[2] = g_ppc_patch_on[3] = g_settings.cheat_keepkey;
     if (!IsGuestRam(Read32(0x802AD070u)))
         return;
     const uint32_t ms = Read32(0x8042C180u);  // MODESWITCH*

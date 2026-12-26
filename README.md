@@ -90,7 +90,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Achievements:** RetroAchievements on or off, popup style and volume.
 
 ### Other tab
-- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, and endless boost and time in special stages.
+- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, endless boost and time in special stages, and keeping the special stage key after a hit or a lost life.
 - **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
 - **Fixes** for quirks of the original game, each one optional.
 - **JP Disc settings** (off by default): mouths, title logo and short voices of the Japanese version, all of them already on the disc.
