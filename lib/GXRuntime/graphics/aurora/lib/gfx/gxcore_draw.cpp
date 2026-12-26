@@ -1715,7 +1715,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     const auto prompt_key = [](uint64_t hash) -> uint64_t {
       return gxc::g_prompt_key ? gxc::g_prompt_key(hash, g_texHashFrame) : 0;
     };
-    content_hash ^= salt ^ prompt_key(texel_hash);
+    uint64_t prompt = prompt_key(texel_hash);  // 0: not a button prompt
+    content_hash ^= salt ^ prompt;
     // Only the palette entries the format can index: the menus load 256-entry TLUTs for C4
     // textures, and the 480 bytes past their 16 colours hold game data rewritten every frame
     // (OPTIONS / CHALLENGE screens re-decoded ~11 textures per frame, ~30 fps on slower PCs).
@@ -1740,7 +1741,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       if (now_hash != texel_hash) {
         memo.hash = now_hash;
         texel_hash = now_hash;
-        uint64_t h = now_hash ^ salt ^ prompt_key(now_hash);
+        prompt = prompt_key(now_hash);
+        uint64_t h = now_hash ^ salt ^ prompt;
         if (ci && has_tlut && tlut_data != nullptr) {
           const uint32_t max_entries = format == 8u ? 16u : format == 9u ? 256u : 16384u;
           h = XXH3_64bits_withSeed(
@@ -1750,6 +1752,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         it = g_textureCache.find(key);
       }
     }
+    if (plan.ui_2d)
+      gxc::note_ui_prompt(address, prompt != 0 ? texel_hash : 0);
     if (it != g_textureCache.end()) {
       ++g_textureCacheStats.hits;
       if (it->second)
@@ -1857,12 +1861,6 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       uint32_t up_w = width, up_h = height;
       bool own_replacement = false;  // our button art wins over texture packs
       std::vector<uint8_t>* hd_font_buf = nullptr;  // swapped back after the upload
-      if (gxc::g_texture_draw_scale != nullptr)
-      {
-        float shift_x = 0.f;
-        const float scale = gxc::g_texture_draw_scale(texel_hash, &shift_x);
-        gxc::set_ui_draw_scale(address, scale, shift_x);
-      }
       // HD font: the game's text atlas redrawn at 4x with our font (wins over texture packs). Any
       // level count: the subtitle shadow samples the same sheet with a mipmapped filter (the sheet
       // itself has one level), and must get the HD letters too.

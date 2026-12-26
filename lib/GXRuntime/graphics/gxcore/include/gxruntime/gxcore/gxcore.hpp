@@ -156,8 +156,10 @@ extern unsigned g_pack_texture_hits;
 // shift_x moves it horizontally, in units of its own on-screen width.
 using TextureDrawScaleFn = float (*)(std::uint64_t hash, float* shift_x);
 extern TextureDrawScaleFn g_texture_draw_scale;
-// Per guest texture address, recorded at decode time (render thread only).
-void set_ui_draw_scale(std::uint32_t address, float scale, float shift_x);
+// The button prompt a guest texture address holds (its texel hash, 0 = none), noted at every texture
+// lookup, cached or not; its size is asked for at each draw, as it follows the device in use (render
+// thread only).
+void note_ui_prompt(std::uint32_t address, std::uint64_t hash);
 float ui_draw_scale(std::uint32_t address, float* shift_x);
 
 // Loud-counter taxonomy for everything the slice does not implement yet.

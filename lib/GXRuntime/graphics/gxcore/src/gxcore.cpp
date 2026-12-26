@@ -213,23 +213,20 @@ HdFontAtlasFn g_hd_font_atlas = nullptr;
 HdFontCellsFn g_hd_font_cells = nullptr;
 TextureDrawScaleFn g_texture_draw_scale = nullptr;
 namespace {
-std::unordered_map<std::uint32_t, std::pair<float, float>> g_ui_draw_scales;
+std::unordered_map<std::uint32_t, std::uint64_t> g_ui_prompts;  // texture address -> prompt
 }
-void set_ui_draw_scale(std::uint32_t address, float scale, float shift_x) {
-  if (scale == 1.f && shift_x == 0.f)
-    g_ui_draw_scales.erase(address);
-  else
-    g_ui_draw_scales[address] = {scale, shift_x};
+void note_ui_prompt(std::uint32_t address, std::uint64_t hash) {
+  if (hash != 0u)
+    g_ui_prompts[address] = hash;
+  else if (!g_ui_prompts.empty())
+    g_ui_prompts.erase(address);
 }
 float ui_draw_scale(std::uint32_t address, float* shift_x) {
   *shift_x = 0.f;
-  if (g_ui_draw_scales.empty())
+  if (g_ui_prompts.empty() || g_texture_draw_scale == nullptr)
     return 1.f;
-  const auto it = g_ui_draw_scales.find(address);
-  if (it == g_ui_draw_scales.end())
-    return 1.f;
-  *shift_x = it->second.second;
-  return it->second.first;
+  const auto it = g_ui_prompts.find(address);
+  return it == g_ui_prompts.end() ? 1.f : g_texture_draw_scale(it->second, shift_x);
 }
 std::atomic_uint g_texture_replace_generation = 0;
 PromptKeyFn g_prompt_key = nullptr;
