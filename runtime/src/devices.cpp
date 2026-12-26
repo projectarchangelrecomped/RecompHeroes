@@ -1113,13 +1113,14 @@ void GxTagRenderTexture(bool on) {
 }
 
 
-// XF 0x104B = stage HUD sprite draws (the game's HUD sprite routine). Live FIFO only.
-void GxTagHud(bool on) {
+// XF 0x104B = 1: stage HUD sprite draws (the game's HUD sprite routine); 2: the stage loading screen's
+// (TObjStageTitle). Live FIFO only.
+void GxTagHud(uint32_t kind) {
     if (!FifoLinked())
         return;
     GatherWrite(0x10, 1);
     GatherWrite(0x104Bu, 4);
-    GatherWrite(on ? 1u : 0u, 4);
+    GatherWrite(kind, 4);
 }
 
 }  // namespace sh

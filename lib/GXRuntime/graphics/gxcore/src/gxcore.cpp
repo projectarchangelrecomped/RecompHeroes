@@ -2048,8 +2048,10 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // laid out as the HUD even during the goal / results screen's plain 4:3 (chain score popups
         // still up or ending there, #49).
         const std::uint32_t xf_hud_reg = 0x104Bu - 0x1018u;
-        const bool hud_sprite = g_hud_sprite_wide && (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u &&
-                                draw.xf_regs[xf_hud_reg] != 0u;
+        const std::uint32_t hud_tag =
+            (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u ? draw.xf_regs[xf_hud_reg] : 0u;
+        const bool hud_sprite = g_hud_sprite_wide && hud_tag == 1u;
+        const bool stage_card = hud_tag == 2u;  // the stage loading screen (TObjStageTitle)
         const bool hud_ws = g_hud_widescreen || hud_sprite;
         const bool force_4x3 = g_hud_force_4x3 && !hud_sprite;
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
@@ -2062,7 +2064,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           s_world_time = hud_now;
         }
         bool loading_screen =
-            g_stage_active && hud_now - s_world_time > std::chrono::milliseconds(300);
+            stage_card || (g_stage_active && hud_now - s_world_time > std::chrono::milliseconds(300));
         // The loading overlay stays up while the stage is revealed behind it (world drawn
         // again): textures drawn on the pure loading screen keep its mapping while in use.
         static std::unordered_map<std::uint64_t, std::chrono::steady_clock::time_point> s_loading_tex;
@@ -2178,7 +2180,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           const double ft = std::chrono::duration<double>(std::chrono::steady_clock::now() - f0).count();
           static FILE* ff = std::fopen("flag_log.txt", "w");
           if (ff != nullptr && ft >= std::atof(s_fl) && ft <= std::atof(s_fl) + 30.0)
-            std::fprintf(ff, "%u %.3f ls=%d ps=%d pc=%u pp=%u tl=%d hw=%d tex=%08X %ux%u x[%.3f,%.3f] y[%.3f,%.3f]%c", g_hud_frame, ft,
+            std::fprintf(ff, "%u %.3f tag=%u ls=%d ps=%d pc=%u pp=%u tl=%d hw=%d tex=%08X %ux%u x[%.3f,%.3f] y[%.3f,%.3f]%c", g_hud_frame, ft, hud_tag,
                          loading_screen ? 1 : 0, panel_screen ? 1 : 0, s_panel_cur, s_panel_prev, text_line ? 1 : 0,
                          hud_ws ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);

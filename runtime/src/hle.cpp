@@ -631,10 +631,20 @@ PPC_EXTERN_FUNC(sub_8016E840_orig);
 void wrap_fn_8016E840(PPCContext& ctx, uint8_t* base) {
     static int s_depth = 0;
     if (s_depth++ == 0)
-        sh::GxTagHud(true);
+        sh::GxTagHud(1u);
     sub_8016E840_orig(ctx, base);
     if (--s_depth == 0)
-        sh::GxTagHud(false);
+        sh::GxTagHud(0u);
+}
+
+// Stage loading screen (TObjStageTitle::Disp, fn_8012DAD8, config/recomp.ini [wrap]): its draws are
+// tagged, so gxcore lays them out as that screen (4:3, centred) from the first to the last one.
+// Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
+PPC_EXTERN_FUNC(sub_8012DAD8_orig);
+void wrap_fn_8012DAD8(PPCContext& ctx, uint8_t* base) {
+    sh::GxTagHud(2u);
+    sub_8012DAD8_orig(ctx, base);
+    sh::GxTagHud(0u);
 }
 
 // Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything

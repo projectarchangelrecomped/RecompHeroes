@@ -1335,10 +1335,13 @@ blended as 3D by frame interpolation, their letters jumbled in the in-between im
 In levels (and their loading screen) side elements are anchored to the window
 edge without stretching, also panels touching one edge (loading screen side panels
 with zigzag borders, team emblems on them).
-Stage loading screen (a stage is active but no 3D world has been drawn lately): its
-layout stays 4:3 and centred (animated team emblems, zigzag panels, band tiles);
-panels touching one edge are continued to the window edge with their outermost
-texel column instead of being stretched or shifted.
+Stage loading screen: its layout stays 4:3 and centred (animated team emblems, zigzag
+panels, band tiles); panels touching one edge are continued to the window edge with
+their outermost texel column instead of being stretched or shifted.
+Its draws are tagged by the game's own object (TObjStageTitle::Disp fn_8012DAD8, wrap in
+hle.cpp, XF 0x104B = 2). It used to be guessed (a stage module is loaded and no 3D world for
+300 ms): the screen is up before the module is read, and a menu's 3D team can be drawn less
+than 300 ms before, so its first frames now and then sent an emblem to the window edge.
 ```
 
 ## gxcore cached normals
