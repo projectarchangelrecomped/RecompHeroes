@@ -100,6 +100,9 @@ struct Entry {
     // reads. 0: none.
     std::uint64_t fp16 = 0, fp48 = 0;
     Pose pose{};             // its position matrix rows and projection[3][3] (record_plan)
+    // How far it moved in the world since the copy it paired with (pair_frames, copies of a tagged object only).
+    float step[3] = {};
+    bool stepped = false;
     gxc::DrawPlan plan;
     gxc::EfbCopyCommand cmd{};
     aurora::gfx::gxcore::Capture* cap = nullptr;  // its draw commands, for the in-between presents
@@ -1001,6 +1004,7 @@ void assign_ids(Frame& f) {
         Entry& e = f.e[i];
         e.oid = 0;
         e.ord = 0;
+        e.stepped = false;
         if (e.copy || !e.blend || e.plan.obj_atomic == 0u)
             continue;
         e.oid = (std::uint64_t(e.plan.obj_atomic) << 32) | e.plan.obj_inst;
@@ -1063,6 +1067,7 @@ void pair_frames() {
     // hundreds of units away: a piece flying across the screen in the in-between images (#70).
     static std::vector<int> pick;
     pick.assign(g_cur->n, -1);
+    constexpr float kSeqSlack = 2.f;  // units a draw in sequence may be farther than the nearest one and still win
     // Tagged draws (the game said which object they are): each takes the previous draw of its object
     // (same oid and ord), or none (absent then: a blinking ring, a new object). Never another copy of
     // its mesh, and no untagged draw takes theirs. Same instance with another mesh (a laser segment's
@@ -1108,8 +1113,13 @@ void pair_frames() {
         }
         // An object's draws of one mesh (oid and key): its copies when there are several, in either frame
         // (an atomic drawn more than once without an instance: a shared model placed from a local vector).
-        // Their order is no identity (one copy culled or blinking shifts the rest): the nearest one.
-        // Chained per group in draw order (s_grp_next), counted per frame (n_prev / n_cur).
+        // Their order is no identity (one copy culled or blinking shifts the rest): the nearest one. With as
+        // many copies as before, the one in the same place of the order when about as near (kSeqSlack, as
+        // for untagged draws below) and none stands exactly there (a still row, one end leaving the picture as
+        // the other comes in): layers 0.1 units apart (a digit and its shadow in the enemies' life balloon)
+        // coming at the camera took each other's place and swapped depth in the in-between images.
+        // Chained per group in draw order (s_grp_next), counted per frame (n_prev / n_cur). Their place in the
+        // group counted from its end (s_prev_at / s_cur_at): ord counts the object's other meshes too.
         static IdTable prev_grp, cur_grp;
         static std::vector<int> s_grp_next;
         prev_grp.reset(g_prev->n);
@@ -1119,6 +1129,11 @@ void pair_frames() {
         static std::vector<std::uint32_t> n_prev, n_cur;
         n_prev.assign(prev_grp.k.size(), 0);
         n_cur.assign(cur_grp.k.size(), 0);
+        static std::vector<int> s_cur_next;  // the same chain over this frame's draws
+        s_cur_next.assign(g_cur->n, -1);
+        static std::vector<std::uint32_t> s_prev_at, s_cur_at;
+        s_prev_at.resize(g_prev->n);
+        s_cur_at.resize(g_cur->n);
         for (std::size_t j = g_prev->n; j-- > 0;) {
             const Entry& q = g_prev->e[j];
             if (q.oid == 0)
@@ -1128,15 +1143,295 @@ void pair_frames() {
             s_grp_next[j] = prev_grp.k[h] != 0 ? static_cast<int>(prev_grp.v[h]) : -1;
             prev_grp.k[h] = gk;
             prev_grp.v[h] = static_cast<std::uint32_t>(j);
-            ++n_prev[h];
+            s_prev_at[j] = n_prev[h]++;
         }
-        for (std::size_t i = 0; i < g_cur->n; ++i)
+        for (std::size_t i = g_cur->n; i-- > 0;)
             if (const Entry& e = g_cur->e[i]; e.oid != 0) {
                 const std::uint64_t gk = grp_key(e);
                 const std::size_t h = cur_grp.slot(gk);
+                s_cur_next[i] = cur_grp.k[h] != 0 ? static_cast<int>(cur_grp.v[h]) : -1;
                 cur_grp.k[h] = gk;
-                ++n_cur[h];
+                cur_grp.v[h] = static_cast<std::uint32_t>(i);
+                s_cur_at[i] = n_cur[h]++;
             }
+        // How a small group moved. When each copy is where its own last step takes it, twice as near as to any
+        // other's, their order names them (two riders passing by each other swapped pieces for a frame or two).
+        // The nearest copy is looked for where the previous ones would be standing still in the world; copies
+        // carried by a character (the jets of Shadow's two shoes) move each frame about what separates them, and
+        // each took the other's place: a jet crossed to the other foot in the in-between images. As many copies as
+        // before, none still, and no two grew apart or closer by over half of what separates them (layers of one
+        // thing, under kSeqSlack apart, aside), or turning too fast for that: their order names them.
+        // A moving row that lost one end and won the other looks the same; how each copy was moving tells them
+        // apart (Entry::step): when the others' places plus their last step fit twice as well, and they moved less
+        // that way, the nearest to those (kWayMoved). Without the second condition a row paired one place off once
+        // kept its wrong step, which made the next frame fit one place off again, for good. With no step known
+        // yet, one standing where another one stood (within a tenth of its own step) is enough. Otherwise, the
+        // nearest one, seen from the camera if they follow it.
+        enum Way : std::uint8_t { kWayNone, kWayStill, kWayOrder, kWayMoved, kWayCamera };
+        static std::vector<std::uint8_t> s_way;
+        s_way.assign(prev_grp.k.size(), kWayNone);
+        const auto moving_on = [&](int j, float tj[3]) {  // where it would be after one more step like its last
+            predicted(j, tj);
+            const Entry& q = g_prev->e[j];
+            if (!q.stepped)
+                return;
+            for (int r = 0; r < 3; ++r)
+                tj[r] += g_cam_ok && !q.apart ? g_cam.m[r][0] * q.step[0] + g_cam.m[r][1] * q.step[1] + g_cam.m[r][2] * q.step[2]
+                                              : q.step[r];
+        };
+        // Pairs settled for the whole group before its draws choose one by one (s_early): in draw order, a copy
+        // passing by a still one took its partner, and the one coming in at the head of a row, the next one's.
+        constexpr int kAlone = -2;  // no partner at all
+        static std::vector<int> s_early;
+        s_early.assign(g_cur->n, -1);
+        const auto settle = [&](int i, int j) {
+            s_early[i] = j;
+            used[j] = 1;
+        };
+        const auto settle_still = [&](std::size_t hp, std::size_t hc) {  // each standing exactly where one stood
+            const int head = static_cast<int>(prev_grp.v[hp]);
+            int from = head;  // still rows keep their order: the next one is most likely the next one's
+            bool any = false;
+            int missed = 0;   // many in a row stand nowhere: the group moves, no need to try them all
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i]) {
+                float t[3], tj[3];
+                translation(g_cur->e[i].pose, t);
+                const auto stands = [&](int j) {
+                    predicted(j, tj);
+                    return !used[j] && dist2(t, tj) <= 1e-4f;
+                };
+                int j = from;
+                while (j >= 0 && !stands(j))
+                    j = s_grp_next[j];
+                if (j < 0)
+                    for (j = head; j != from && !stands(j);)
+                        j = s_grp_next[j];
+                if (j < 0 || (j == from && !stands(j))) {
+                    if (++missed > 32)
+                        break;
+                    continue;
+                }
+                missed = 0;
+                settle(i, j);
+                any = true;
+                from = s_grp_next[j] >= 0 ? s_grp_next[j] : head;
+            }
+            return any;
+        };
+        constexpr std::uint32_t kSmall = 64;
+        // The rest settled, one that came in must not take the partner of one that went out somewhere else: it
+        // crossed from there in the in-between images. None left could have come: not by its own last step, nor
+        // starting off within the gap to the nearest other one.
+        const auto settle_alone = [&](std::size_t hp, std::size_t hc) {
+            constexpr float kStart = 40.f;  // units in a frame, the fastest runs included (camera_orbits)
+            if (n_prev[hp] > kSmall || n_cur[hc] > kSmall)
+                return;
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i]) {
+                if (s_early[i] >= 0)
+                    continue;
+                float t[3], to[3];
+                translation(g_cur->e[i].pose, t);
+                float gap2 = kStart * kStart;
+                for (int q = static_cast<int>(cur_grp.v[hc]); q >= 0; q = s_cur_next[q]) {
+                    translation(g_cur->e[q].pose, to);
+                    if (const float d = dist2(t, to); d > kSeqSlack * kSeqSlack)
+                        gap2 = std::min(gap2, d);
+                }
+                bool alone = true;
+                for (int j = static_cast<int>(prev_grp.v[hp]); j >= 0 && alone; j = s_grp_next[j]) {
+                    if (used[j])
+                        continue;
+                    const Entry& q = g_prev->e[j];
+                    moving_on(j, to);
+                    const float d2 = dist2(t, to);
+                    const float reach = 2.f * std::hypot(q.step[0], q.step[1], q.step[2]) + kSeqSlack;
+                    alone = q.stepped && d2 > gap2 && d2 > reach * reach;
+                }
+                if (alone)
+                    s_early[i] = kAlone;
+            }
+        };
+        const auto group_way = [&](std::size_t hp, std::size_t hc) -> Way {
+            const std::uint32_t np = n_prev[hp], nc = n_cur[hc];
+            if (np > kSmall || nc > kSmall)
+                return kWayStill;
+            // still in the world, still for the camera, one more step on, now
+            float was[kSmall][3], seen[kSmall][3], next[kSmall][3], now[kSmall][3];
+            int pj[kSmall], ci[kSmall];
+            std::uint32_t p = 0, c = 0, known = 0;
+            for (int j = static_cast<int>(prev_grp.v[hp]); j >= 0; j = s_grp_next[j], ++p) {
+                predicted(j, was[p]);
+                translation(g_prev->e[j].pose, seen[p]);
+                moving_on(j, next[p]);
+                known += g_prev->e[j].stepped ? 1u : 0u;
+                pj[p] = j;
+            }
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i], ++c) {
+                translation(g_cur->e[i].pose, now[c]);
+                ci[c] = i;
+            }
+            const auto nearest = [](const float (&at)[3], const float (&from)[kSmall][3], std::uint32_t n) {
+                std::uint32_t b = 0;
+                for (std::uint32_t q = 1; q < n; ++q)
+                    if (dist2(at, from[q]) < dist2(at, from[b]))
+                        b = q;
+                return b;
+            };
+            const auto nearest2 = [&](const float (&at)[3], const float (&from)[kSmall][3]) {
+                float d = dist2(at, from[0]);
+                for (std::uint32_t q = 1; q < p; ++q)
+                    d = std::min(d, dist2(at, from[q]));
+                return d;
+            };
+            // Those that are each other's nearest, one more step on.
+            const auto settle_near = [&] {
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    if (s_early[ci[k]] >= 0)
+                        continue;
+                    const std::uint32_t q = nearest(now[k], next, p);
+                    if (!used[pj[q]] && nearest(next[q], now, c) == k)
+                        settle(ci[k], pj[q]);
+                }
+                settle_alone(hp, hc);
+            };
+            const bool steps = p == c && 2 * known >= c;
+            // Drawn twice at one place (a second layer): either one is the other's partner just as well.
+            const auto same_place = [&](std::uint32_t k, std::uint32_t q) {
+                return dist2(was[k], was[q]) <= 1e-4f && dist2(next[k], next[q]) <= 1e-4f;
+            };
+            bool own_way = p == c && known == c;
+            for (std::uint32_t k = 0; k < c && own_way; ++k) {
+                const float o = dist2(now[k], next[k]);
+                for (std::uint32_t q = 0; q < p && own_way; ++q)
+                    own_way = q == k || o <= 0.25f * dist2(now[k], next[q]) || same_place(k, q);
+            }
+            if (own_way)
+                return kWayOrder;
+            std::uint32_t standing = 0;  // exactly where another one stood
+            float by_world = 0.f, by_camera = 0.f, by_next = 0.f, near2[kSmall], to_seen[kSmall], to_next[kSmall];
+            float worst_world = 0.f, worst_camera = 0.f, worst_next = 0.f;
+            for (std::uint32_t k = 0; k < c; ++k) {
+                near2[k] = nearest2(now[k], was);
+                if (near2[k] <= 1e-4f) {
+                    if (!steps || dist2(now[k], was[k]) <= 1e-4f)
+                        return kWayStill;
+                    ++standing;
+                }
+                const auto add = [](float& sum, float& worst, float d2) {
+                    const float d = std::sqrt(d2);
+                    sum += d;
+                    worst = std::max(worst, d);
+                };
+                add(by_world, worst_world, near2[k]);
+                add(by_camera, worst_camera, to_seen[k] = nearest2(now[k], seen));
+                add(by_next, worst_next, to_next[k] = nearest2(now[k], next));
+            }
+            // A still row, one out at one end and one in at the other, one frame after another as the camera goes by.
+            if (c > 2 && 2 * standing >= c)
+                return kWayStill;
+            const bool still = standing != 0;
+            bool named = p == c;
+            float step[kSmall][3];
+            for (std::uint32_t k = 0; k < c && named; ++k) {
+                for (int r = 0; r < 3; ++r)
+                    step[k][r] = now[k][r] - was[k][r];
+                for (std::uint32_t q = 0; q < k && named; ++q)
+                    if (const float apart2 = std::min(dist2(now[k], now[q]), dist2(was[k], was[q])); apart2 > kSeqSlack * kSeqSlack)
+                        named = dist2(step[k], step[q]) <= 0.25f * apart2;
+            }
+            if (named && steps && c < 3)  // one fit alone proves no row: two copies starting off suddenly look like it
+                return still ? kWayStill : kWayOrder;
+            if (named && steps) {
+                float own = 0.f, other = 0.f, own_max = 0.f, other_max = -1.f;
+                std::uint32_t to[kSmall], in = 0;  // in: the worst fit, the one that came in
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    to[k] = nearest(now[k], next, p);
+                    const float o = std::sqrt(dist2(now[k], next[k])), n = std::sqrt(dist2(now[k], next[to[k]]));
+                    own += o;
+                    other += n;
+                    own_max = std::max(own_max, o);
+                    if (n > other_max) {
+                        other_max = n;
+                        in = k;
+                    }
+                }
+                float by_order = 0.f, by_step = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k)
+                    if (k != in) {
+                        by_order += std::sqrt(dist2(now[k], was[k]));
+                        by_step += std::sqrt(dist2(now[k], was[to[k]]));
+                    }
+                // known < c: one came in the frame before as well. The shorter way brings one in every two frames
+                // at most, so it is the whole row that moves, about a gap a frame: paired one place off, it stayed so.
+                if (known < c || !(other - other_max < 0.5f * (own - own_max)) || !(by_step < by_order))
+                    return kWayOrder;
+                settle_near();
+                return kWayMoved;
+            }
+            if (still)
+                return kWayStill;
+            // Turning too fast to be told one by one (the 20 hearts around Amy's spinning hammer, some 40 degrees a frame): their
+            // order, unless those nearest to where their last step takes them fit twice as well. One far off its own
+            // is another one in its place.
+            if (steps && c > 3) {
+                float off[kSmall], sorted[kSmall], own = 0.f, own_max = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    sorted[k] = off[k] = std::sqrt(dist2(now[k], next[k]));
+                    own += off[k];
+                    own_max = std::max(own_max, off[k]);
+                }
+                if (own - own_max < 2.f * (by_next - worst_next)) {
+                    float* const middle = sorted + (c - 1) / 2;
+                    std::nth_element(sorted, middle, sorted + c);
+                    const float limit = 3.f * *middle + kSeqSlack;
+                    if (own_max <= limit)
+                        return kWayOrder;
+                    for (std::uint32_t k = 0; k < c; ++k)
+                        if (off[k] <= limit)
+                            settle(ci[k], pj[k]);
+                    settle_near();
+                    return kWayMoved;
+                }
+            }
+            // Some more or some less than before, moving: the nearest both ways, one more step on, unless those steps
+            // tell less than their places. In draw order, one coming in at the head took the next one's partner, and
+            // so on down the row. Without the worst fits, as many as came in and one more.
+            if (p != c && 2 * known >= p) {
+                const std::uint32_t kept = std::max(std::min(p, c), 2u) - 1;
+                const auto best = [&](const float (&d2)[kSmall]) {
+                    float d[kSmall], sum = 0.f;
+                    std::copy_n(d2, c, d);
+                    std::sort(d, d + c);
+                    for (std::uint32_t k = 0; k < kept; ++k)
+                        sum += std::sqrt(d[k]);
+                    return sum;
+                };
+                const float by_steps = best(to_next);
+                if (by_steps <= best(near2) && by_steps < best(to_seen)) {
+                    settle_near();
+                    return kWayMoved;
+                }
+            }
+            for (std::uint32_t k = 0; k < c && named; ++k)
+                if (const float far2 = dist2(now[k], was[k]); far2 > 4.f * kSeqSlack * kSeqSlack && near2[k] <= 0.01f * far2)
+                    named = false;
+            if (named)
+                return kWayOrder;
+            if (by_camera < 0.5f * by_world)
+                return kWayCamera;
+            // No step known yet (just come in, or a camera cut): the same, with the places they had.
+            if (p == c && !steps) {
+                float own = 0.f, own_max = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    const float o = std::sqrt(dist2(now[k], was[k]));
+                    own += o;
+                    own_max = std::max(own_max, o);
+                }
+                if (own - own_max < 2.f * (by_world - worst_world))
+                    return kWayOrder;
+            }
+            return kWayStill;
+        };
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             Entry& e = g_cur->e[i];
             e.idm = -1;
@@ -1145,24 +1440,50 @@ void pair_frames() {
             const std::uint64_t gk = grp_key(e);
             if (const std::size_t hg = prev_grp.slot(gk);
                 prev_grp.k[hg] != 0 && (n_prev[hg] > 1 || n_cur[cur_grp.slot(gk)] > 1)) {
+                const std::size_t hc = cur_grp.slot(gk);
+                if (s_way[hg] == kWayNone) {
+                    s_way[hg] = group_way(hg, hc);
+                    if (s_way[hg] == kWayStill && settle_still(hg, hc))
+                        settle_alone(hg, hc);
+                }
+                if (s_early[i] == kAlone)
+                    continue;
+                const std::uint8_t way = s_way[hg];
                 float t[3];
                 translation(e.pose, t);
-                int best = -1;
-                float best_d = 0.f;
-                for (int j = static_cast<int>(prev_grp.v[hg]); j >= 0; j = s_grp_next[j]) {
+                int best = s_early[i], seq = -1;
+                float best_d = 0.f, seq_d = 0.f;
+                for (int j = best >= 0 ? -1 : static_cast<int>(prev_grp.v[hg]); j >= 0; j = s_grp_next[j]) {
                     if (used[j])
                         continue;
                     float tj[3];
-                    predicted(j, tj);
+                    if (way == kWayCamera)
+                        translation(g_prev->e[j].pose, tj);
+                    else if (way == kWayMoved)
+                        moving_on(j, tj);
+                    else
+                        predicted(j, tj);
                     const float d = dist2(t, tj);
+                    if (s_prev_at[j] == s_cur_at[i]) {
+                        seq = j;
+                        seq_d = d;
+                    }
                     if (best < 0 || d < best_d) {
                         best = j;
                         best_d = d;
                     }
                 }
+                if (seq >= 0 && (way == kWayOrder || (best_d > 1e-4f && n_prev[hg] == n_cur[hc] &&
+                                                      std::sqrt(seq_d) <= std::sqrt(best_d) + kSeqSlack)))
+                    best = seq;
                 if (best >= 0) {
                     pick[i] = best;
                     used[best] = 1;
+                    float from[3];
+                    predicted(best, from);
+                    for (int r = 0; r < 3; ++r)
+                        e.step[r] = t[r] - from[r];
+                    e.stepped = true;
                 }
                 continue;
             }
@@ -1267,7 +1588,6 @@ void pair_frames() {
     // copy of him, event 313) had each copy's pieces take the other copy's: in the in-between images
     // the two swapped depth and the dark one covered the body (the body blinking). The draw in
     // sequence wins when it is about as near as the nearest one (kSeqSlack units more at most).
-    constexpr float kSeqSlack = 2.f;
     std::ptrdiff_t seq_off = 0;
     for (std::size_t i = 0; i < g_cur->n; ++i) {
         Entry& e = g_cur->e[i];
@@ -1618,6 +1938,9 @@ void pair_frames() {
                            (screw_of(g_cam).angle > 0.5f ||
                             std::hypot(g_cam.m[0][3], g_cam.m[1][3], g_cam.m[2][3]) > g_snap_dist);
     g_snap_frame = most(jumps) || (turns && most(cuts) && !camera_orbits()) || elsewhere;
+    if (g_snap_frame)  // motion across a cut is none: the next frame's groups start with no step known
+        for (std::size_t i = 0; i < g_cur->n; ++i)
+            g_cur->e[i].stepped = false;
     // SH_INTERP_JLOG=1 (tests): interp_jumps.log, geometry that would jump in the in-between images.
     //  crack: draws with the same latest matrices blending from different previous ones (pieces of
     //         one object drawn apart);
@@ -2245,8 +2568,12 @@ std::uint32_t tex_mode(const Entry& e, const gxc::DrawPlan& q, std::uint32_t g) 
     const auto& tx = e.plan.textures[map];
     const std::uint32_t wrap = tx.valid ? tx.mode0 : e.plan.tex_mode0;
     const std::uint32_t mode = kTxLerp | (wrap & 3u) * kTxWrapS | (wrap >> 2 & 3u) * kTxWrapT;
-    if (gen.sourcerow != 0)
+    if (gen.sourcerow != 0) {
+        for (int r = 0; r < 2; ++r)  // no repeat to go round: a jump is its animation starting again, no motion
+            if ((wrap >> 2 * r & 3u) == 0u && std::fabs(tb[r][3] - ta[r][3]) > 0.5f)
+                return kTxLatest;
         return mode;
+    }
     if ((wrap & 15u) == 0u) {  // one image on a surface: another one now, or thrown elsewhere, is no motion
         if (tx.valid && q.textures[map].valid && tx.address != q.textures[map].address)
             return kTxLatest;

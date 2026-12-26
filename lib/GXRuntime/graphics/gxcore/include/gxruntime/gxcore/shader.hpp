@@ -511,7 +511,7 @@ struct DrawPlan {
   // path): frame interpolation never blends it (#96).
   bool flat_text = false;
   bool particles = false;  // a particle run joined by gxcore (gxcore.cpp particle_safe)
-  // A run with pieces on other matrices than its own (moved into its space): its matrix is the first
+  // A run with pieces standing elsewhere than its first (moved into its space): its matrix is the first
   // piece's, not the run's motion (frame interpolation moves it with the camera only).
   bool particles_mixed = false;
   // Which object this draw is (XF 0x104C/0x104D, the runtime's sh::GxTagObject): the atomic drawn and

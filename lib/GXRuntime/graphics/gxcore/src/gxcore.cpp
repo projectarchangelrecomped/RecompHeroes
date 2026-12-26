@@ -3144,6 +3144,7 @@ namespace {
 // one draw. The run keeps the first draw's matrix, so frame interpolation still moves it with the
 // camera.
 constexpr std::uint32_t kTinyMaxVerts = 32;
+constexpr float kRunSamePoint = 0.01f;  // pieces this near stand at the run's own point (rounding of the matrices)
 bool particle_safe(const DrawPlan& p) {
   if (!p.ok || p.ui_2d || p.opt_role != kOptNone || p.sub_pass != 0u || p.flat_text ||
       p.vertex_count == 0u || p.vertex_count > kTinyMaxVerts ||
@@ -3504,7 +3505,18 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
         ok = false;
         break;
       }
-      moved = true;
+      // An object's piece turned about the run's own point (the enemies' life disc, one slice drawn turned 11
+      // times): one body, the run's matrix moves it. Any other piece makes the run a mixed one.
+      bool one_body = plan.obj_atomic != 0u;
+      for (int r = 0; r < 3; ++r)
+        one_body = one_body && std::fabs(m[r][3] - self->merge_m_[r][3]) <= kRunSamePoint;
+      moved |= !one_body;
+      // An object's own piece standing elsewhere (the second digit of an enemy's life) stays a draw while
+      // interpolating: interp finds it by its object. Joined, both digits stepped at 60 Hz over a smooth disc.
+      if (moved && plan.obj_atomic != 0u && g_interp_no_merge_3d) {
+        ok = false;
+        break;
+      }
       const float x = out[0], y = out[1], z = out[2];
       float w[3];
       for (int r = 0; r < 3; ++r)

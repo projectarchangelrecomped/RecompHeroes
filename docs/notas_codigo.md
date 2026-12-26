@@ -1101,6 +1101,44 @@ An object drawing one mesh more than once (oid and key repeated in either frame:
 several times without an instance, a shared model placed from a local vector) has copies whose
 order is no identity: one culled or blinking shifted the rest onto the wrong copy. Those take
 the nearest previous draw of their oid and key (where the camera's motion puts it).
+Twins one layer apart are the exception (the enemies' life balloon: the number and its shadow are one mesh
+0.1 units apart, nearer than what the enemy moves in a frame): the nearest was the other layer's. The copy with
+the same order wins when it fits about as well (kSeqSlack) and both frames drew the same number of copies.
+Copies carried by a character are the other one (the jets of Shadow's two shoes: one atomic drawn twice, 4 units
+apart, moving as much each frame): each took the other's place and crossed to the other foot above 60 FPS.
+group_way looks at the group as a whole (64 copies at most): each copy where its own last step takes it, twice as near as
+to any other's -> their order names them (two riders passing by each other, bobsleigh; a copy drawn twice at one place,
+two layers, does not count as another one: the four draws of a rider's two pieces crossed for a frame). If not: as many copies as before, none still, no two farther
+apart or nearer by over half of what separates them (layers under 2 units apart aside) -> their order names them
+(kWayOrder). A moving row that loses one end and wins the other passes that test too: each copy keeps its last step
+(Entry::step), and when the others' places plus their steps fit twice as well and are a shorter way, the nearest to
+those wins (kWayMoved; from 3 copies on, one fit alone proves nothing). One coming in two frames running means that the
+whole row moves about a gap a frame: their order. Unless half of them or more stand exactly where one stood: a still row
+the camera goes along, one out and one in every frame (paired by order, all of it slid one gap, for as long as that
+went on). A row that moves exactly one gap a frame looks the same and is taken as still. Always the shorter way: a row
+paired one place off once keeps a wrong step that fits one place off again, frame after frame (22 pieces of Mystic
+Mansion, Team Rose). Some more or some less copies than before, all moving: also
+kWayMoved when their last steps tell at least as much as their places, without the worst fits (as many as came in and
+one more): one coming in at the head took the next one's partner, and so on down the row (enemies appearing by twos).
+Copies turning fast (the 20 hearts around Amy's spinning hammer, TObjEffTornado, some 40 degrees a frame) are neither sure one by one nor keep
+their distances: from 4 copies on their order names them too, unless the nearest to where their last steps take them fit
+twice as well in all; one far off its own (over three times the middle one) is another one in its place and is left to
+the rules below. With no step known yet (just come in, a camera cut), the same with the places they had. Nearest first,
+pieces swapped in the first frame and their wrong steps kept them so for some frames more.
+Before the draws of a group choose one by one, in draw order, the sure pairs are settled: those standing exactly where
+one stood (settle_still: a moving copy passing by a still one took its partner, bobsleigh) and, in kWayMoved, those
+nearest to each other both ways. Then the ones left that no partner left over could have become (settle_alone: beyond
+the gap to their nearest neighbour, 40 units and twice that one's last step) take none (kAlone): the one left over went
+out somewhere else, and the new one crossed from there (Mystic Mansion). After a camera cut no step is known.
+Not covered, one frame each: two copies in a moving row, one out and one in; two moving copies that swap their draw
+order; rows of over 64 moving more than half a gap a frame.
+Copies that follow the camera, one of them gone or new, take the nearest as the camera saw it (kWayCamera).
+Small draws joined into one run (gxcore, particle_safe) pair as one body when every piece sits on the run's own
+point, only turned (the balloon's yellow disc, a slice drawn 11 times: kRunSamePoint). A run with pieces standing
+elsewhere, or of an ownerless particle, has no single motion and stays unpaired (particles_mixed). Marked mixed, the
+disc was drawn at its latest place inside a blended balloon that covered it: white balloons above 60 FPS. While
+interpolating, an object's own piece standing elsewhere stays a draw of its own (the two digits of an enemy's life:
+joined, they stepped at 60 Hz over a smooth disc).
 assign_ids runs on the present thread (pair_frames), once per frame; interp.log "tags:"
 gives the coverage.
 ```
