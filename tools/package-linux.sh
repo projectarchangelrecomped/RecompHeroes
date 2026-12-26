@@ -39,7 +39,9 @@ Primera vez: ejecuta ./SonicHeroes y elige tu imagen de disco de Sonic Heroes US
 (también vale SH_DISC=/ruta/al/disco.iso ./SonicHeroes o dejar la imagen junto al ejecutable).
 Los datos se copian a game/ junto al ejecutable. No se incluyen los datos del juego.
 
-Requisitos: CPU con AVX2, GPU con Vulkan (Mesa o driver propietario), SDL usa X11 o Wayland.
+Requisitos: @CPU@, GPU con Vulkan (Mesa o driver propietario), SDL usa X11 o Wayland.
+Controles: mando (SDL) o teclado: WASD = stick, J = A, K = B, U = X, I = Y, Enter = Start, Q/E/R = Z/L/R.
+Esc o Enter = pausa. Ratón en las fases: Opciones PC > Controles > Ratón (apagado de fábrica).
 Ajustes: SonicHeroes.ini (se crea al arrancar) u Opciones PC (menu Options del juego o pausa > Opciones).
 Partidas: saves/. Caché de shaders: ~/.local/share/HeroesRecomp/.
 Con RecompLauncher es igual: ajustes, partidas, mods y caché en la carpeta del juego (recompdata/ es del launcher).
@@ -48,7 +50,12 @@ Partidas de Dolphin: si la tarjeta no tiene partida de Sonic Heroes se importa s
 carpeta import/ junto al ejecutable (en la carpeta del juego con el launcher) y arranca.
 Dos jugadores: con dos mandos, cada uno es un jugador. Teclado + mando también vale: el último que pulsa antes
 de entrar en 2 jugadores es el jugador 1. Para elegirlo, Opciones Co-op en el menú de 2 jugadores.
+Mods: carpeta mods/ en la carpeta del juego, una subcarpeta por mod. Valen los packs de texturas de Dolphin, los
+archivos del disco y los mods de la versión de PC (sus voces, música y vídeos). Se activan en Opciones PC > Mods.
 EOF
+# The CPU this build needs (CMake option SH_COMPAT_ISA).
+grep -q "^SH_COMPAT_ISA:BOOL=ON" "$BUILD/CMakeCache.txt" && CPU="CPU de 64 bits" || CPU="CPU con AVX2"
+sed -i "s/@CPU@/$CPU/" "$OUT/LEEME.txt"
 # Flat like the Windows zip (RecompLauncher), every entry under ./: the in-game updater (0.9.3 on,
 # updater.cpp) extracts with --strip-components=1, which only drops that ./.
 # Entries without the builder's user name, nor writable by everyone (/mnt/c reports 777).

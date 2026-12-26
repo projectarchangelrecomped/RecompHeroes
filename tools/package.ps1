@@ -3,11 +3,12 @@
 # On first launch SonicHeroes.exe asks for the player's own disc image and exports it to game\.
 # -Out: another folder, never the tester's own.
 # -Previews: folder with the captures of the PC settings (docs/notas_codigo.md#setting_previews), not in the repository.
+# -Bin: folder with the build to pack (build\pgofinal\bin: the PGO one).
 # Python (for make_pak.py): the one on PATH, or set SH_PYTHON to another python.exe.
-param([string]$Out = "dist\SonicHeroes", [string]$Previews = "")
+param([string]$Out = "dist\SonicHeroes", [string]$Previews = "", [string]$Bin = "build\main\bin")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root "build\main\bin"
+$bin = if ([System.IO.Path]::IsPathRooted($Bin)) { $Bin } else { Join-Path $root $Bin }
 $out = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $zip = Join-Path (Split-Path -Parent $out) "SonicHeroes-PC.zip"
 

@@ -66,7 +66,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 | | |
 |---|---|
 | **OS** | Windows 10 / 11, 64-bit |
-| **CPU** | x86-64 with AVX2 |
+| **CPU** | Any 64-bit (x86-64) |
 | **GPU** | Direct3D 12 capable |
 | **Storage** | ~1.5 GB (exported game data plus the executable) |
 | **Game** | Sonic Heroes, GameCube NTSC-U (`G9SE8P`): ISO, RVZ, CISO, GCM, GCZ, WIA or nkit.iso |
