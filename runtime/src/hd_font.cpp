@@ -1253,16 +1253,16 @@ void UpscaleBlock(const uint8_t* lo, uint32_t w, uint32_t h, int x0, int y0, int
 }
 
 // The digits of the disc's second text font (advertise/sonic_e.prs: the emblem count after a stage)
-// look nothing like the Arial references: their cells are known by their exact shape and drawn with
-// ArchangelFont. Notas: docs/notas_codigo.md#hd_font-disc-digits
-struct DiscDigits {
-    std::array<std::string, 10> shape;            // coverage >= half (levels 2 and 3 of 0-3)
-    std::array<std::vector<uint8_t>, 10> hd;      // kHd x kHd coverage
+// look nothing like the Arial references: their cells are known by their exact shape and redrawn with
+// ArchangelFont's, stretched onto the disc digit's white, with a shadow in the disc digit's grey.
+// Notas: docs/notas_codigo.md#hd_font-disc-digits
+struct DiscGlyph {
+    std::string shape;                  // coverage >= half (levels 2 and 3 of 0-3)
+    std::vector<uint8_t> glyph, cover;  // kHd x kHd coverage: the white, and the white with its shadow
+    int grey = 0, white = 0;            // a texel of each colour in its cell (levels 1 and 3)
 };
-DiscDigits g_digits;
+std::array<DiscGlyph, 10> g_digits;
 std::once_flag g_digitsOnce;
-// Where the disc's digits sit in their cell (their one-third fringe rows included).
-constexpr float kDigitCap = 14.f + 2.f / 3.f, kDigitBase = 20.f + 1.f / 3.f;
 
 void BuildDiscDigits() {
     const std::vector<uint8_t> prs = disc::ReadAll(g_game_dir / "files" / "advertise" / "sonic_e.prs");
@@ -1275,18 +1275,34 @@ void BuildDiscDigits() {
         const int code = f[o] | f[o + 1] << 8;
         if (code < '0' || code > '9')
             continue;
-        std::string shape(kCell * kCell / 8, '\0');
-        int x0 = kCell, x1 = 0;
+        DiscGlyph d;
+        d.shape.assign(kCell * kCell / 8, '\0');
+        std::array<uint8_t, kCell * kCell> level{};
+        int x0 = kCell, y0 = kCell, x1 = 0, y1 = 0;
         for (int i = 0; i < kCell * kCell; ++i) {
-            if (((f[o + 0x10 + size_t(i) / 4] >> (6 - 2 * (i % 4))) & 3) < 2)
+            const int v = level[size_t(i)] = (f[o + 0x10 + size_t(i) / 4] >> (6 - 2 * (i % 4))) & 3;
+            if (v == 1)
+                d.grey = i;
+            if (v == 3)
+                d.white = i;
+            if (v < 2)
                 continue;
-            shape[size_t(i) >> 3] = char(uint8_t(shape[size_t(i) >> 3]) | (1 << (i & 7)));
+            d.shape[size_t(i) >> 3] = char(uint8_t(d.shape[size_t(i) >> 3]) | (1 << (i & 7)));
             x0 = std::min(x0, i % kCell), x1 = std::max(x1, i % kCell + 1);
+            y0 = std::min(y0, i / kCell), y1 = std::max(y1, i / kCell + 1);
         }
-        if (x1 <= x0 || !HdLetterGlyph(code, kDigitCap * kScale, kDigitBase * kScale, float(x0 + x1) * 0.5f * kScale,
-                                       kHd, g_digits.hd[size_t(code - '0')]))
+        if (x1 <= x0 || !HdLetterGlyph(code, float(x0 * kScale), float(y0 * kScale), float(x1 * kScale),
+                                       float(y1 * kScale), kHd, d.glyph))
             continue;
-        g_digits.shape[size_t(code - '0')] = std::move(shape);
+        // A parallel shadow one disc texel down and right.
+        d.cover = d.glyph;
+        for (int y = kScale; y < kHd; ++y)
+            for (int x = kScale; x < kHd; ++x) {
+                const size_t k = size_t(y) * kHd + size_t(x);
+                const int g = d.glyph[k], sh = d.glyph[k - size_t(kScale) * kHd - kScale];
+                d.cover[k] = uint8_t(g + sh * (255 - g) / 255);
+            }
+        g_digits[size_t(code - '0')] = std::move(d);
         ++found;
     }
     Log("hd font: %d cifras del disco con ArchangelFont", found);
@@ -1302,7 +1318,7 @@ int DiscDigit(const uint8_t* lo, uint32_t w, int x, int y) {
             shape[size_t(i) >> 3] = char(uint8_t(shape[size_t(i) >> 3]) | (1 << (i & 7)));
     }
     for (int d = 0; d < 10; ++d)
-        if (g_digits.shape[size_t(d)] == shape)
+        if (g_digits[size_t(d)].shape == shape)
             return d;
     return -1;
 }
@@ -1526,10 +1542,27 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                     }
                 continue;
             }
-            const std::vector<uint8_t>& a = c.digit >= 0 ? g_digits.hd[size_t(c.digit)] : Draw(c.code, c.x0, c.x1);
             ++pf_let;
-            const uint64_t kind = c.digit >= 0 ? 5 : 4;
-            g_cellSig[size_t(c.cy) * kGrid + c.cx] = SigMix(SigMix(SigMix(kind, uint64_t(c.code)), uint64_t(c.x0)), uint64_t(c.x1)) | 1u;
+            if (c.digit >= 0) {  // white over its grey shadow, in the cell's own two colours
+                g_cellSig[size_t(c.cy) * kGrid + c.cx] = SigMix(5, uint64_t(c.code)) | 1u;
+                const DiscGlyph& d = g_digits[size_t(c.digit)];
+                const auto texel = [&](int i) {
+                    return &lo[((size_t(c.cy) * kCell + i / kCell) * w + size_t(c.cx) * kCell + i % kCell) * 4];
+                };
+                const uint8_t *grey = texel(d.grey), *white = texel(d.white);
+                for (int y = 0; y < kHd; ++y) {
+                    uint8_t* out = &hd4x[((size_t(c.cy) * kHd + y) * hw + size_t(c.cx) * kHd) * 4];
+                    for (int x = 0; x < kHd; ++x, out += 4) {
+                        const int g = d.glyph[size_t(y) * kHd + x], r = d.cover[size_t(y) * kHd + x];
+                        for (int k = 0; k < 3; ++k)
+                            out[k] = uint8_t(r != 0 ? grey[k] + (white[k] - grey[k]) * g / r : grey[k]);
+                        out[3] = uint8_t(r * white[3] / 255);
+                    }
+                }
+                continue;
+            }
+            const std::vector<uint8_t>& a = Draw(c.code, c.x0, c.x1);
+            g_cellSig[size_t(c.cy) * kGrid + c.cx] = SigMix(SigMix(SigMix(4, uint64_t(c.code)), uint64_t(c.x0)), uint64_t(c.x1)) | 1u;
             for (int y = 0; y < kHd; ++y) {  // white, coverage in alpha (the cell is not cleared first)
                 uint32_t* row = reinterpret_cast<uint32_t*>(&hd4x[((size_t(c.cy) * kHd + y) * hw + size_t(c.cx) * kHd) * 4]);
                 const uint8_t* src = &a[size_t(y) * kHd];

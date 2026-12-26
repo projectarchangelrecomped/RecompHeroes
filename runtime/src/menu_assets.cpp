@@ -578,23 +578,23 @@ void Preload() {
 
 }  // namespace
 
-bool HdLetterGlyph(int code, float cap, float base, float cx, int box, std::vector<uint8_t>& a) {
+bool HdLetterGlyph(int code, float left, float top, float right, float bottom, int box, std::vector<uint8_t>& a) {
     std::lock_guard lock(g_mutex);
     if (!HdLettersReady())
         return false;
     const stbtt_fontinfo& fi = g_hdl.info;
-    const float sc = cap / g_hdl.capUnits;
     int ux0 = 0, uy0 = 0, ux1 = 0, uy1 = 0;  // its ink in font units
-    if (!stbtt_GetCodepointBox(&fi, code, &ux0, &uy0, &ux1, &uy1))
+    if (!stbtt_GetCodepointBox(&fi, code, &ux0, &uy0, &ux1, &uy1) || ux1 <= ux0 || uy1 <= uy0)
         return false;
-    const float pen = cx - float(ux0 + ux1) * 0.5f * sc, fx = std::floor(pen), fy = std::floor(base);
+    const float sx = (right - left) / float(ux1 - ux0), sy = (bottom - top) / float(uy1 - uy0);
+    const float pen = left - float(ux0) * sx, base = top + float(uy1) * sy, fx = std::floor(pen), fy = std::floor(base);
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    stbtt_GetCodepointBitmapBoxSubpixel(&fi, code, sc, sc, pen - fx, base - fy, &x0, &y0, &x1, &y1);
+    stbtt_GetCodepointBitmapBoxSubpixel(&fi, code, sx, sy, pen - fx, base - fy, &x0, &y0, &x1, &y1);
     const int w = x1 - x0, h = y1 - y0, ox = int(fx) + x0, oy = int(fy) + y0;
     if (w <= 0 || h <= 0)
         return false;
     std::vector<uint8_t> g(size_t(w) * h);
-    stbtt_MakeCodepointBitmapSubpixel(&fi, g.data(), w, h, w, sc, sc, pen - fx, base - fy, code);
+    stbtt_MakeCodepointBitmapSubpixel(&fi, g.data(), w, h, w, sx, sy, pen - fx, base - fy, code);
     a.assign(size_t(box) * box, 0);
     for (int y = std::max(0, -oy); y < h && oy + y < box; ++y)
         for (int x = std::max(0, -ox); x < w && ox + x < box; ++x)

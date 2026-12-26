@@ -381,9 +381,9 @@ struct MenuFontSheets {
     int cap = 4, base = 20;               // cap top and baseline within a row
 };
 bool HdFontMenuSheets(bool hd, MenuFontSheets& out);
-// One glyph of the HD lettering (fonts/ArchangelFont.ttf) as box x box coverage: capitals cap px high on
-// the baseline `base`, its ink centred on column cx. False: no font.
-bool HdLetterGlyph(int code, float cap, float base, float cx, int box, std::vector<uint8_t>& a);
+// One glyph of the HD lettering (fonts/ArchangelFont.ttf) as box x box coverage, its ink stretched to the
+// rectangle (left, top)-(right, bottom). False: no font.
+bool HdLetterGlyph(int code, float left, float top, float right, float bottom, int box, std::vector<uint8_t>& a);
 void SettingPreviewsInit();  // setting_previews.cpp
 void MenuAssetsInit();  // registers the art callbacks with aurora; preloads off-thread
 // Words in the game's title font from the player's disc; cached in custom/menu_text/<lang>_<id>.png.
