@@ -575,7 +575,8 @@ static PipelineRef find_pipeline_impl(ShaderType type, const PipelineConfig& con
 
   if (blocking && !pipelineReady) {
     std::unique_lock lock{g_pipelineMutex};
-    g_pipelineReadyCv.wait(lock, [=] { return g_pipelines.contains(hash) || g_pipelineThreadEnd; });
+    // No longer pending: ready, or it could not be made (finish_pending_pipeline).
+    g_pipelineReadyCv.wait(lock, [=] { return !g_pendingPipelines.contains(hash) || g_pipelineThreadEnd; });
     auto pipelineIt = g_pipelines.find(hash);
     if (pipelineIt != g_pipelines.end() && persist && firstFrameUsed < pipelineIt->second.firstFrameUsed) {
       pipelineIt->second.firstFrameUsed = firstFrameUsed;
@@ -1044,6 +1045,8 @@ static void record_pipeline_time(std::chrono::steady_clock::time_point start) {
   }
 }
 
+static absl::flat_hash_map<PipelineRef, uint8_t> g_failedPipelines;  // tries that failed
+
 static void finish_pending_pipeline(PipelineRef hash, uint32_t firstFrameUsed, wgpu::RenderPipeline result,
                                     bool async) {
   {
@@ -1051,8 +1054,7 @@ static void finish_pending_pipeline(PipelineRef hash, uint32_t firstFrameUsed, w
     // A failed compile left a null pipeline for good: its draws were skipped until the game was
     // restarted (a prerendered video black with sound, #95). Not cached: the next draw that needs
     // it queues it again, up to 3 tries.
-    static absl::flat_hash_map<PipelineRef, uint8_t> s_failed;
-    const bool retry = !result && ++s_failed[hash] <= 3u;
+    const bool retry = !result && ++g_failedPipelines[hash] <= 3u;
     if (!retry)
       g_pipelines.try_emplace(hash, CachedPipeline{
                                         .pipeline = std::move(result),
@@ -1060,7 +1062,9 @@ static void finish_pending_pipeline(PipelineRef hash, uint32_t firstFrameUsed, w
                                     });
     g_pendingPipelines.erase(hash);
     if (async) {
-      --g_asyncInFlight;
+      if (g_asyncInFlight > 0) {  // 0: one of a device already gone (forget_pipelines)
+        --g_asyncInFlight;
+      }
     }
   }
   if (!g_hasPipelineThread) {
@@ -1380,7 +1384,10 @@ void initialize_pipeline_cache() {
 
 void shutdown_pipeline_cache() {
   if (g_hasPipelineThread) {
-    g_pipelineThreadEnd = true;
+    {
+      std::lock_guard lock{g_pipelineMutex};  // not between the thread's look at it and its wait: it would never end
+      g_pipelineThreadEnd = true;
+    }
     g_pipelineQueueCv.notify_all();
     g_pipelineReadyCv.notify_all();
     g_pipelineThread.join();
@@ -1399,6 +1406,15 @@ void shutdown_pipeline_cache() {
 
   queuedPipelines = 0;
   createdPipelines = 0;
+}
+
+void forget_pipelines() {
+  std::lock_guard lock{g_pipelineMutex};
+  g_pipelines.clear();
+  g_pendingPipelines.clear();
+  g_failedPipelines.clear();
+  g_asyncInFlight = 0;
+  g_lastPipelineRef = std::numeric_limits<PipelineRef>::max();
 }
 
 void begin_pipeline_frame() {

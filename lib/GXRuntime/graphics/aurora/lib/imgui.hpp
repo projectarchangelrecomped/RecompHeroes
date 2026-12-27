@@ -30,6 +30,9 @@ private:
 void create_context() noexcept;
 void initialize() noexcept;
 void shutdown() noexcept;
+// Only the part on the GPU: a lost device goes and another one takes its place (aurora::restore_device).
+void initialize_device() noexcept;
+void shutdown_device() noexcept;
 
 void process_event(const SDL_Event& event) noexcept;
 bool wants_capture_event(const SDL_Event& event) noexcept;

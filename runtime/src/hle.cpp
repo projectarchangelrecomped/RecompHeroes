@@ -285,6 +285,7 @@ static void PublishCamera() {
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
     ++sh::g_frames_drawn;
+    sh::NoteGameBeat();
     if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos
         s_joined = sh::JoinExtraRam();
     PublishCamera();  // interp: this frame's camera to the interpolation
@@ -792,42 +793,68 @@ void hook_OSSetAlarm(PPCContext& ctx, uint8_t*) {
 // ---- PRS decompression (Expand2__FPvPv, 0x800D52AC) ------------------------------------------
 // Native SEGA PRS decoder, same output as the game's routine. Interrupts are checked every 16 KB
 // of output (the guest loop checks them per token), so audio/DVD callbacks are not held back.
+// Damaged data stops at the end of the RAM, or at a copy from before the output, and what was written is returned. The room
+// left is looked at once each 8 bits (up to 8 tokens); only close to an end, at every token.
 static uint32_t Prs(PPCContext& ctx, uint8_t* base, uint32_t src_ea, uint32_t dst_ea, uint8_t* out_override) {
+    constexpr ptrdiff_t kGroupIn = 32, kGroupOut = 4096;  // more than 8 tokens take and give
+    // Bytes from there to the end of the RAM, or of its uncached mirror; 0 outside.
+    auto room = [](uint32_t ea) -> uint32_t {
+        const uint32_t at = ea & 0x3FFFFFFFu;
+        return ea >= 0x80000000u && at < kGuestRamSize ? kGuestRamSize - at : 0u;
+    };
     const uint8_t* s = PPC_HOST(base, src_ea);
     uint8_t* const d0 = out_override ? out_override : PPC_HOST(base, dst_ea);
     uint8_t* d = d0;
-    uint32_t bits = *s++, nbits = 9;
+    const uint8_t* const s_end = s + room(src_ea);
+    const uint8_t* const d_end = d + room(dst_ea);
+    bool edge = true;
+    uint32_t bits = 0, nbits = 1;
     auto bit = [&]() -> uint32_t {
         if (--nbits == 0) {
-            bits = *s++;
             nbits = 8;
+            edge = s_end - s < kGroupIn || d_end - d < kGroupOut;
+            bits = s != s_end ? *s++ : 0u;  // at the end: a copy, which finds no room
         }
         const uint32_t b = bits & 1u;
         bits >>= 1;
         return b;
     };
+    auto fits = [&](ptrdiff_t in, ptrdiff_t out) { return !edge || (s_end - s >= in && d_end - d >= out); };
     uint8_t* next_check = d + 16384;
+    bool good = false;
     for (;;) {
         if (bit()) {
+            if (!fits(1, 1))
+                break;
             *d++ = *s++;
             continue;
         }
         int32_t off;
         uint32_t len;
         if (bit()) {
+            if (!fits(2, 0))
+                break;
             const uint32_t lo = s[0], v = lo | (uint32_t)s[1] << 8;
             s += 2;
-            if (v == 0)
+            if (v == 0) {
+                good = true;
                 break;
+            }
             off = (int32_t)((v >> 3) | 0xFFFFE000u);
             len = lo & 7u;
+            if (len == 0 && !fits(1, 0))
+                break;
             len = len == 0 ? (uint32_t)*s++ + 1u : len + 2u;
         } else {
             len = bit() << 1;
             len |= bit();
             len += 2u;
+            if (!fits(1, 0))
+                break;
             off = (int32_t)((uint32_t)*s++ | 0xFFFFFF00u);
         }
+        if (d - d0 < -off || !fits(0, len))
+            break;
         const uint8_t* from = d + off;
         if ((uint32_t)-off >= len) {
             std::memcpy(d, from, len);
@@ -841,6 +868,12 @@ static uint32_t Prs(PPCContext& ctx, uint8_t* base, uint32_t src_ea, uint32_t ds
             if (g_ppc_irq_pending)
                 ppc_interrupt_check(ctx, base, 0x800D52C0u);
         }
+    }
+    static bool s_told = false;
+    if (!good && !s_told) {
+        s_told = true;
+        Log("prs: datos danados en %08X, a los %u bytes; hacia %08X, %u bytes escritos", src_ea,
+            (uint32_t)(s - PPC_HOST(base, src_ea)), dst_ea, (uint32_t)(d - d0));
     }
     return (uint32_t)(d - d0);
 }

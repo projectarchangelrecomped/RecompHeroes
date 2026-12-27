@@ -910,6 +910,11 @@ The game waits up to 1 ms for it first. Nearly all reads end within that (OS cac
   command completes inside the register write, as before. Without that wait, on 2 cores the guest's idle loop kept the CPU
   the thread needed: 1.4 ms per read, 1.1 s more to start.
 BREAK, or a new command: DvdCancelRead waits, the thread is writing to the game's memory.
+A read that fails (disk unplugged, network folder gone, file held by another program) is tried again, opening the file anew,
+  with pauses from 10 ms to 1 s: a disk that comes back goes on where it was. Before, the second error in a row left every
+  load waiting for ever. After 3 s the game gets 0x031100, "unrecovered read": it shows its own disc error screen and waits
+  for the lid. From then on the thread only looks whether the file can be read; when it can, UpdateDi closes the lid and the
+  game reads again. Test: SH_DVD_FAIL=<name>:<seconds>.
 Videos are not read here (movie_player.cpp has its own thread).
 Tests: SH_DVD_DELAY_MS=35:SH_VOICE makes only those files slow; SH_DVD_LOG=2 lists the reads, 3 with the guest callers.
 Mod folders are gone over once (ModRead): file replacements, the menu's list, Gecko codes and texture packs share the list.

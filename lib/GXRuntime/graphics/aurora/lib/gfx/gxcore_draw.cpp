@@ -128,19 +128,19 @@ wgpu::BlendFactor to_blend_factor_dst(gxc::DstBlendFactor factor) {
 // Texture bind group layout for a used-texmap set (63/Mfin multi-texmap): texmap
 // t occupies binding 2t (texture) + 2t+1 (sampler), matching the WGSL. Cached per
 // mask; used_mask=1 (texmap 0 only) reproduces the pre-Mfin single-texmap layout.
+std::array<wgpu::BindGroupLayout, 256> g_texLayouts;
+std::array<std::atomic<bool>, 256> g_texLayoutReady{};
 const wgpu::BindGroupLayout& texture_bind_group_layout(uint32_t used_mask = 1u) {
   // Called from the render thread (bind groups, every textured draw) and the pipeline thread
-  // (layouts). Layouts are created once per mask and never released: after the first call a mask is
-  // read without lock or refcount (the ready flag publishes the slot).
-  static std::array<wgpu::BindGroupLayout, 256> s_layouts;
-  static std::array<std::atomic<bool>, 256> s_ready{};
+  // (layouts). Layouts are created once per mask and released only with the device: after the first
+  // call a mask is read without lock or refcount (the ready flag publishes the slot).
   used_mask &= 0xFFu;  // 8 texmaps
-  if (s_ready[used_mask].load(std::memory_order_acquire))
-    return s_layouts[used_mask];
+  if (g_texLayoutReady[used_mask].load(std::memory_order_acquire))
+    return g_texLayouts[used_mask];
   static std::mutex s_mutex;
   std::lock_guard lock{s_mutex};
-  if (s_ready[used_mask].load(std::memory_order_relaxed))
-    return s_layouts[used_mask];
+  if (g_texLayoutReady[used_mask].load(std::memory_order_relaxed))
+    return g_texLayouts[used_mask];
   std::vector<wgpu::BindGroupLayoutEntry> entries;
   for (uint32_t t = 0; t < 8u; ++t) {
     if ((used_mask & (1u << t)) == 0u)
@@ -168,9 +168,9 @@ const wgpu::BindGroupLayout& texture_bind_group_layout(uint32_t used_mask = 1u) 
       .entryCount = entries.size(),
       .entries = entries.data(),
   };
-  s_layouts[used_mask] = g_device.CreateBindGroupLayout(&descriptor);
-  s_ready[used_mask].store(true, std::memory_order_release);
-  return s_layouts[used_mask];
+  g_texLayouts[used_mask] = g_device.CreateBindGroupLayout(&descriptor);
+  g_texLayoutReady[used_mask].store(true, std::memory_order_release);
+  return g_texLayouts[used_mask];
 }
 
 // Texture cache key: guest identity + TLUT + content hash (buffers are reused for other images).
@@ -393,6 +393,8 @@ TextureCacheStats g_textureCacheStats;
 // Mirrors aurora lib/gx GXState::copyTextures. Copies key by dest address only
 // (a re-copy to the same address updates in place, matching the live path).
 absl::flat_hash_map<uint32_t, TextureHandle> g_efbCopyTextures;
+TextureHandle g_movieTexture;
+absl::flat_hash_set<PipelineRef> g_readyRefs;  // render thread only; a ref stays ready until the device goes
 
 } // namespace
 
@@ -714,15 +716,15 @@ PipelineConfig uber_config(const PipelineConfig& c) {
   return u;
 }
 
+absl::flat_hash_set<PipelineRef> g_uberRequested;
 // Requests the uber pipeline (front of the compile queue) once per state; returns its ref.
 PipelineRef uber_pipeline_ref(const PipelineConfig& c) {
   const PipelineConfig u = uber_config(c);
   const PipelineRef ref = xxh3_hash(u, static_cast<HashType>(ShaderType::GXCore));
   static std::mutex s_mutex;
-  static absl::flat_hash_set<PipelineRef> s_requested;
   {
     std::lock_guard lock{s_mutex};
-    if (!s_requested.insert(ref).second)
+    if (!g_uberRequested.insert(ref).second)
       return ref;
   }
   request_pipeline_first(ShaderType::GXCore, u, [u] { return create_pipeline(u); },
@@ -738,9 +740,10 @@ struct UberDummy {
   wgpu::TextureView view;
   wgpu::Sampler sampler;
 };
+UberDummy g_uberDummy;
 const UberDummy& uber_dummy() {
-  static const UberDummy s_dummy = [] {
-    UberDummy d;
+  if (!g_uberDummy.sampler) {
+    UberDummy& d = g_uberDummy;
     const wgpu::TextureDescriptor td{
         .label = "GXCore uber dummy texture",
         .usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst,
@@ -754,9 +757,8 @@ const UberDummy& uber_dummy() {
     d.view = d.texture.CreateView();
     const wgpu::SamplerDescriptor sd{.label = "GXCore uber dummy sampler"};
     d.sampler = g_device.CreateSampler(&sd);
-    return d;
-  }();
-  return s_dummy;
+  }
+  return g_uberDummy;
 }
 
 std::atomic<uint32_t> g_uberDraws{0};
@@ -956,6 +958,18 @@ void reset_texture_cache() {
   clear_texture_cache();
   g_efbCopyTextures.clear();
   g_textureCacheStats = {};
+}
+
+void drop_device_objects() {
+  reset_texture_cache();
+  g_movieTexture.reset();
+  g_readyRefs.clear();
+  g_uberRequested.clear();
+  g_uberDummy = {};
+  for (size_t i = 0; i < g_texLayouts.size(); ++i) {
+    g_texLayoutReady[i].store(false, std::memory_order_relaxed);
+    g_texLayouts[i] = {};
+  }
 }
 
 const TextureCacheStats& texture_cache_stats() { return g_textureCacheStats; }
@@ -1590,7 +1604,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
           const void* tlut_data, uint32_t tlut_available,
           uint32_t levels) -> TextureHandle {
     {  // Movie frame from the native player: its own texture, the guest's untouched texels ignored.
-      static TextureHandle s_movie;
+      TextureHandle& s_movie = g_movieTexture;
       static std::uint64_t s_movie_gen = 0;
       static std::uint32_t s_movie_w = 0, s_movie_h = 0;
       const gxc::MovieFrame mf = gxc::movie_frame();
@@ -2054,12 +2068,11 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
   const PipelineRef specificRef = pipeline_ref(pipeConfig);
   bool wantUber = false;
   if (!s_noUber) {
-    static absl::flat_hash_set<PipelineRef> s_readyRefs;  // render thread only; refs never un-ready
     if (s_forceUber) {
       wantUber = true;
-    } else if (!s_readyRefs.contains(specificRef)) {
+    } else if (!g_readyRefs.contains(specificRef)) {
       if (pipeline_ready(specificRef))
-        s_readyRefs.insert(specificRef);
+        g_readyRefs.insert(specificRef);
       else
         wantUber = true;
     }
@@ -2275,6 +2288,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       };
       textureBindGroup = bind_group_ref(descriptor);
     }
+    if (textureBindGroup == 0)  // no memory for its texture: the GPU library crashes with none bound
+      return false;
   }
 
   Range vertRange{}, idxRange{};

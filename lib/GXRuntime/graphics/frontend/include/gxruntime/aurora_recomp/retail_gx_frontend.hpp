@@ -57,9 +57,25 @@ public:
   explicit RetailGxFrontend(const DolGuestAddressResolver& resolver);
 
   void reset(const DolGuestAddressResolver* resolver = nullptr);
-  // After a parse error: drop the buffered (misaligned) FIFO bytes and the error, keep the
-  // GX register state, so parsing resumes at the next command boundary (frame start).
-  void discard_pending();
+
+  // A command that can't be used (vertex array, matrix or list outside RAM, a packet the renderer
+  // refuses) is skipped on its own and the stream goes on after it. Only when the start of the next
+  // command is unknown (stream_lost) are the bytes left dropped: write_fifo/flush then return false
+  // and the caller resumes at the next frame. Either way everything read before is emitted once and
+  // released: kept, it was sent again on every later frame, failed again and nothing was ever drawn.
+  struct Problem {
+    const char* reason;
+    std::uint8_t opcode;
+    std::uint32_t a, b, c, d;
+    bool stream_lost;
+  };
+  using ProblemObserver = void (*)(const Problem& problem, void* user);
+  void set_problem_observer(ProblemObserver observer, void* user) {
+    problem_observer_ = observer;
+    problem_observer_user_ = user;
+  }
+  // Commands and packets skipped since the last reset (a replay must have none).
+  std::uint64_t skipped() const { return skipped_; }
 
   bool set_vertex_layout(std::uint8_t vtx_fmt, std::uint32_t vertex_size);
   bool set_indexed_attr(std::uint8_t vtx_fmt, std::uint8_t attr,
@@ -114,21 +130,23 @@ public:
   std::uint32_t last_error_d() const { return last_error_d_; }
 
 private:
-  bool fail_parse(const char* reason, std::uint8_t opcode,
-                  std::size_t offset, std::uint32_t a = 0,
-                  std::uint32_t b = 0, std::uint32_t c = 0,
-                  std::uint32_t d = 0);
+  void note_problem(const char* reason, std::uint8_t opcode, std::size_t offset,
+                    std::uint32_t a = 0, std::uint32_t b = 0,
+                    std::uint32_t c = 0, std::uint32_t d = 0,
+                    bool stream_lost = false);
+  void record_fifo(const std::uint8_t* data, std::size_t size);
+  void publish(std::uint32_t first_event, AuroraRenderSink* sink);
   bool parse_stream(std::span<const std::uint8_t> bytes, bool allow_partial,
                     bool record_fifo_bytes, std::uint32_t depth,
                     std::size_t* consumed);
   bool handle_bp(std::uint32_t raw);
   bool maybe_resolve_texture(std::uint8_t slot);
   bool handle_copy_trigger(std::uint32_t value);
-  bool handle_draw(std::uint8_t command,
+  void handle_draw(std::uint8_t command,
                    std::span<const std::uint8_t> vertex_data,
                    std::uint16_t vertex_count,
                    std::size_t command_offset);
-  bool emit_new_packets(AuroraRenderSink& sink, std::uint32_t first_event);
+  void emit_new_packets(AuroraRenderSink& sink, std::uint32_t first_event);
   void drain_emitted_packets(std::uint32_t emitted_count);
 
   DolGxRecompState state_{};
@@ -152,6 +170,9 @@ private:
   std::uint64_t zero_vertex_draws_ = 0;
   TraceEventObserver event_observer_ = nullptr;
   void* event_observer_user_ = nullptr;
+  ProblemObserver problem_observer_ = nullptr;
+  void* problem_observer_user_ = nullptr;
+  std::uint64_t skipped_ = 0;
   std::uint32_t emitted_trace_count_ = 0;
   std::uint32_t next_packet_sequence_ = 0;
   const char* last_error_ = nullptr;

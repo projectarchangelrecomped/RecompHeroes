@@ -222,11 +222,11 @@ void ScanMods() {
     g_mods_scanned = true;
     std::error_code ec;
     std::vector<std::filesystem::path> dirs;
-    for (const auto& e : std::filesystem::directory_iterator(g_mods_dir, ec)) {
-        const std::string name = plat::Utf8(e.path().filename());
+    for (std::filesystem::directory_iterator it(g_mods_dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = plat::Utf8(it->path().filename());
         std::error_code bad;
-        if (e.is_directory(bad) && !name.empty() && name[0] != '.')
-            dirs.push_back(e.path());
+        if (it->is_directory(bad) && !name.empty() && name[0] != '.')
+            dirs.push_back(it->path());
     }
     std::sort(dirs.begin(), dirs.end());
     for (const auto& dir : dirs) {
@@ -270,11 +270,11 @@ int ModPriority(const ModEntry& m) { return int(&m - g_mod_list.data()) + 1; }
 std::vector<std::filesystem::path> ModsEnabled(const std::filesystem::path& mods_dir) {
     std::vector<std::filesystem::path> mods;
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec)) {
-        const std::string name = plat::Utf8(e.path().filename());
+    for (std::filesystem::directory_iterator it(mods_dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = plat::Utf8(it->path().filename());
         std::error_code bad;
-        if (e.is_directory(bad) && !name.empty() && name[0] != '_' && name[0] != '.' && !IsDisabledInIni(name))
-            mods.push_back(e.path());
+        if (it->is_directory(bad) && !name.empty() && name[0] != '_' && name[0] != '.' && !IsDisabledInIni(name))
+            mods.push_back(it->path());
     }
     std::sort(mods.begin(), mods.end());
     return mods;

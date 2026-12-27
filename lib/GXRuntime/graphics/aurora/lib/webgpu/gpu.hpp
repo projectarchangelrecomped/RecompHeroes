@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 struct SDL_Window;
 
@@ -75,6 +76,12 @@ void shutdown();
 void release_surface() noexcept;
 bool refresh_surface();
 void surface_lost() noexcept;
+// The device is gone (driver restarted, GPU reset) or draws nothing but errors: nothing made with it can
+// be used again and no frame begins until aurora::restore_device has made another. Any thread.
+bool device_lost() noexcept;
+void lose_device(std::string_view why) noexcept;
+uint32_t error_count() noexcept;           // errors the device has reported so far
+void note_frame(bool refused) noexcept;    // after each submit, on its thread
 void resize_swapchain(uint32_t width, uint32_t height, uint32_t nativeWidth, uint32_t nativeHeight, bool force = false);
 TextureWithSampler create_render_texture(uint32_t width, uint32_t height, bool multisampled);
 const TextureWithSampler& present_source() noexcept;

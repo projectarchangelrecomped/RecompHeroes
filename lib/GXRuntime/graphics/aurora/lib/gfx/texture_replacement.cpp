@@ -700,7 +700,11 @@ aurora::gfx::TextureHandle create_converted_texture_handle(const aurora::texture
       .mipLevelCount = replacement.mips,
       .sampleCount = 1,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = aurora::gfx::create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    aurora::gfx::note_texture_failure();
+    return {};
+  }
   const auto viewLabel = fmt::format("{} view", label);
   const wgpu::TextureViewDescriptor textureViewDescriptor{
       .label = viewLabel.c_str(),
@@ -827,8 +831,9 @@ aurora::gfx::TextureHandle load_entry_handle(const aurora::texture::ReplacementK
     }
     handle = create_converted_texture_handle(key, entry, *replacement);
   } else {
+    const uint64_t failures = aurora::gfx::texture_upload_failures();
     handle = create_raw_texture_handle(entry);
-    if (!handle) {
+    if (!handle && failures == aurora::gfx::texture_upload_failures()) {  // not for want of GPU memory
       s_failedIds.insert(entry.id);
       return {};
     }
@@ -1197,8 +1202,15 @@ void reload_replacement_directory(const std::filesystem::path& root, Replacement
 namespace aurora::gfx::texture_replacement {
 void initialize() noexcept { pack_stream::initialize(&load_file_replacement); }
 
-void shutdown() noexcept {
+void shutdown(bool forRestore) noexcept {
   pack_stream::shutdown();
+  if (forRestore) {  // the images stay registered; their textures go with the device
+    std::lock_guard lk(s_registryMutex);
+    s_cacheByKey.clear();
+    s_replacementLru.clear();
+    s_replacementCacheBytes = 0;
+    return;
+  }
   texture::clear_replacements();
   s_pendingTluts.clear();
   for (auto& tlut : s_loadedTluts) {

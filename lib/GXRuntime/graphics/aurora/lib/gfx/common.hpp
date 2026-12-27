@@ -266,7 +266,10 @@ enum class ShaderType : uint8_t {
 };
 
 void initialize();
-void shutdown();
+void shutdown(bool forRestore = false);  // forRestore: another device follows (aurora::restore_device)
+// Null when the GPU has no memory for it. Any texture made without this check makes the GPU refuse the
+// frames that use it.
+wgpu::Texture create_texture_or_null(const wgpu::TextureDescriptor& desc) noexcept;
 
 bool begin_frame();
 void finish();

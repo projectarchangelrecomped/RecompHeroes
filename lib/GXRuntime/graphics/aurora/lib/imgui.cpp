@@ -17,6 +17,7 @@
 #include <SDL3/SDL_render.h>
 
 #include "internal.hpp"
+#include "gfx/common.hpp"
 #include "gfx/render_worker.hpp"
 #include "webgpu/gpu.hpp"
 #include "window.hpp"
@@ -35,8 +36,18 @@ static std::string g_imguiLog{};
 static bool g_useSdlRenderer = false;
 
 static std::vector<SDL_Texture*> g_sdlTextures;
-static std::vector<wgpu::Texture> g_wgpuTextures;
-static std::unordered_map<ImTextureID, wgpu::Texture> g_wgpuTextureById;  // update_texture
+
+// A picture of the PC menu. The id handed out is this entry, not its texture on the GPU, and its pixels
+// stay here: when the device is made again it gets them back without the menu knowing.
+struct MenuTexture {
+  wgpu::Extent3D size;
+  std::shared_ptr<const std::vector<uint8_t>> pixels;
+  wgpu::Texture texture;
+  wgpu::TextureView view;  // null: no GPU memory for it, not drawn
+};
+static std::unordered_map<ImTextureID, MenuTexture> g_menuTextures;
+static ImTextureID g_lastMenuTexture = 0;
+static bool g_deviceUp = false;
 
 struct DrawData::Impl {
   ImDrawData drawData;
@@ -104,10 +115,70 @@ void initialize() noexcept {
   if (g_useSdlRenderer) {
     ImGui_ImplSDLRenderer3_Init(renderer);
   } else {
-    ImGui_ImplWGPU_InitInfo info;
-    info.Device = webgpu::g_device.Get();
-    info.RenderTargetFormat = static_cast<WGPUTextureFormat>(webgpu::g_graphicsConfig.surfaceConfiguration.format);
-    ImGui_ImplWGPU_Init(&info);
+    initialize_device();
+  }
+}
+
+// The whole upload runs on the render worker: mapping/unmapping a buffer here, on the
+// main thread, raced with the worker's queue work inside Dawn (crash in Buffer::Unmap
+// when the F1 menu uploaded an example photo while the game was rendering).
+static void upload(const MenuTexture& t) {
+  if (!t.view) {
+    return;
+  }
+  gfx::render_worker::enqueue_work([texture = t.texture, pixels = t.pixels, size = t.size] {
+    const wgpu::TexelCopyTextureInfo dst{
+        .texture = texture,
+    };
+    const wgpu::TexelCopyBufferLayout layout{
+        .bytesPerRow = size.width * 4u,
+        .rowsPerImage = size.height,
+    };
+    webgpu::g_queue.WriteTexture(&dst, pixels->data(), pixels->size(), &layout, &size);
+  });
+}
+
+static void create_menu_texture(MenuTexture& t) {
+  const wgpu::TextureDescriptor textureDescriptor{
+      .label = "imgui texture",
+      .usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst,
+      .dimension = wgpu::TextureDimension::e2D,
+      .size = t.size,
+      .format = wgpu::TextureFormat::RGBA8Unorm,
+      .mipLevelCount = 1,
+      .sampleCount = 1,
+  };
+  const wgpu::TextureViewDescriptor textureViewDescriptor{
+      .label = "imgui texture view",
+      .format = wgpu::TextureFormat::RGBA8Unorm,
+      .dimension = wgpu::TextureViewDimension::e2D,
+      .mipLevelCount = WGPU_MIP_LEVEL_COUNT_UNDEFINED,
+      .arrayLayerCount = WGPU_ARRAY_LAYER_COUNT_UNDEFINED,
+  };
+  t.texture = gfx::create_texture_or_null(textureDescriptor);
+  t.view = t.texture ? t.texture.CreateView(&textureViewDescriptor) : wgpu::TextureView{};
+  upload(t);
+}
+
+void initialize_device() noexcept {
+  ImGui_ImplWGPU_InitInfo info;
+  info.Device = webgpu::g_device.Get();
+  info.RenderTargetFormat = static_cast<WGPUTextureFormat>(webgpu::g_graphicsConfig.surfaceConfiguration.format);
+  ImGui_ImplWGPU_Init(&info);
+  g_deviceUp = true;
+  for (auto& [id, texture] : g_menuTextures) {
+    create_menu_texture(texture);
+  }
+}
+
+void shutdown_device() noexcept {
+  if (g_deviceUp) {
+    ImGui_ImplWGPU_Shutdown();
+  }
+  g_deviceUp = false;
+  for (auto& [id, texture] : g_menuTextures) {
+    texture.view = {};
+    texture.texture = {};
   }
 }
 
@@ -116,7 +187,7 @@ void shutdown() noexcept {
   if (g_useSdlRenderer) {
     ImGui_ImplSDLRenderer3_Shutdown();
   } else {
-    ImGui_ImplWGPU_Shutdown();
+    shutdown_device();
   }
   ImGui_ImplSDL3_Shutdown();
   free_retired();
@@ -125,8 +196,7 @@ void shutdown() noexcept {
     SDL_DestroyTexture(texture);
   }
   g_sdlTextures.clear();
-  g_wgpuTextures.clear();
-  g_wgpuTextureById.clear();
+  g_menuTextures.clear();
 }
 
 void process_event(const SDL_Event& event) noexcept {
@@ -235,6 +305,17 @@ DrawData freeze() noexcept {
   for (int i = 0; i < data->CmdListsCount; ++i) {
     frozen->drawLists.emplace_back(data->CmdLists[i]->CloneOutput());
     frozen->drawData.CmdLists[i] = frozen->drawLists.back().get();
+    for (ImDrawCmd& cmd : frozen->drawLists.back()->CmdBuffer) {  // menu pictures: entry -> texture
+      const auto it = g_menuTextures.find(cmd.TextureId);
+      if (it == g_menuTextures.end()) {
+        continue;
+      }
+      if (it->second.view) {
+        cmd.TextureId = reinterpret_cast<ImTextureID>(it->second.view.Get());
+      } else {
+        cmd.ElemCount = 0;
+      }
+    }
   }
   return DrawData{std::move(frozen)};
 }
@@ -269,48 +350,11 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
     g_sdlTextures.push_back(texture);
     return reinterpret_cast<ImTextureID>(texture);
   }
-  const wgpu::Extent3D size{
-      .width = width,
-      .height = height,
-      .depthOrArrayLayers = 1,
-  };
-  const wgpu::TextureDescriptor textureDescriptor{
-      .label = "imgui texture",
-      .usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst,
-      .dimension = wgpu::TextureDimension::e2D,
-      .size = size,
-      .format = wgpu::TextureFormat::RGBA8Unorm,
-      .mipLevelCount = 1,
-      .sampleCount = 1,
-  };
-  const wgpu::TextureViewDescriptor textureViewDescriptor{
-      .label = "imgui texture view",
-      .format = wgpu::TextureFormat::RGBA8Unorm,
-      .dimension = wgpu::TextureViewDimension::e2D,
-      .mipLevelCount = WGPU_MIP_LEVEL_COUNT_UNDEFINED,
-      .arrayLayerCount = WGPU_ARRAY_LAYER_COUNT_UNDEFINED,
-  };
-  auto texture = webgpu::g_device.CreateTexture(&textureDescriptor);
-  auto textureView = texture.CreateView(&textureViewDescriptor);
-  {
-    // The whole upload runs on the render worker: mapping/unmapping a buffer here, on the
-    // main thread, raced with the worker's queue work inside Dawn (crash in Buffer::Unmap
-    // when the F1 menu uploaded an example photo while the game was rendering).
-    std::vector<uint8_t> pixels(data, data + static_cast<size_t>(width) * height * 4u);
-    gfx::render_worker::enqueue_work([texture, pixels = std::move(pixels), size] {
-      const wgpu::TexelCopyTextureInfo dst{
-          .texture = texture,
-      };
-      const wgpu::TexelCopyBufferLayout layout{
-          .bytesPerRow = size.width * 4u,
-          .rowsPerImage = size.height,
-      };
-      webgpu::g_queue.WriteTexture(&dst, pixels.data(), pixels.size(), &layout, &size);
-    });
-  }
-  g_wgpuTextures.push_back(texture);
-  const auto id = reinterpret_cast<ImTextureID>(textureView.MoveToCHandle());
-  g_wgpuTextureById.emplace(id, texture);
+  const auto id = static_cast<ImTextureID>(--g_lastMenuTexture);  // from the top: no pointer is there
+  MenuTexture& entry = g_menuTextures[id];
+  entry.size = {.width = width, .height = height, .depthOrArrayLayers = 1};
+  entry.pixels = std::make_shared<const std::vector<uint8_t>>(data, data + static_cast<size_t>(width) * height * 4u);
+  create_menu_texture(entry);
   return id;
 }
 
@@ -325,25 +369,12 @@ bool update_texture(ImTextureID id, uint32_t width, uint32_t height, const uint8
       return false;
     return SDL_UpdateTexture(texture, nullptr, data, static_cast<int>(width * 4));
   }
-  const auto it = g_wgpuTextureById.find(id);
-  if (it == g_wgpuTextureById.end() || it->second.GetWidth() != width || it->second.GetHeight() != height)
+  const auto it = g_menuTextures.find(id);
+  if (it == g_menuTextures.end() || it->second.size.width != width || it->second.size.height != height)
     return false;
-  const wgpu::Extent3D size{
-      .width = width,
-      .height = height,
-      .depthOrArrayLayers = 1,
-  };
-  std::vector<uint8_t> pixels(data, data + static_cast<size_t>(width) * height * 4u);
-  gfx::render_worker::enqueue_work([texture = it->second, pixels = std::move(pixels), size] {
-    const wgpu::TexelCopyTextureInfo dst{
-        .texture = texture,
-    };
-    const wgpu::TexelCopyBufferLayout layout{
-        .bytesPerRow = size.width * 4u,
-        .rowsPerImage = size.height,
-    };
-    webgpu::g_queue.WriteTexture(&dst, pixels.data(), pixels.size(), &layout, &size);
-  });
+  it->second.pixels =
+      std::make_shared<const std::vector<uint8_t>>(data, data + static_cast<size_t>(width) * height * 4u);
+  upload(it->second);
   return true;
 }
 } // namespace aurora::imgui

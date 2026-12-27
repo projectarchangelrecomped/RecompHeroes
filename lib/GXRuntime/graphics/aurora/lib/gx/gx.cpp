@@ -221,6 +221,9 @@ gfx::TextureHandle resolve_static_palette_texture(const GXTexObj_& obj, const GX
     handle =
         gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), GX_TF_RGBA8_PC,
                                    {converted.data.data(), converted.data.size()}, false, "GX Static Palette Texture");
+    if (!handle) {
+      return {};
+    }
     handle->hasArbitraryMips = converted.hasArbitraryMips;
   }
   if (!obj.no_cache() && !tlut.no_cache()) {
@@ -234,12 +237,18 @@ gfx::TextureHandle resolve_dynamic_palette_texture(const GXTexObj_& obj, const G
   ZoneScoped;
 
   const auto tlutHandle = get_tlut_texture(tlut);
+  if (!tlutHandle || !source.handle) {
+    return {};
+  }
   auto& tlutCache = s_tlutObjectCaches[tlut.tlutObjId];
   auto& entry = tlutCache.dynamicPaletteTextures[make_dynamic_palette_key(obj, source)];
   if (!entry.handle) {
     // Use source size instead of target (logical) size
     entry.handle = gfx::new_conv_texture(source.handle->size.width, source.handle->size.height, GX_TF_RGBA8,
                                          "GX Dynamic Palette Texture");
+    if (!entry.handle) {
+      return {};
+    }
   }
   if (entry.sourceRevision != source.revision || entry.tlutDataVersion != tlut.tlutDataVersion) {
     gfx::queue_palette_conv({

@@ -24,6 +24,8 @@ using NewPipelineAsyncCallback = std::function<void(std::function<void(wgpu::Ren
 
 void initialize_pipeline_cache();
 void shutdown_pipeline_cache();
+// After a lost device has gone: its last compiles end after shutdown_pipeline_cache.
+void forget_pipelines();
 void begin_pipeline_frame();
 void end_pipeline_frame();
 

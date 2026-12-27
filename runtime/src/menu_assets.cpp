@@ -7,6 +7,7 @@
 // Everything is cached for the life of the process (the menu uploads each image once). A thread
 // started at init decodes it all ahead, so the first opening does not wait for PNG decoding.
 #include "disc_assets.h"
+#include "background.h"
 #include "disc_font.h"
 #include <aurora/recomp_bridge.h>
 #include "platform.h"
@@ -605,7 +606,7 @@ bool HdLetterGlyph(int code, float left, float top, float right, float bottom, i
 void MenuAssetsInit() {
     static const AuroraMenuAssets kAssets{&CbImage, &CbWord, &CbFont, &CbUpscaleUi, &CbHdLine};
     aurora_pcmenu_set_assets(&kAssets);
-    std::thread(Preload).detach();
+    RunBackground("precarga del menu", Preload);
 }
 
 }  // namespace sh

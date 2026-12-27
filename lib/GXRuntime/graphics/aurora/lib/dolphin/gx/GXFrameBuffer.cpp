@@ -56,6 +56,9 @@ void copy_tex(const void* dest, GXBool clear) noexcept {
                            : GX_TF_RGBA8;
       handle = gfx::new_render_texture(dstWidth, dstHeight, fmt, "Resolved Texture");
     }
+    if (!handle) {
+      return;
+    }
     it = g_gxState.copyTextureCache.emplace(key, GXState::CopyTextureRef{.handle = handle, .revision = 0}).first;
   }
   auto& handle = it->second;

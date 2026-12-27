@@ -69,6 +69,12 @@ void complete_map(wgpu::MapAsyncStatus status, std::string_view message) {
 }
 } // namespace
 
+void drop_device_objects() noexcept {
+  std::lock_guard lock{g_mutex};
+  g_buffer = {};
+  g_inFlight = false;
+}
+
 void request() noexcept { g_requested.store(true, std::memory_order_release); }
 
 void after_submit() noexcept {

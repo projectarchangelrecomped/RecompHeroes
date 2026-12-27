@@ -13,10 +13,8 @@ bool RecordingAuroraRenderSink::submit_packet(const RenderPacket& packet) {
 
 bool ConsumingAuroraRenderSink::fail(const char* reason,
                                      const RenderPacket& packet) {
-  if (failure_reason_ == nullptr) {
-    failure_reason_ = reason;
-    failed_packet_ = packet;
-  }
+  failure_reason_ = reason;
+  failed_packet_ = packet;
   return false;
 }
 

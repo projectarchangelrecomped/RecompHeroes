@@ -1,11 +1,13 @@
 // Disc reads served from the exported game/ directory: disc offsets are mapped back to the
 // files they came from through the disc's own FST (game/sys/fst.bin).
+#include "background.h"
 #include "bytes.h"
 #include "disc_assets.h"
 #include "runtime.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <compare>
 #include <condition_variable>
@@ -32,6 +34,7 @@ struct DiscFile {
     uint32_t size;
     std::filesystem::path path;
     bool special_bank = false;  // se_s40_tbl.bin
+    std::string name = {};      // UTF-8, for the log
 };
 
 std::vector<DiscFile> g_files;  // sorted by offset
@@ -57,7 +60,7 @@ std::list<OpenFile> g_open;  // LRU of open handles
 // FST names are Shift-JIS; the exporter wrote them as Unicode file names.
 std::filesystem::path FstName(const std::string& name) { return plat::FstName(name); }
 
-
+// The file open, or nullptr with errno.
 FILE* Handle(const DiscFile* file) {
     for (auto it = g_open.begin(); it != g_open.end(); ++it) {
         if (it->file == file) {
@@ -67,6 +70,7 @@ FILE* Handle(const DiscFile* file) {
     }
     const double t0 = PerfSeconds();
     FILE* fp = plat::Fopen(file->path, "rb");
+    const int error = errno;
     const double open_ms = (PerfSeconds() - t0) * 1000.0;
     g_dvd_opens.fetch_add(1, std::memory_order_relaxed);
     g_dvd_open_us.fetch_add((uint64_t)(open_ms * 1000.0), std::memory_order_relaxed);
@@ -79,14 +83,45 @@ FILE* Handle(const DiscFile* file) {
                       file->size / 1024u);
         PerfText(line);
     }
-    if (!fp)
+    if (!fp) {
+        errno = error;
         return nullptr;
+    }
     g_open.push_front({file, fp});
     if (g_open.size() > 16) {
         std::fclose(g_open.back().fp);
         g_open.pop_back();
     }
     return fp;
+}
+
+const DiscFile* g_bad_file = nullptr;  // the last read that failed: its file and errno (0: the file ends too soon)
+int g_bad_errno = 0;
+
+// A handle that failed (a disk unplugged, a network folder gone) never works again: the next try opens the file anew.
+bool ReadFailed(const DiscFile* file) {
+    g_bad_errno = errno;
+    g_bad_file = file;
+    for (auto it = g_open.begin(); it != g_open.end(); ++it)
+        if (it->file == file) {
+            std::fclose(it->fp);
+            g_open.erase(it);
+            break;
+        }
+    return false;
+}
+
+// SH_DVD_FAIL=<name>:<seconds> (tests): the files whose name has that cannot be read for that long, counted from the first
+// try; negative, never.
+bool FailsForTest(const DiscFile* file) {
+    static const char* const s_name = std::getenv("SH_DVD_FAIL");
+    static const char* const s_secs = s_name ? std::strrchr(s_name, ':') : nullptr;
+    if (!s_secs || file->name.find(std::string(s_name, s_secs)) == std::string::npos)
+        return false;
+    static const double s_first = PerfSeconds();
+    const double secs = std::atof(s_secs + 1);
+    errno = EIO;
+    return secs < 0.0 || PerfSeconds() - s_first < secs;
 }
 
 }  // namespace
@@ -281,16 +316,16 @@ namespace {
 // them, the open no longer waits on a cold disk / the antivirus scan (entering 2P: a 15 ms open
 // inside a 35-75 ms load frame). Only the OS cache keeps them; nothing is held here.
 void PrefetchMenus() {
-    std::thread([] {
+    RunBackground("precarga de menus", [] {
         std::this_thread::sleep_for(std::chrono::seconds(3));
         static const char* const kLang[5] = {"E", "G", "F", "S", "I"};  // 0 en, 1 de, 2 fr, 3 es, 4 it
         const std::filesystem::path files = g_game_dir / "files";
         std::vector<std::filesystem::path> list;
         std::error_code ec;
         for (const auto& dir : {files / "advertise" / kLang[std::clamp(g_settings.language, 0, 4)], files / "advertise"})
-            for (const auto& e : std::filesystem::directory_iterator(dir, ec))
-                if (e.is_regular_file(ec) && e.path().extension() == ".one")
-                    list.push_back(e.path());
+            for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+                if (std::error_code bad; it->is_regular_file(bad) && it->path().extension() == ".one")
+                    list.push_back(it->path());
         list.push_back(files / "mte_gcn.mtd");
         list.push_back(files / "null.dff");
         std::vector<char> buf(1u << 20);
@@ -307,7 +342,7 @@ void PrefetchMenus() {
         }
         Log("dvd: menus precargados (%zu archivos, %zu KB, %.0f ms)", list.size(), total / 1024u,
             (PerfSeconds() - t0) * 1000.0);
-    }).detach();
+    });
 }
 }  // namespace
 
@@ -371,6 +406,8 @@ bool DvdInit(const std::filesystem::path& game_dir) {
     }
     std::sort(g_files.begin(), g_files.end(),
               [](const DiscFile& a, const DiscFile& b) { return a.offset < b.offset; });
+    for (DiscFile& file : g_files)
+        file.name = plat::Utf8(file.path.filename());
     Log("disc: %zu files mapped", g_files.size());
     PrefetchMenus();
     return true;
@@ -415,7 +452,9 @@ std::string GuestChain() {
     return chain + " [hilo " + std::to_string(Read32(0x800000E4u)) + "]";
 }
 
+// Drive thread. Without dst nothing is kept: it only tells whether the files can be read.
 bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
+    static uint8_t s_unused[0x10000];
     // SH_DVD_DELAY_MS=<n>[:<name>] (tests): a slow card / disc, every read (of the files whose name has that) takes n ms more.
     static const char* const s_delay = std::getenv("SH_DVD_DELAY_MS");
     static const char* const s_delay_name = s_delay ? std::strchr(s_delay, ':') : nullptr;
@@ -434,27 +473,31 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
             const uint32_t n = (uint32_t)std::min<uint64_t>(length, next - offset);
             if (n == 0)
                 return false;
-            std::memset(dst, 0, n);
-            dst += n;
+            if (dst) {
+                std::memset(dst, 0, n);
+                dst += n;
+            }
             offset += n;
             length -= n;
             continue;
         }
-        const uint32_t n = (uint32_t)std::min<uint64_t>(length, file->offset + file->size - offset);
-        FILE* fp = Handle(file);
+        const uint32_t n = (uint32_t)std::min<uint64_t>(dst ? length : std::min<uint32_t>(length, sizeof s_unused),
+                                                        file->offset + file->size - offset);
+        FILE* fp = FailsForTest(file) ? nullptr : Handle(file);
         const double t0 = PerfSeconds();
 #ifndef _WIN32
 #define _fseeki64 fseeko
 #endif
         if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0)
-            return false;
+            return ReadFailed(file);
         const double t_seek = PerfSeconds();
-        if (std::fread(dst, 1, n, fp) != n)
-            return false;
+        errno = 0;
+        if (std::fread(dst ? dst : s_unused, 1, n, fp) != n)
+            return ReadFailed(file);
         const double t_read = PerfSeconds();
         if (s_delay && (!s_delay_name || plat::Utf8(file->path.filename()).find(s_delay_name + 1) != std::string::npos))
             std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(s_delay)));
-        if (file->special_bank && g_settings.chao_voices)
+        if (dst && file->special_bank && g_settings.chao_voices)
             WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
         if (LogReads())
@@ -469,7 +512,8 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
                           n / 1024u);
             PerfText(line);
         }
-        dst += n;
+        if (dst)
+            dst += n;
         offset += n;
         length -= n;
     }
@@ -479,25 +523,64 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
 // The drive, on its own thread: one command at a time, as on the console. The game waits for a read only while it is as
 // good as instant, so a slow disk (one that sleeps, a card, the antivirus scan on open) delays the data, never a frame.
 // Notas: docs/notas_codigo.md#dvd-drive
-constexpr std::chrono::milliseconds kInstant{1};
+// A read that fails is tried again until it works or the game breaks it: a disk that comes back goes on where it was. The
+// game only hears of it after kPatience, and shows its disc error screen until the drive is well again (DvdLost).
+constexpr std::chrono::milliseconds kInstant{1}, kFirstPause{10}, kLongestPause{1000};
+constexpr double kPatience = 3.0;  // seconds
 struct {
     std::mutex mutex;  // of all below
     std::condition_variable change;
     DvdState state = DvdState::Idle;
     bool waiting = false;  // the game is, for this read
+    bool busy = false;     // the thread is on a command, also after telling the game it failed
+    bool lost = false;     // the game was told: its memory is no longer written, the thread only looks for the disc
+    bool cancel = false;   // the game wants no more of it
     uint64_t offset = 0;
     uint8_t* out = nullptr;
     uint32_t length = 0;
 } g_drive;
 
+bool TryRead(uint8_t* out) {
+    try {
+        return Read(g_drive.offset, out, g_drive.length);  // not written while it reads
+    } catch (const std::exception&) {  // no memory
+        g_bad_file = nullptr;
+        g_bad_errno = ENOMEM;
+        return false;
+    }
+}
+
 void DriveThread(void*) {
     std::unique_lock lock(g_drive.mutex);
     for (;;) {
-        g_drive.change.wait(lock, [] { return g_drive.state == DvdState::Reading; });
-        lock.unlock();
-        const bool ok = Read(g_drive.offset, g_drive.out, g_drive.length);  // not written while it reads
-        lock.lock();
-        g_drive.state = ok ? DvdState::Done : DvdState::Failed;
+        g_drive.change.wait(lock, [] { return g_drive.busy; });
+        const double t0 = PerfSeconds();
+        unsigned tries = 0, next_log = 1;
+        for (auto pause = kFirstPause; !g_drive.cancel; pause = std::min(pause * 2, kLongestPause)) {
+            uint8_t* const out = g_drive.lost ? nullptr : g_drive.out;
+            lock.unlock();
+            const bool ok = TryRead(out);
+            const char* const name = g_bad_file ? g_bad_file->name.c_str() : "?";
+            if (ok && tries) {
+                Log("dvd: %s ya se lee (%u intentos fallidos, %.1f s)", name, tries, PerfSeconds() - t0);
+            } else if (!ok && ++tries == next_log) {
+                next_log *= 10;
+                Log("dvd: no se puede leer %s: %s (intento %u, se sigue probando)", name,
+                    g_bad_errno ? std::strerror(g_bad_errno) : "es mas corto que en el disco", tries);
+            }
+            lock.lock();
+            if (ok)
+                break;
+            if (!g_drive.lost && !g_drive.cancel && PerfSeconds() - t0 > kPatience) {
+                g_drive.lost = true;
+                g_drive.state = DvdState::Failed;
+                WakeIdle();
+            }
+            g_drive.change.wait_for(lock, pause, [] { return g_drive.cancel; });
+        }
+        if (!g_drive.lost)
+            g_drive.state = DvdState::Done;  // of a cancelled one nobody asks (DvdCancelRead)
+        g_drive.busy = g_drive.lost = false;
         if (g_drive.waiting)
             g_drive.change.notify_all();
         else
@@ -524,6 +607,7 @@ DvdState DvdStartRead(uint64_t offset, void* out, uint32_t length) {
     g_drive.out = static_cast<uint8_t*>(out);
     g_drive.length = length;
     g_drive.state = DvdState::Reading;
+    g_drive.busy = true;
     g_drive.waiting = true;
     g_drive.change.notify_all();
     g_drive.change.wait_for(lock, kInstant, [] { return g_drive.state != DvdState::Reading; });
@@ -538,10 +622,16 @@ DvdState DvdTakeRead() {
 
 void DvdCancelRead() {
     std::unique_lock lock(g_drive.mutex);
-    g_drive.waiting = true;
-    g_drive.change.wait(lock, [] { return g_drive.state != DvdState::Reading; });
-    g_drive.waiting = false;
+    g_drive.waiting = g_drive.cancel = true;
+    g_drive.change.notify_all();  // it may be in the pause between two tries
+    g_drive.change.wait(lock, [] { return !g_drive.busy; });
+    g_drive.waiting = g_drive.cancel = false;
     TakeRead();
+}
+
+bool DvdLost() {
+    std::lock_guard lock(g_drive.mutex);
+    return g_drive.lost;
 }
 
 }  // namespace sh

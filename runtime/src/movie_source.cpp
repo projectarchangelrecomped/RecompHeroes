@@ -140,6 +140,8 @@ AVCodecContext* OpenDecoder(AVStream* st) {
     return ctx;
 }
 
+bool Is420(int format) { return format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P; }
+
 std::int16_t S16(float v) {
     const float s = v * 32768.0f;
     return static_cast<std::int16_t>(s < -32768.0f ? -32768 : s > 32767.0f ? 32767 : static_cast<int>(s));
@@ -240,6 +242,12 @@ bool Source::Open(const std::filesystem::path& path, int audio_track) {
     m.constant_rate = std::strcmp(m.fmt->iformat->name, "mpeg") == 0;  // MPEG-PS (.sfd)
     width_ = m.vdec->width;
     height_ = m.vdec->height;
+    // A format not known yet is looked at in each picture (NextVideo).
+    if (width_ <= 0 || height_ <= 0 || (m.vdec->pix_fmt != AV_PIX_FMT_NONE && !Is420(m.vdec->pix_fmt))) {
+        error_ = -4;
+        Close();
+        return false;
+    }
     // Sofdec streams report the field rate (59.94) as r_frame_rate; the decoder's rate is the picture rate.
     const AVRational r = m.vdec->framerate.num ? m.vdec->framerate : vs->avg_frame_rate;
     fps_ = r.num && r.den ? av_q2d(r) : 30.0;
@@ -350,6 +358,12 @@ bool Source::NextVideo(VideoFrame& out) {
         return false;
     }
     const AVFrame* f = m.vframe;
+    // Not the picture Open() promised (a damaged or odd file): the clip ends here, its sound too.
+    if (!Is420(f->format) || f->width != width_ || f->height != height_ || !f->data[0] || !f->data[1] || !f->data[2] ||
+        f->linesize[0] < width_ || f->linesize[1] < (width_ + 1) / 2 || f->linesize[2] != f->linesize[1]) {
+        ended_ = video_done_ = true;
+        return false;
+    }
     const std::int64_t ts = f->best_effort_timestamp != AV_NOPTS_VALUE ? f->best_effort_timestamp : f->pts;
     // Sofdec timestamps repeat and jump (E0100, the intro): presentation index / rate, as the game counts frames.
     // Other files: their own timestamps, kept moving forward.

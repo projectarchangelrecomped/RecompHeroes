@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -106,6 +107,7 @@ struct Player {
     std::thread worker;
     // Audio
     SDL_AudioStream* stream = nullptr;
+    std::atomic<bool> muted{false};  // the stream is no longer used; the thread may still be in it: ~Player frees it
     int rate = 0, channels = 0;
     std::vector<int16_t> pcm;  // thread
     int volume = 0;            // 0.1 dB
@@ -144,6 +146,8 @@ Player* ByH(uint32_t h) {
     auto p = g_players.find(it->second);
     return p == g_players.end() ? nullptr : p->second.get();
 }
+
+bool HasAudio(const Player& p) { return p.stream != nullptr && !p.muted; }
 
 int Pow2(int v) {
     int p = 1;
@@ -199,7 +203,7 @@ double AudioClock(Player& p) {
 // Seconds of the movie the player has heard (or, without audio, seen). Game thread: no SDL call, the
 // thread's last reading moved on by the time since (while it plays).
 double Clock(Player& p) {
-    if (p.stream != nullptr) {
+    if (HasAudio(p)) {
         const uint64_t at = p.clock_at.load(std::memory_order_acquire);
         const double c = p.clock_val.load(std::memory_order_relaxed);
         if (at == 0 || p.paused || !p.clock_moving)
@@ -332,7 +336,7 @@ void Worker(Player* pp) {
     const size_t bytes = size_t(p.hw) * p.hh * 4;
     for (;;) {
         bool work = false;
-        if (p.stream != nullptr && !p.paused && !p.flushed) {
+        if (HasAudio(p) && !p.paused && !p.flushed) {
             const int queued = SDL_GetAudioStreamQueued(p.stream);
             const int want = p.rate / 4 * 2 * p.channels;
             if (queued < want) {
@@ -350,7 +354,7 @@ void Worker(Player* pp) {
                 }
             }
         }
-        if (p.stream != nullptr) {
+        if (HasAudio(p)) {
             const float gain = Gain(p);  // volume changed in the menu while the video plays
             if (gain != p.gain) {
                 p.gain = gain;
@@ -416,6 +420,13 @@ void Worker(Player* pp) {
     }
 }
 
+// No thread, or no memory in it: what is ready is shown and the video ends.
+void EndEarly(Player& p, const std::exception& e) {
+    Log("video: se acaba antes: %s", e.what());
+    p.muted = true;
+    p.video_done = true;
+}
+
 uint32_t Alloc(PPCContext& ctx, uint8_t* base, uint32_t size) {
     const uint32_t obj = Read32(kAllocator);
     ctx.r[3] = size;
@@ -439,7 +450,7 @@ void VtDestroy(PPCContext& ctx, uint8_t*) {
 void VtStart(PPCContext& ctx, uint8_t*) { Write32(ctx.r[3] + 8, kPlay); }
 void VtStop(PPCContext& ctx, uint8_t*) {
     Write32(ctx.r[3] + 8, kStop);
-    if (Player* p = ByH(ctx.r[3]); p != nullptr && p->stream != nullptr)
+    if (Player* p = ByH(ctx.r[3]); p != nullptr && HasAudio(*p))
         SDL_ClearAudioStream(p->stream);
 }
 void VtStat(PPCContext& ctx, uint8_t*) { ctx.r[3] = Read32(ctx.r[3] + 8); }
@@ -457,11 +468,16 @@ void VtPause(PPCContext& ctx, uint8_t*) {  // (H, on)
     if (p == nullptr || p->paused.load() == on)
         return;
     p->paused = on;
-    if (p->stream != nullptr) {
-        if (on)
+    if (HasAudio(*p)) {
+        if (on) {
             SDL_UnbindAudioStream(p->stream);
-        else
-            SDL_BindAudioStream(AudioDevice(), p->stream);
+        } else if (!SDL_BindAudioStream(AudioDevice(), p->stream)) {
+            // No output any more: on without sound, by the wall clock from where the sound was.
+            Log("video: audio sin salida al reanudar: %s", SDL_GetError());
+            p->t0 = NowNs() - uint64_t(p->clock_val.load() * 1e9);
+            p->paused_total = 0;
+            p->muted = true;
+        }
     } else if (on) {
         p->paused_at = NowNs();
     } else {
@@ -471,7 +487,7 @@ void VtPause(PPCContext& ctx, uint8_t*) {  // (H, on)
 void VtVolume(PPCContext& ctx, uint8_t*) {  // (H, int vol): 0.1 dB
     if (Player* p = ByH(ctx.r[3])) {
         p->volume = int32_t(ctx.r[4]);
-        if (p->stream != nullptr)
+        if (HasAudio(*p))
             SDL_SetAudioStreamGain(p->stream, Gain(*p));
     }
 }
@@ -631,7 +647,17 @@ void wrap_fn_17_4EC(PPCContext& ctx, uint8_t* base) {
         if (p->stream != nullptr)
             SDL_SetAudioStreamGain(p->stream, Gain(*p));
     }
-    p->worker = std::thread(Worker, p.get());
+    try {
+        p->worker = std::thread([raw = p.get()] {
+            try {
+                Worker(raw);
+            } catch (const std::exception& e) {
+                EndEarly(*raw, e);
+            }
+        });
+    } catch (const std::exception& e) {
+        EndEarly(*p, e);
+    }
     Log("video: %s nativo %dx%d %.3f fps, audio %d Hz %d canales%s", name.c_str(), p->src.Width(),
         p->src.Height(), p->src.FrameRate(), p->rate, p->channels, p->stream ? "" : " (sin salida)");
     p->max_off = 0.5 / (p->src.FrameRate() > 0.0 ? p->src.FrameRate() : 30.0);
@@ -687,7 +713,7 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
             p.pool.push_back(std::move(show));
         }
         const bool audio_left =
-            p.stream != nullptr && (!p.audio_drained && clock < p.end_time + 1.0 || !p.flushed);
+            HasAudio(p) && (!p.audio_drained && clock < p.end_time + 1.0 || !p.flushed);
         if (p.video_done && left == 0 && !audio_left) {
             Write32(h + 8, kEnd);
             if (Logging())

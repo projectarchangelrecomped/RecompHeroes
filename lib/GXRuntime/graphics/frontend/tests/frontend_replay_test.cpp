@@ -592,6 +592,113 @@ void test_xf_projection_capture() {
 
 // Issue #2: the streaming sink is never reset, so the packet sequence wraps after 2^32 packets.
 // The wrap must be accepted (it used to reject every later frame); a real repeat still fails.
+// The picture froze for good while the game kept running. One command the renderer can't use must
+// cost that command only, and nothing may be carried over to the next frame.
+struct DrawCounter final : gxruntime::aurora_recomp::AuroraRenderSink {
+  bool submit_packet(const gxruntime::aurora_recomp::RenderPacket& packet) override {
+    if (packet.kind == RenderPacketKind::Resource &&
+        packet.resource.kind == RenderResourceKind::Texture && reject_textures)
+      return false;
+    if (packet.kind == RenderPacketKind::Draw)
+      ++draws;
+    return true;
+  }
+  bool reject_textures = false;
+  std::uint32_t draws = 0;
+};
+
+// One frame as the backend feeds it.
+void feed_frame(RetailGxFrontend& frontend, DrawCounter& sink,
+                const std::vector<std::uint8_t>& fifo) {
+  (void)frontend.write_fifo(fifo);
+  (void)frontend.flush(&sink);
+}
+
+void test_bad_command_costs_only_itself() {
+  CPUState cpu;
+  assert(cpu_init(&cpu));
+  DolGuestMemory memory;
+  assert(dol_guest_memory_init(&memory, nullptr));
+  DolGuestAddressResolver resolver;
+  dol_guest_address_resolver_init(&resolver, &memory, &cpu);
+
+  constexpr std::uint32_t kGoodArray = 0x400u;
+  constexpr std::uint32_t kBadArray = 0x03FFFFE0u;  // past the end of RAM
+  std::vector<std::uint8_t> setup;
+  push_cp(setup, DOL_GX_CP_REG_ARRAYSTRIDE, 6u);
+  push_cp(setup, DOL_GX_CP_REG_VCD_LO, 2u << 9u);   // position: INDEX8
+  push_cp(setup, DOL_GX_CP_REG_VAT_GRP0, 1u | (3u << 1u));  // XYZ, s16
+  const auto draw = [](std::vector<std::uint8_t>& fifo, std::uint32_t array) {
+    push_cp(fifo, DOL_GX_CP_REG_ARRAYBASE, array);
+    push_u8(fifo, 0x90u);  // triangles, VAT 0
+    push_u16(fifo, 3u);
+    push_u8(fifo, 0u);
+    push_u8(fifo, 1u);
+    push_u8(fifo, 2u);
+  };
+  std::vector<std::uint8_t> good;
+  draw(good, kGoodArray);
+
+  {  // A draw whose array is out of RAM: the draws around it stay, once each.
+    RetailGxFrontend frontend(resolver);
+    frontend.set_packet_drain_enabled(true);
+    DrawCounter sink;
+    std::vector<std::uint8_t> frame = setup;
+    draw(frame, kGoodArray);
+    draw(frame, kBadArray);
+    draw(frame, kGoodArray);
+    feed_frame(frontend, sink, frame);
+    assert(sink.draws == 2u);
+    sink.draws = 0;
+    feed_frame(frontend, sink, good);
+    assert(sink.draws == 1u);
+  }
+  {  // The same for an indexed matrix load and a display list out of RAM.
+    RetailGxFrontend frontend(resolver);
+    frontend.set_packet_drain_enabled(true);
+    DrawCounter sink;
+    std::vector<std::uint8_t> frame = setup;
+    push_cp(frame, DOL_GX_CP_REG_ARRAYBASE + 12u, kBadArray);
+    push_cp(frame, DOL_GX_CP_REG_ARRAYSTRIDE + 12u, 48u);
+    push_indexed_xf(frame, 0x20u, 1u, 0x0000u, 12u);
+    push_call_dl(frame, 0x03FFFFE0u, 0x40u);
+    draw(frame, kGoodArray);
+    feed_frame(frontend, sink, frame);
+    assert(sink.draws == 1u);
+  }
+  {  // A frame that starts with a bad draw, for 10 s: the first good frame must come out.
+    RetailGxFrontend frontend(resolver);
+    frontend.set_packet_drain_enabled(true);
+    DrawCounter sink;
+    feed_frame(frontend, sink, setup);
+    std::vector<std::uint8_t> bad(1000u, 0u);
+    draw(bad, kBadArray);
+    for (int i = 0; i < 600; ++i)
+      feed_frame(frontend, sink, bad);
+    sink.draws = 0;
+    for (int i = 0; i < 60; ++i)
+      feed_frame(frontend, sink, good);
+    assert(sink.draws == 60u);
+  }
+  {  // One packet the renderer refuses, once: the next frames must come out.
+    RetailGxFrontend frontend(resolver);
+    frontend.set_packet_drain_enabled(true);
+    DrawCounter sink;
+    std::vector<std::uint8_t> frame = setup;
+    push_bp(frame, DOL_GX_BP_REG_TX_SETIMAGE0, tex_image0(16u, 8u, 1u));
+    push_bp(frame, DOL_GX_BP_REG_TX_SETIMAGE3, 0x800u >> 5u);
+    sink.reject_textures = true;
+    draw(frame, kGoodArray);
+    feed_frame(frontend, sink, frame);
+    assert(sink.draws == 1u);
+    sink.draws = 0;
+    for (int i = 0; i < 60; ++i)
+      feed_frame(frontend, sink, good);
+    assert(sink.draws == 60u);
+  }
+  cpu_free(&cpu);
+}
+
 void test_sink_sequence_wrap() {
   using namespace gxruntime::aurora_recomp;
   ConsumingAuroraRenderSink sink;
@@ -610,6 +717,7 @@ void test_sink_sequence_wrap() {
 }
 
 int main() {
+  test_bad_command_costs_only_itself();
   test_sink_sequence_wrap();
   test_c_frontend_abi_byte_fragmentation();
   test_c_frontend_guest_array_bridge();

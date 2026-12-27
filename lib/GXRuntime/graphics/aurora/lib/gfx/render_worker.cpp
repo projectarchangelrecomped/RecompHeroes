@@ -44,6 +44,31 @@ std::atomic_size_t g_pendingItems = 0;
 std::atomic<std::thread::id> g_workerThreadId{};  // read from any thread (is_worker_thread)
 std::atomic<unsigned long> g_workerOsTid{0};  // SH_PROF=...:worker (Windows)
 
+// Wait for another render thread. That thread can be inside a DXGI call (Present, ResizeBuffers) that
+// sends the window a message and waits for the answer: the window's thread answers while it waits
+// (DXGI, "Multithreading considerations"), or both would wait forever. Only sent messages: queued
+// input stays for the normal event loop.
+void answer_sent_messages() noexcept {
+#ifdef _WIN32
+  if (IsGUIThread(FALSE)) {
+    MSG msg;
+    PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+  }
+#endif
+}
+
+template <class Pred> void wait_answering(std::condition_variable& cv, std::unique_lock<std::mutex>& lock, Pred pred) {
+#ifdef _WIN32
+  while (!cv.wait_for(lock, std::chrono::milliseconds{5}, pred)) {
+    lock.unlock();
+    answer_sent_messages();
+    lock.lock();
+  }
+#else
+  cv.wait(lock, pred);
+#endif
+}
+
 void complete_sync(const std::shared_ptr<SyncState>& sync) {
   if (!sync) {
     return;
@@ -253,7 +278,7 @@ BoundedQueue::BoundedQueue(size_t capacity) : m_capacity(capacity) {}
 bool BoundedQueue::push(QueueItem item) {
   ZoneScoped;
   std::unique_lock lock{m_mutex};
-  m_notFull.wait(lock, [&] { return m_closed || m_items.size() < m_capacity; });
+  wait_answering(m_notFull, lock, [&] { return m_closed || m_items.size() < m_capacity; });
   if (m_closed) {
     return false;
   }
@@ -444,7 +469,7 @@ void synchronize() {
   });
   {
     std::unique_lock lock{sync->mutex};
-    sync->cv.wait(lock, [&] { return sync->complete; });
+    wait_answering(sync->cv, lock, [&] { return sync->complete; });
   }
   drain_submit();  // y lo que el worker haya pasado al hilo de envío
 }
@@ -487,13 +512,15 @@ void drain_submit() {
   }
   ZoneScopedN("Drain submit");
   std::unique_lock lock{g_subMutex};
-  g_subIdleCv.wait(lock, [] { return g_subJobs.empty() && !g_subBusy; });
+  wait_answering(g_subIdleCv, lock, [] { return g_subJobs.empty() && !g_subBusy; });
 }
 
 uint64_t g_curFrameId = 0;
 // Relaxed is enough: only the worker can find its own id there, and it stored it itself.
 bool is_worker_thread() noexcept { return g_workerThreadId.load(std::memory_order_relaxed) == std::this_thread::get_id(); }
 
+
+void answer_window() noexcept { answer_sent_messages(); }
 
 bool is_idle() noexcept { return g_pendingItems.load(std::memory_order_acquire) == 0; }
 

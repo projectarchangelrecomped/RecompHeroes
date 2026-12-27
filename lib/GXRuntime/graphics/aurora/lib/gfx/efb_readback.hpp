@@ -9,6 +9,7 @@ namespace aurora::gfx::efb_readback {
 
 // Arm a readback of the next submitted frame. Any thread.
 void request() noexcept;
+void drop_device_objects() noexcept;
 
 // Copy the frame's present source into a readback buffer and start the map.
 // Render worker only, after the frame's queue submit.

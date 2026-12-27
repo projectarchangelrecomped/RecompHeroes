@@ -134,6 +134,14 @@ typedef struct {
 AuroraInfo aurora_initialize(int argc, char* argv[], const AuroraConfig* config);
 void aurora_shutdown();
 const AuroraEvent* aurora_update();
+// Frames shown in the window since the start, and why the last one was not (NULL: it was). Any thread.
+void aurora_picture_status(unsigned long long* presented, const char** not_presented);
+// The graphics device was lost (driver restarted or updated, GPU reset). No frame begins until
+// aurora_restore_graphics, on the window's thread with no frame open, has made another one with
+// everything on it; false while it could not (tried once a second at most).
+bool aurora_graphics_lost();
+void aurora_lose_graphics(const char* why);  // gives the device up for lost: it is made again. Any thread
+bool aurora_restore_graphics();
 bool aurora_begin_frame();
 // Frame interpolation: the next begin_frame is an in-between present (may skip an empty ImGui frame).
 void aurora_light_present(bool on);

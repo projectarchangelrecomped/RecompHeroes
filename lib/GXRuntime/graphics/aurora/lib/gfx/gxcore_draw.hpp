@@ -99,6 +99,8 @@ void capture_replay_verts(const Capture* c, const gxruntime::gxcore::VertexShade
                           size_t floats);
 // Drop the texture cache + reset its stats (start of a replay run).
 void reset_texture_cache();
+// Everything made with the device, before another one takes its place.
+void drop_device_objects();
 
 // Texture-cache telemetry (S13 A3): proves the no-reconvert property. `uploads`
 // counts actual decode+upload (cache miss); `hits` counts cache reuse (no

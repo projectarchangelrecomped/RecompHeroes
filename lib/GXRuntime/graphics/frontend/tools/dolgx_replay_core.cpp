@@ -367,6 +367,13 @@ int dolgx_replay_core_main(const char* trace_path,
                "dolgx_replay: gxcore texture uploads=%llu hits=%llu "
                "ci_uploads=%llu raw_fallback=%llu\n",
                tex.uploads, tex.hits, tex.ci_uploads, tex.raw_fallback);
+  if (frontend.skipped() != 0u) {
+    std::fprintf(stderr, "dolgx_replay: %llu commands skipped\n",
+                 static_cast<unsigned long long>(frontend.skipped()));
+    ok = false;
+    if (error.empty())
+      error = "commands skipped: " + frontend_error_detail(frontend);
+  }
   if (sink.failure_reason() != nullptr) {
     std::fprintf(stderr, "dolgx_replay: consumer failure: %s\n",
                  sink.failure_reason());

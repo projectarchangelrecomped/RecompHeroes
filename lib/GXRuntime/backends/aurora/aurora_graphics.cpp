@@ -151,15 +151,18 @@ bool aurora_guest_address_resolver_bridge(
 }
 
 #if GXRUNTIME_HAS_AURORA_RECOMP
-void shadow_frontend_fail_metadata(const char* reason, u32 attr,
-                                   u32 guest_address, u32 value) {
-    g_shadow_frontend_failed = true;
-    std::fprintf(stderr,
-                 "[aurora-recomp] shadow RetailGxFrontend rejected metadata; "
-                 "reason=%s attr=%u guest=0x%08X value=%u; "
-                 "live Aurora path remains active\n",
-                 reason != nullptr ? reason : "unknown", attr, guest_address,
-                 value);
+// A command the frontend skipped (stream_lost: it lost its place, the rest of the frame is dropped).
+void note_gx_problem(const gxruntime::aurora_recomp::RetailGxFrontend::Problem& p, void*) {
+    const unsigned n = problem_due(p.reason);
+    if (n == 0u)
+        return;
+    const char* sink = p.opcode == 0u ? g_core_sink.failure_reason() : nullptr;  // a packet it refused
+    char line[512];
+    std::snprintf(line, sizeof line, "[gx] %s: opcode %02X, %08X %08X %08X %08X, frame %llu, %s%s%s", p.reason,
+                  static_cast<unsigned>(p.opcode), p.a, p.b, p.c, p.d, g_present_count,
+                  p.stream_lost ? "rest of the frame dropped" : "skipped", sink != nullptr ? ", renderer: " : "",
+                  sink != nullptr ? sink : "");
+    write_problem(line, n, true);
 }
 
 unsigned long long trace_current_frame() {
@@ -269,17 +272,13 @@ void shadow_frontend_set_array(u32 attr, u32 guest_address, u8 stride) {
         return;
     u8 cp_attr = 0;
     if (!gx_attr_to_cp_array(attr, &cp_attr)) {
-        shadow_frontend_fail_metadata("unsupported GX array attribute", attr,
-                                      guest_address, stride);
+        note_gx_problem({"unsupported GX array attribute", 0u, attr, guest_address, stride, 0u, false}, nullptr);
         return;
     }
     const u32 physical = dol_gx_recomp_guest_to_physical(guest_address);
     if (trace_should_record())
         g_trace_writer.set_array(cp_attr, physical, stride);
-    if (!g_shadow_frontend.set_cp_array(cp_attr, physical, stride)) {
-        shadow_frontend_fail_metadata("failed to mirror CP array state", attr,
-                                      guest_address, stride);
-    }
+    g_shadow_frontend.set_cp_array(cp_attr, physical, stride);
 }
 
 bool frontend_guest_address_resolver_bridge(
@@ -310,41 +309,11 @@ void shadow_frontend_call_display_list(const void* data, u32 size) {
         return;
     const std::span<const std::uint8_t> bytes(
         static_cast<const std::uint8_t*>(data), size);
-    if (g_gx_core_enabled) {
-        if (!g_shadow_frontend.write_display_list(bytes, &g_core_sink)) {
-            g_shadow_frontend_failed = true;
-            std::fprintf(stderr,
-                         "[gx-core] frontend rejected HLE display list "
-                         "(%u bytes): %s (opcode=0x%02X)\n",
-                         size,
-                         g_shadow_frontend.last_error() != nullptr
-                             ? g_shadow_frontend.last_error()
-                             : "none",
-                         static_cast<unsigned>(
-                             g_shadow_frontend.last_error_opcode()));
-        }
-        return;
-    }
-    if (!g_shadow_frontend.write_display_list(bytes, &g_shadow_packet_sink)) {
-        g_shadow_frontend_failed = true;
-        std::fprintf(stderr,
-                     "[aurora-recomp] shadow RetailGxFrontend rejected HLE "
-                     "display list (%u bytes): parse_error=%s opcode=0x%02X "
-                     "offset=%llu a=%u b=%u c=%u d=%u; live Aurora path "
-                     "remains active\n",
-                     size,
-                     g_shadow_frontend.last_error() != nullptr
-                         ? g_shadow_frontend.last_error()
-                         : "none",
-                     static_cast<unsigned>(
-                         g_shadow_frontend.last_error_opcode()),
-                     static_cast<unsigned long long>(
-                         g_shadow_frontend.last_error_offset()),
-                     g_shadow_frontend.last_error_a(),
-                     g_shadow_frontend.last_error_b(),
-                     g_shadow_frontend.last_error_c(),
-                     g_shadow_frontend.last_error_d());
-    }
+    // False: only this list is cut short, the FIFO after it is read as usual (note_gx_problem told).
+    if (g_gx_core_enabled)
+        (void)g_shadow_frontend.write_display_list(bytes, &g_core_sink);
+    else
+        (void)g_shadow_frontend.write_display_list(bytes, &g_shadow_packet_sink);
 }
 
 void shadow_frontend_write(u64 value, u8 size) {
@@ -374,71 +343,9 @@ void shadow_frontend_write(u64 value, u8 size) {
         return;
     }
     const std::span<const std::uint8_t> fragment(bytes, size);
-    if (g_gx_core_enabled) {
-        if (!g_shadow_frontend.write_fifo(fragment) ||
-            !g_shadow_frontend.flush(&g_core_sink)) {
-            g_shadow_frontend_failed = true;
-            std::fprintf(stderr,
-                         "[gx-core] frontend rejected FIFO after %llu byte(s): "
-                         "%s (opcode=0x%02X offset=%llu); consumer=%s\n",
-                         g_fifo_bytes,
-                         g_shadow_frontend.last_error() != nullptr
-                             ? g_shadow_frontend.last_error()
-                             : "none",
-                         static_cast<unsigned>(
-                             g_shadow_frontend.last_error_opcode()),
-                         static_cast<unsigned long long>(
-                             g_shadow_frontend.last_error_offset()),
-                         g_core_sink.failure_reason() != nullptr
-                             ? g_core_sink.failure_reason()
-                             : "none");
-        }
-        return;
-    }
-    if (!g_shadow_frontend.write_fifo(fragment) ||
-        !g_shadow_frontend.flush(&g_shadow_packet_sink)) {
-        g_shadow_frontend_failed = true;
-        const auto& failed = g_shadow_packet_sink.failed_packet();
-        std::fprintf(stderr,
-                     "[aurora-recomp] shadow RetailGxFrontend rejected FIFO "
-                     "after %llu byte(s), packets=%llu "
-                     "(stream=%llu state=%llu resource=%llu draw=%llu); "
-                     "write_size=%u write_value=0x%016llX; "
-                     "parse_error=%s parse_opcode=0x%02X "
-                     "parse_offset=%llu pending=%llu "
-                     "detail=(%u,%u,%u,%u); "
-                     "reason=%s seq=%u event=%s(%u) "
-                     "a=%u b=%u c=%u d=%u; "
-                     "live Aurora path remains active\n",
-                     g_fifo_bytes, g_shadow_packet_sink.packets(),
-                     g_shadow_packet_sink.stream_packets(),
-                     g_shadow_packet_sink.state_packets(),
-                     g_shadow_packet_sink.resource_packets(),
-                     g_shadow_packet_sink.draw_packets(),
-                     static_cast<unsigned>(size),
-                     static_cast<unsigned long long>(value),
-                     g_shadow_frontend.last_error() != nullptr
-                         ? g_shadow_frontend.last_error()
-                         : "none",
-                     static_cast<unsigned>(
-                         g_shadow_frontend.last_error_opcode()),
-                     static_cast<unsigned long long>(
-                         g_shadow_frontend.last_error_offset()),
-                     static_cast<unsigned long long>(
-                         g_shadow_frontend.pending_fifo_size()),
-                     g_shadow_frontend.last_error_a(),
-                     g_shadow_frontend.last_error_b(),
-                     g_shadow_frontend.last_error_c(),
-                     g_shadow_frontend.last_error_d(),
-                     g_shadow_packet_sink.failure_reason() != nullptr
-                         ? g_shadow_packet_sink.failure_reason()
-                         : "frontend-parse",
-                     failed.sequence,
-                     gxruntime::aurora_recomp::trace_event_name(
-                         failed.event.kind),
-                     static_cast<unsigned>(failed.event.kind), failed.event.a,
-                     failed.event.b, failed.event.c, failed.event.d);
-    }
+    (void)g_shadow_frontend.write_fifo(fragment);
+    g_shadow_frontend_failed = g_gx_core_enabled ? !g_shadow_frontend.flush(&g_core_sink)
+                                                 : !g_shadow_frontend.flush(&g_shadow_packet_sink);
 }
 
 unsigned long long shadow_transform_frame_number() {
@@ -615,28 +522,15 @@ void aurora_backend_present_impl(void) {
     if (!gx_aurora::g_initialized)
         return;
 #if GXRUNTIME_HAS_AURORA_RECOMP
-    if (gx_aurora::g_gx_core_enabled && !gx_aurora::g_shadow_frontend_failed)
+    if (gx_aurora::g_gx_core_enabled) {
         gx_aurora::g_core_sink.flush_frame();
-    if (gx_aurora::g_shadow_frontend_failed) {
-        // A rejected FIFO/display list used to stop all GX parsing for good (every later frame
-        // black, presents still running). Note why, drop the bad bytes and resume next frame.
-        static unsigned s_failures = 0;
-        if (++s_failures <= 50u) {
-            static FILE* err = std::fopen("renderer_errors.log", "a");
-            if (err != nullptr) {
-                const char* why = gx_aurora::g_shadow_frontend.last_error();
-                std::fprintf(err, "[gx-frontend] present %llu: rejected (%s, opcode 0x%02X offset %llu, a %08X b %08X, sink %s); recovered\n",
-                             static_cast<unsigned long long>(gx_aurora::g_present_count), why != nullptr ? why : "metadata",
-                             static_cast<unsigned>(gx_aurora::g_shadow_frontend.last_error_opcode()),
-                             static_cast<unsigned long long>(gx_aurora::g_shadow_frontend.last_error_offset()),
-                             gx_aurora::g_shadow_frontend.last_error_a(), gx_aurora::g_shadow_frontend.last_error_b(),
-                             gx_aurora::g_core_sink.failure_reason() != nullptr ? gx_aurora::g_core_sink.failure_reason() : "ok");
-                std::fflush(err);
-            }
-        }
-        gx_aurora::g_shadow_frontend.discard_pending();
-        gx_aurora::g_shadow_frontend_failed = false;
+        static unsigned long long s_planned = 0;
+        const unsigned long long planned = gx_aurora::g_core_sink.counters().draws_planned;
+        if (planned != s_planned)
+            gx_aurora::g_frames_drawn.fetch_add(1, std::memory_order_relaxed);
+        s_planned = planned;
     }
+    gx_aurora::g_shadow_frontend_failed = false;  // the next frame starts at a command
     if (gx_aurora::g_gx_core_enabled) {
         static int s_cutscene_diag = -1;
         if (s_cutscene_diag < 0)
@@ -869,6 +763,12 @@ void aurora_backend_present_impl(void) {
         static unsigned s_n = 0;
         if (s_n++ % 60u == 0u)
             gx_aurora::interp::note_display_hz(aurora_display_refresh_hz());
+    }
+    if (aurora_graphics_lost() && !gx_aurora::g_should_quit) {
+        gx_aurora::interp::set_active(false);  // the frames it holds were recorded with the lost device
+        std::unique_lock lk(gx_aurora::gfx_mutex(), std::defer_lock);
+        gx_aurora::lock_gfx_pumping(lk);
+        aurora_restore_graphics();
     }
     // Interpolation needs the threaded renderer (in-between frames drawn while the game runs).
     gx_aurora::interp::set_active(gx_aurora::interp::wanted() && gx_aurora::gx_thread_active() &&

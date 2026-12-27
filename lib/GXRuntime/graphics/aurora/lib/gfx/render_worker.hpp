@@ -89,6 +89,8 @@ void synchronize();
 
 bool is_worker_thread() noexcept;
 bool is_idle() noexcept;
+// For a wait of the window's thread on the other render threads: answers what they send to the window.
+void answer_window() noexcept;
 
 // Hilo de envío (SH_SUBMIT_THREAD): Submit + Present de cada present en otro hilo, mientras el worker
 // codifica los passes del siguiente. Modo: 0 = todo en el worker (como antes), 1 = hilo de envío,

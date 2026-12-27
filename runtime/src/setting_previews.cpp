@@ -21,6 +21,7 @@
 #include <aurora/recomp_bridge.h>
 
 #include "movie_source.h"
+#include "background.h"
 #include "platform.h"
 #include "runtime.h"
 
@@ -411,7 +412,7 @@ constexpr AuroraPreviewApi kApi{Values, Frame, Close};
 }  // namespace
 
 void SettingPreviewsInit() {
-    std::thread(MakeIndex).detach();
+    RunBackground("capturas de los ajustes", MakeIndex);
     aurora_preview_set_api(&kApi);
 }
 }  // namespace sh

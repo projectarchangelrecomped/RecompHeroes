@@ -451,9 +451,18 @@ AuroraWindowSize get_window_size() {
   int height = 0;
   int native_fb_w = 0;
   int native_fb_h = 0;
-  ASSERT(SDL_GetWindowSize(g_window, &width, &height), "Failed to get window size: {}", SDL_GetError());
-  ASSERT(SDL_GetWindowSizeInPixels(g_window, &native_fb_w, &native_fb_h), "Failed to get window size in pixels: {}",
-         SDL_GetError());
+  // The last known size if the window does not tell it, or tells none.
+  static std::atomic<uint64_t> s_size{640ull << 32 | 480ull}, s_pixels{640ull << 32 | 480ull};
+  const auto keep = [](std::atomic<uint64_t>& last, bool ok, int& w, int& h) {
+    if (ok && w > 0 && h > 0) {
+      last.store(uint64_t(uint32_t(w)) << 32 | uint32_t(h), std::memory_order_relaxed);
+    } else {
+      const uint64_t v = last.load(std::memory_order_relaxed);
+      w = static_cast<int>(v >> 32), h = static_cast<int>(v & 0xFFFFFFFFu);
+    }
+  };
+  keep(s_size, SDL_GetWindowSize(g_window, &width, &height), width, height);
+  keep(s_pixels, SDL_GetWindowSizeInPixels(g_window, &native_fb_w, &native_fb_h), native_fb_w, native_fb_h);
 
   int fb_w = native_fb_w;
   int fb_h = native_fb_h;

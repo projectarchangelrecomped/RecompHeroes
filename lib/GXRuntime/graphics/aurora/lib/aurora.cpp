@@ -2,6 +2,7 @@
 
 #ifdef AURORA_ENABLE_GX
 #include "gfx/common.hpp"
+#include "gfx/pipeline_cache.hpp"
 #include "gfx/render_worker.hpp"
 #include "gx/fifo.hpp"
 #include "imgui.hpp"
@@ -239,6 +240,16 @@ void maybe_copy(const wgpu::CommandEncoder& encoder, const webgpu::TextureWithSa
   maybe_copy_tex(encoder, src.texture, src.size.width, src.size.height, src.format, !ui_mode(), true);
 }
 
+// A grab whose copy was lost is taken from the next image instead, unless another one was asked for.
+void keep_grab(Slot& sl) {
+  if (sl.grab == nullptr)
+    return;
+  std::lock_guard lk{g_grabMutex};
+  if (g_grab == nullptr)
+    g_grab = sl.grab, g_grabUser = sl.grab_user;
+  sl.grab = nullptr;
+}
+
 // The slot's copy is mapped (or failed: ok false). Outside Dawn's callback (gfx::after_callback).
 void take_slot(Slot& sl, bool ok) {
   const size_t bytes = size_t(sl.stride) * sl.height;
@@ -271,7 +282,18 @@ void take_slot(Slot& sl, bool ok) {
   }
   if (ok)
     sl.buffer.Unmap();
+  else
+    keep_grab(sl);
   sl.state = 0;
+}
+
+void drop_device_objects() {
+  for (Slot& sl : g_slots) {
+    if (sl.state.load() != 0)
+      keep_grab(sl);
+    sl.buffer = {};
+    sl.state = 0;
+  }
 }
 
 void after_submit() {
@@ -516,6 +538,9 @@ AuroraInfo initialize(int argc, char* argv[], const AuroraConfig& config) noexce
 
   if (!windowCreated) {
     for (const auto backendType : PreferredBackendOrder) {
+      if (backendType == BACKEND_NULL) {  // only when asked for: it starts always and draws nothing
+        continue;
+      }
       selectedBackend = backendType;
       if (!window::create_window(selectedBackend)) {
         continue;
@@ -529,7 +554,10 @@ AuroraInfo initialize(int argc, char* argv[], const AuroraConfig& config) noexce
     }
   }
 
-  ASSERT(windowCreated, "Error creating window: {}", SDL_GetError());
+  if (!windowCreated) {
+    Log.error("No graphics backend could be started");
+    return {};
+  }
 
   // Initialize SDL_Renderer for ImGui when we can't use a Dawn backend
   if (webgpu::g_backendType == wgpu::BackendType::Null) {
@@ -597,21 +625,97 @@ const AuroraEvent* update() noexcept {
   return window::poll_events();
 }
 
+struct PresentCopy {
+  wgpu::TextureView view;
+  wgpu::Sampler sampler;
+  wgpu::BindGroup bindGroup;
+};
+static PresentCopy& g_presentCopy = *new PresentCopy();  // never freed: no wgpu release in static destructors at exit
+
+static std::atomic<unsigned long long> g_presentedFrames{0};
+static std::atomic<const char*> g_notPresented{nullptr};  // string literals only
+static bool not_presented(const char* why) noexcept {
+  g_notPresented.store(why, std::memory_order_relaxed);
+  return false;
+}
+
+#ifdef AURORA_ENABLE_GX
+// The same start as the first time, in the same window, with the game's own state kept: its textures and
+// the menu's are uploaded again from memory as they are drawn, its pipelines come from the disk cache.
+bool restore_device() noexcept {
+  using Clock = std::chrono::steady_clock;
+  static Clock::time_point s_next{};
+  static uint32_t s_tries = 0;
+  const auto start = Clock::now();
+  if (start < s_next)
+    return false;
+  ++s_tries;
+  gfx::render_worker::synchronize();
+#ifdef AURORA_ENABLE_RMLUI
+  rmlui::shutdown();
+#endif
+  imgui::shutdown_device();
+  gfx::shutdown(true);
+  burst::drop_device_objects();
+  g_presentCopy = {};
+  webgpu::shutdown();
+  gfx::forget_pipelines();
+
+  // Tests: SH_GPU_RESTORE_FAIL=n, the first n tries fail, in turns before and after the device is made.
+  static int s_failTest = std::getenv("SH_GPU_RESTORE_FAIL") != nullptr ? std::atoi(std::getenv("SH_GPU_RESTORE_FAIL")) : 0;
+  const int fail = s_failTest > 0 ? s_failTest-- : 0;
+  if (!webgpu::initialize(g_config.desiredBackend, g_config.allowCpuAdapter) || (fail & 1) != 0) {
+    webgpu::lose_device("it could not be started");
+  } else {
+    const uint32_t errors = webgpu::error_count();
+    gfx::initialize();
+    imgui::initialize_device();
+#ifdef AURORA_ENABLE_RMLUI
+    rmlui::initialize(window::get_window_size());
+#endif
+    gfx::render_worker::synchronize();
+    // Errors that come every time are no reason to stay without a picture: from the 4th try on they are let
+    // through, and if they do spoil it note_frame() sees that.
+    if ((webgpu::error_count() != errors && s_tries <= 3) || fail != 0)
+      webgpu::lose_device("its first objects could not be made");
+  }
+  const auto end = Clock::now();
+  s_next = end + std::chrono::seconds(1);
+  if (webgpu::device_lost()) {
+    if ((s_tries & (s_tries - 1u)) == 0u)
+      Log.error("No graphics device yet (try {})", s_tries);
+    return false;
+  }
+  Log.warn("Graphics device made again in {} ms (try {})",
+           std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count(), s_tries);
+  s_tries = 0;
+  return true;
+}
+#else
+bool restore_device() noexcept { return false; }
+#endif
+
 bool begin_frame() noexcept {
   ZoneScoped;
 #ifdef AURORA_ENABLE_GX
   {
+    if (webgpu::device_lost()) {
+      return not_presented("graphics device lost");
+    }
     if (!window::is_presentable()) {
       webgpu::release_surface();
-      return false;
+      return not_presented("window not presentable");
     }
     if (window::is_paused()) {
-      return false;
+      return not_presented("window hidden");
     }
     if (!g_surface) {
       webgpu::refresh_surface();
+      if (webgpu::device_lost()) {
+        return not_presented("graphics device lost");
+      }
       if (!g_surface) {
-        return false;
+        return not_presented("no surface");
       }
     }
   }
@@ -651,7 +755,7 @@ bool begin_frame() noexcept {
   }
   }
   if (!gfx::begin_frame()) {
-    return false;
+    return not_presented("no frame buffers");
   }
 #endif
   return true;
@@ -779,20 +883,14 @@ void end_frame() noexcept {
         burst::maybe_copy(encoder, resampledSource);
         // Same source as the last present (the frame buffer, or the resample target): same bind
         // group, not a new one per present (interpolation presents several per game frame).
-        // (Never freed: no wgpu release in static destructors at exit.)
-        struct CopyCache {
-          wgpu::TextureView view;
-          wgpu::Sampler sampler;
-          wgpu::BindGroup bindGroup;
-        };
-        static CopyCache* s_copy = new CopyCache();
-        if (!s_copy->bindGroup || s_copy->view.Get() != resampledSource.view.Get() ||
-            s_copy->sampler.Get() != resampledSource.sampler.Get()) {
-          s_copy->bindGroup = webgpu::create_copy_bind_group(resampledSource);
-          s_copy->view = resampledSource.view;
-          s_copy->sampler = resampledSource.sampler;
+        PresentCopy& copy = g_presentCopy;
+        if (!copy.bindGroup || copy.view.Get() != resampledSource.view.Get() ||
+            copy.sampler.Get() != resampledSource.sampler.Get()) {
+          copy.bindGroup = webgpu::create_copy_bind_group(resampledSource);
+          copy.view = resampledSource.view;
+          copy.sampler = resampledSource.sampler;
         }
-        presentBindGroup = s_copy->bindGroup;
+        presentBindGroup = copy.bindGroup;
       }
       {
         const std::array attachments{
@@ -852,16 +950,26 @@ void end_frame() noexcept {
     webgpu::gpu_prof::frame_end(encoder);
     const int gpuTimeSlot = gfx::gpu_time_end(encoder);
     const wgpu::CommandBufferDescriptor cmdBufDescriptor{.label = "Redraw command buffer"};
+    const uint32_t errorsBefore = webgpu::error_count();
     const auto buffer = encoder.Finish(&cmdBufDescriptor);
+    static DebugWindow s_loseTest{"SH_GPU_LOSE"}, s_refuseTest{"SH_GPU_REFUSE"};  // debug: device lost, frames refused
+    if (s_loseTest.active())
+      webgpu::g_device.ForceLoss(wgpu::DeviceLostReason::Unknown, "SH_GPU_LOSE");
+    const bool refused = webgpu::error_count() != errorsBefore || s_refuseTest.active();
     gfx::ptrace_mark(ptId, 5);
     gfx::render_worker::post_submit(
         gfx::render_worker::g_curFrameId,
-        [buffer, canPresent, hold, surfaceStatus, gpuTimeSlot, ptId] {
+        [buffer, refused, canPresent, hold, surfaceStatus, gpuTimeSlot, ptId] {
           gfx::ptrace_mark(ptId, 6);
           const auto pf0 = std::chrono::steady_clock::now();
+          bool seen = false;
           {
             ZoneScopedN("Queue Submit");
-            g_queue.Submit(1, &buffer);
+            const uint32_t errors = webgpu::error_count();
+            if (!refused)
+              g_queue.Submit(1, &buffer);
+            seen = !refused && webgpu::error_count() == errors;
+            webgpu::note_frame(!seen);
 #ifndef _WIN32
             // Debug: SH_GPU_SYNC=1 waits for the GPU after every frame (hazard isolation).
             static const bool gpuSync = std::getenv("SH_GPU_SYNC") != nullptr;
@@ -888,6 +996,12 @@ void end_frame() noexcept {
               }
             }
             if (status) {
+              if (seen) {
+                g_presentedFrames.fetch_add(1, std::memory_order_relaxed);
+                g_notPresented.store(nullptr, std::memory_order_relaxed);
+              } else {
+                not_presented("refused by the GPU");
+              }
               gfx::ptrace_mark(ptId, 8);
               note_surface_quality(surfaceStatus);
               gfx::after_present();
@@ -897,9 +1011,13 @@ void end_frame() noexcept {
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf1).count(),
                     gfx::gpu_time_last_ms());
             } else {
+              not_presented("present failed");
               request_surface_refresh("Surface present failed");
             }
-          } else if (g_surface && !hold) {
+          } else if (hold) {
+            not_presented("pipelines still compiling");
+          } else if (g_surface) {
+            not_presented("no texture from the surface");
             switch (surfaceStatus) {
             case wgpu::SurfaceGetCurrentTextureStatus::Timeout:
               Log.warn("Surface texture acquisition timed out");
@@ -922,7 +1040,8 @@ void end_frame() noexcept {
               }
               break;
             }
-          } else if (!g_surface && !hold && window::is_presentable()) {
+          } else if (window::is_presentable()) {
+            not_presented("no surface");
             request_surface_refresh("No surface to present to");
           }
           gfx::after_submit();
@@ -958,7 +1077,14 @@ AuroraInfo aurora_initialize(int argc, char* argv[], const AuroraConfig* config)
 }
 void aurora_shutdown() { aurora::shutdown(); }
 const AuroraEvent* aurora_update() { return aurora::update(); }
+bool aurora_graphics_lost() { return aurora::webgpu::device_lost(); }
+void aurora_lose_graphics(const char* why) { aurora::webgpu::lose_device(why); }
+bool aurora_restore_graphics() { return aurora::restore_device(); }
 bool aurora_begin_frame() { return aurora::begin_frame(); }
+void aurora_picture_status(unsigned long long* presented, const char** not_presented) {
+  *presented = aurora::g_presentedFrames.load(std::memory_order_relaxed);
+  *not_presented = aurora::g_notPresented.load(std::memory_order_relaxed);
+}
 void aurora_light_present(bool on) { aurora::g_lightPresent = on; }
 void aurora_end_frame() { aurora::end_frame(); }
 AuroraBackend aurora_get_backend() { return aurora::g_config.desiredBackend; }

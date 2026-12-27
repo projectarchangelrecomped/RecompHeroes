@@ -304,6 +304,7 @@ void RetailGxFrontend::reset(const DolGuestAddressResolver* resolver) {
   draw_payload_head_ = 0u;
   draw_transform_head_ = 0u;
   zero_vertex_draws_ = 0u;
+  skipped_ = 0u;
   emitted_trace_count_ = 0u;
   next_packet_sequence_ = 0u;
   last_error_ = nullptr;
@@ -313,14 +314,6 @@ void RetailGxFrontend::reset(const DolGuestAddressResolver* resolver) {
   last_error_b_ = 0u;
   last_error_c_ = 0u;
   last_error_d_ = 0u;
-}
-
-void RetailGxFrontend::discard_pending() {
-  fifo_buffer_.clear();
-  last_error_ = nullptr;
-  last_error_offset_ = 0u;
-  last_error_opcode_ = 0u;
-  last_error_a_ = last_error_b_ = last_error_c_ = last_error_d_ = 0u;
 }
 
 bool RetailGxFrontend::set_vertex_layout(std::uint8_t vtx_fmt,
@@ -384,23 +377,25 @@ bool RetailGxFrontend::flush(AuroraRenderSink* sink) {
   }
 
   std::size_t consumed = 0;
-  if (!parse_stream(fifo_buffer_, true, true, 0u, &consumed))
-    return false;
-
-  if (consumed != 0u) {
+  const bool in_step = parse_stream(fifo_buffer_, true, true, 0u, &consumed);
+  if (!in_step)
+    fifo_buffer_.clear();
+  else if (consumed != 0u)
     fifo_buffer_.erase(fifo_buffer_.begin(),
                        fifo_buffer_.begin() +
                            static_cast<std::ptrdiff_t>(consumed));
-  }
-  notify_events(first_event);
+  publish(first_event, sink);
+  return in_step;
+}
 
+void RetailGxFrontend::publish(std::uint32_t first_event,
+                               AuroraRenderSink* sink) {
+  notify_events(first_event);
   if (sink == nullptr)
-    return true;
-  if (!emit_new_packets(*sink, first_event))
-    return false;
+    return;
+  emit_new_packets(*sink, first_event);
   if (packet_drain_enabled_)
     drain_emitted_packets(state_.trace_count);
-  return true;
 }
 
 bool RetailGxFrontend::write_display_list(std::span<const std::uint8_t> bytes,
@@ -416,25 +411,14 @@ bool RetailGxFrontend::write_display_list(std::span<const std::uint8_t> bytes,
   // Mirrors the 0x40 opcode branch of parse_stream: a zero-size list is a
   // no-op, the list bytes are recorded, then parsed at DL depth with partial
   // commands forbidden and full consumption required.
+  bool whole = true;
   if (!bytes.empty()) {
-    if (!dol_gx_recomp_push_fifo(&state_, bytes.data(),
-                                 static_cast<std::uint32_t>(bytes.size())))
-      return false;
+    record_fifo(bytes.data(), bytes.size());
     std::size_t dl_consumed = 0;
-    if (!parse_stream(bytes, false, false, 1u, &dl_consumed) ||
-        dl_consumed != bytes.size()) {
-      return false;
-    }
+    whole = parse_stream(bytes, false, false, 1u, &dl_consumed);
   }
-  notify_events(first_event);
-
-  if (sink == nullptr)
-    return true;
-  if (!emit_new_packets(*sink, first_event))
-    return false;
-  if (packet_drain_enabled_)
-    drain_emitted_packets(state_.trace_count);
-  return true;
+  publish(first_event, sink);
+  return whole;
 }
 
 bool RetailGxFrontend::replay_fifo(std::span<const std::uint8_t> bytes,
@@ -447,21 +431,12 @@ bool RetailGxFrontend::replay_fifo(std::span<const std::uint8_t> bytes,
     (void)dol_gx_recomp_trace_events(&state_, &first_event);
   }
 
+  if (bytes.empty())
+    return false;
   std::size_t consumed = 0;
-  if (bytes.empty() ||
-      !parse_stream(bytes, false, true, 0u, &consumed) ||
-      consumed != bytes.size()) {
-    return false;
-  }
-  notify_events(first_event);
-
-  if (sink == nullptr)
-    return true;
-  if (!emit_new_packets(*sink, first_event))
-    return false;
-  if (packet_drain_enabled_)
-    drain_emitted_packets(state_.trace_count);
-  return true;
+  const bool whole = parse_stream(bytes, false, true, 0u, &consumed);
+  publish(first_event, sink);
+  return whole;
 }
 
 void RetailGxFrontend::notify_events(std::uint32_t first_event) {
@@ -480,10 +455,10 @@ std::span<const DolGxRecompTraceEvent> RetailGxFrontend::trace_events() const {
                                                                      count};
 }
 
-bool RetailGxFrontend::fail_parse(const char* reason, std::uint8_t opcode,
-                                  std::size_t offset, std::uint32_t a,
-                                  std::uint32_t b, std::uint32_t c,
-                                  std::uint32_t d) {
+void RetailGxFrontend::note_problem(const char* reason, std::uint8_t opcode,
+                                    std::size_t offset, std::uint32_t a,
+                                    std::uint32_t b, std::uint32_t c,
+                                    std::uint32_t d, bool stream_lost) {
   last_error_ = reason;
   last_error_opcode_ = opcode;
   last_error_offset_ = offset;
@@ -491,24 +466,36 @@ bool RetailGxFrontend::fail_parse(const char* reason, std::uint8_t opcode,
   last_error_b_ = b;
   last_error_c_ = c;
   last_error_d_ = d;
-  return false;
+  ++skipped_;
+  if (problem_observer_ != nullptr)
+    problem_observer_(Problem{.reason = reason, .opcode = opcode, .a = a, .b = b, .c = c, .d = d,
+                              .stream_lost = stream_lost},
+                      problem_observer_user_);
 }
 
+// The recorded copy of the stream is for tests and traces: with it full, parsing goes on.
+void RetailGxFrontend::record_fifo(const std::uint8_t* data, std::size_t size) {
+  (void)dol_gx_recomp_push_fifo(&state_, data, static_cast<std::uint32_t>(size));
+}
+
+// False: the start of the next command is unknown, the rest of `bytes` can't be read.
 bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
                                     bool allow_partial,
                                     bool record_fifo_bytes,
                                     std::uint32_t depth,
                                     std::size_t* consumed) {
-  if (consumed == nullptr || depth > 4u)
-    return false;
-
   std::size_t pos = 0;
+  const auto lost = [&](const char* reason, std::uint8_t opcode,
+                        std::uint32_t a = 0u) {
+    // In a display list only the rest of the list goes: the caller knows where it ends.
+    note_problem(reason, opcode, pos, a, 0u, 0u, 0u, depth == 0u);
+    return false;
+  };
   while (pos < bytes.size()) {
     const std::uint8_t cmd = bytes[pos];
     if (cmd == 0x00u) {
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 1u))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 1u);
       ++pos;
       continue;
     }
@@ -516,12 +503,10 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
     if (cmd == DOL_GX_CMD_LOAD_CP_REG) {
       if (pos + 6u > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 6u))
-        return false;
-      if (!dol_gx_recomp_load_cp_reg(&state_, bytes[pos + 1u],
-                                     read_be32(bytes, pos + 2u)))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 6u);
+      dol_gx_recomp_load_cp_reg(&state_, bytes[pos + 1u],
+                                read_be32(bytes, pos + 2u));
       pos += 6u;
       continue;
     }
@@ -536,12 +521,10 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
       const std::size_t command_size = 5u + static_cast<std::size_t>(count) * 4u;
       if (pos + command_size > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos,
-                                   static_cast<std::uint32_t>(command_size)))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, command_size);
       if (!dol_gx_recomp_note_xf_load(&state_, base, count))
-        return false;
+        return lost("XF load length out of range", cmd, header);
       // Data words follow the 1-byte command + 4-byte header. Decode the
       // viewport/projection registers if this load covers them (transform-diff).
       dol_gx_recomp_capture_xf_transform(&state_, base, count,
@@ -553,9 +536,8 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
     if (cmd == 0x20u || cmd == 0x28u || cmd == 0x30u || cmd == 0x38u) {
       if (pos + 5u > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 5u))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 5u);
       const std::uint32_t value = read_be32(bytes, pos + 1u);
       const std::uint32_t index = value >> 16u;
       const std::uint16_t base = static_cast<std::uint16_t>(value & 0x0FFFu);
@@ -570,14 +552,17 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
                                      : 0u;
       DolGxRecompResolvedArray array;
       if (span == 0u ||
-          !dol_gx_recomp_resolve_cp_array(&state_, attr, span, &array))
-        return false;
+          !dol_gx_recomp_resolve_cp_array(&state_, attr, span, &array)) {
+        note_problem("indexed XF load out of memory", cmd, pos,
+                     state_.arrays[attr].physical_base, span, base, count);
+        pos += 5u;
+        continue;
+      }
       dol_gx_recomp_capture_xf_transform(
           &state_, base, count,
           static_cast<const std::uint8_t*>(array.range.data) +
               index * state_.arrays[attr].stride);
-      if (!dol_gx_recomp_note_xf_load(&state_, base, count))
-        return false;
+      dol_gx_recomp_note_xf_load(&state_, base, count);
       // `dol_gx_recomp_note_xf_load` records the generic XF event; retain the
       // indexed-XF-specific event shape expected by replay packets.
       if (state_.trace_count < DOL_GX_RECOMP_MAX_TRACE_EVENTS) {
@@ -596,9 +581,8 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
     if (cmd == DOL_GX_CMD_CALL_DL) {
       if (pos + 9u > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 9u))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 9u);
 
       const std::uint32_t address = read_be32(bytes, pos + 1u);
       const std::uint32_t size = read_be32(bytes, pos + 5u);
@@ -607,28 +591,26 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
         continue;
 
       DolGuestResolvedRange range;
-      if (!dol_gx_recomp_resolve_display_list(&state_, address, size, &range))
-        return false;
-      if (!dol_gx_recomp_push_fifo(&state_, range.data, range.size))
-        return false;
+      if (depth >= 4u ||
+          !dol_gx_recomp_resolve_display_list(&state_, address, size, &range)) {
+        note_problem("display list out of memory", cmd, pos - 9u, address, size,
+                     depth);
+        continue;
+      }
+      record_fifo(static_cast<const std::uint8_t*>(range.data), range.size);
 
       std::size_t dl_consumed = 0;
-      if (!parse_stream(
-              std::span<const std::uint8_t>{
-                  static_cast<const std::uint8_t*>(range.data), range.size},
-              false, false, depth + 1u, &dl_consumed) ||
-          dl_consumed != range.size) {
-        return false;
-      }
+      (void)parse_stream(
+          std::span<const std::uint8_t>{
+              static_cast<const std::uint8_t*>(range.data), range.size},
+          false, false, depth + 1u, &dl_consumed);
       continue;
     }
 
     if (cmd == DOL_GX_CMD_INVL_VC) {
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 1u))
-        return false;
-      if (!dol_gx_recomp_note_invalidate_vtx_cache(&state_))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 1u);
+      dol_gx_recomp_note_invalidate_vtx_cache(&state_);
       ++pos;
       continue;
     }
@@ -636,11 +618,10 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
     if (cmd == DOL_GX_CMD_LOAD_BP_REG) {
       if (pos + 5u > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 5u))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, 5u);
       if (!handle_bp(read_be32(bytes, pos + 1u)))
-        return fail_parse("BP register handler rejected", cmd, pos,
+        note_problem("BP register handler rejected", cmd, pos,
                           bytes[pos + 1u], read_be32(bytes, pos + 1u));
       pos += 5u;
       continue;
@@ -655,19 +636,18 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
       // zero vertex count, so consume it without requiring a vertex layout or
       // producing a Draw packet.
       if (vertex_count == 0u) {
-        if (record_fifo_bytes &&
-            !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos, 3u))
-          return false;
+        if (record_fifo_bytes)
+          record_fifo(bytes.data() + pos, 3u);
         ++zero_vertex_draws_;
         pos += 3u;
         continue;
       }
       const std::uint8_t vtx_fmt = cmd & 0x7u;
       if (vtx_fmt >= DOL_GX_RECOMP_VERTEX_FORMATS)
-        return fail_parse("draw vertex format out of range", cmd, pos);
+        return lost("draw vertex format out of range", cmd);
       if (!state_.vertex_layouts[vtx_fmt].valid &&
           !dol_gx_recomp_derive_vertex_layout(&state_, vtx_fmt))
-        return fail_parse("draw vertex layout unavailable", cmd, pos);
+        return lost("draw vertex layout unavailable", cmd);
       const std::uint32_t vertex_size =
           state_.vertex_layouts[vtx_fmt].vertex_size;
       const std::size_t vertex_bytes =
@@ -675,23 +655,23 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
       const std::size_t command_size = 3u + vertex_bytes;
       if (pos + command_size > bytes.size())
         break;
-      if (record_fifo_bytes &&
-          !dol_gx_recomp_push_fifo(&state_, bytes.data() + pos,
-                                   static_cast<std::uint32_t>(command_size)))
-        return false;
-      if (!handle_draw(cmd,
-                       std::span<const std::uint8_t>{bytes.data() + pos + 3u,
-                                                     vertex_bytes},
-                       vertex_count, pos))
-        return false;
+      if (record_fifo_bytes)
+        record_fifo(bytes.data() + pos, command_size);
+      handle_draw(cmd,
+                  std::span<const std::uint8_t>{bytes.data() + pos + 3u,
+                                                vertex_bytes},
+                  vertex_count, pos);
       pos += command_size;
       continue;
     }
 
-    return fail_parse("unsupported FIFO opcode", cmd, pos);
+    return lost("unsupported FIFO opcode", cmd);
   }
 
   *consumed = pos;
+  if (!allow_partial && pos != bytes.size())
+    return lost("command cut short", bytes[pos],
+                static_cast<std::uint32_t>(bytes.size() - pos));
   return true;
 }
 
@@ -786,10 +766,6 @@ bool RetailGxFrontend::maybe_resolve_texture(std::uint8_t slot) {
   // only loses that texture: rejecting the register used to drop the whole
   // frame (issue #1 renderer_errors.log, "BP register handler rejected").
   state_.textures[slot].valid = false;
-  static unsigned s_failures = 0;
-  if (++s_failures <= 20u)
-    std::fprintf(stderr, "[gx-frontend] texture slot %u not resolved (image0 %06X image3 %06X)\n",
-                 slot, state_.bp_regs[image0_reg], state_.bp_regs[image3_reg]);
   return true;
 }
 
@@ -828,28 +804,49 @@ bool RetailGxFrontend::handle_copy_trigger(std::uint32_t value) {
   if (!dol_gx_recomp_resolve_copy_destination(
           &state_, state_.copy.physical_base, state_.copy.byte_size,
           &state_.copy.range)) {
-    static unsigned s_failures = 0;
-    if (++s_failures <= 20u)
-      std::fprintf(stderr, "[gx-frontend] EFB copy destination %08X (%u bytes) not resolved\n",
-                   state_.copy.physical_base, state_.copy.byte_size);
+    note_problem("copy destination out of memory", DOL_GX_CMD_LOAD_BP_REG, 0u,
+                 state_.copy.physical_base, state_.copy.byte_size);
     return true;
   }
   state_.copy.range_valid = true;
   return true;
 }
 
-bool RetailGxFrontend::handle_draw(std::uint8_t command,
+void RetailGxFrontend::handle_draw(std::uint8_t command,
                                    std::span<const std::uint8_t> vertex_data,
                                    std::uint16_t vertex_count,
                                    std::size_t command_offset) {
   if (vertex_data.empty() || vertex_count == 0u)
-    return fail_parse("empty draw command", command, command_offset);
+    return note_problem("empty draw command", command, command_offset);
   const std::uint8_t vtx_fmt = command & 0x7u;
   if (vtx_fmt >= DOL_GX_RECOMP_VERTEX_FORMATS ||
       !state_.vertex_layouts[vtx_fmt].valid)
-    return fail_parse("draw vertex layout missing", command, command_offset);
+    return note_problem("draw vertex layout missing", command, command_offset);
 
   const DolGxRecompVertexLayout* layout = &state_.vertex_layouts[vtx_fmt];
+  // Every array the draw reads is found first: a draw that can't be read leaves no trace.
+  std::uint32_t spans[DOL_GX_RECOMP_MAX_INDEXED_ATTR_SPECS];
+  for (std::uint32_t i = 0u; i < layout->indexed_attr_count; ++i) {
+    const DolGxRecompIndexedAttr& spec = layout->indexed_attrs[i];
+    if (!spec.valid || spec.attr >= DOL_GX_RECOMP_CP_ARRAY_COUNT)
+      return note_problem("draw indexed attribute invalid", command,
+                          command_offset, spec.attr);
+    const DolGxRecompCpArray& array = state_.arrays[spec.attr];
+    const std::uint32_t stride = array.stride_valid ? array.stride : 0u;
+    if (!dol_gx_recomp_indexed_span(vertex_data.data(), layout->vertex_size,
+                                    vertex_count, spec.vertex_offset,
+                                    spec.index_size, stride, spec.element_size,
+                                    spec.element_bias, &spans[i]))
+      return note_problem("draw indexed span failed", command, command_offset,
+                          spec.attr, stride, spec.vertex_offset,
+                          spec.index_size);
+    DolGxRecompResolvedArray resolved;
+    if (!dol_gx_recomp_resolve_cp_array(&state_, spec.attr, spans[i], &resolved))
+      return note_problem("draw array out of memory", command, command_offset,
+                          spec.attr, array.physical_base, spans[i],
+                          vertex_count);
+  }
+
   if (state_.trace_count < DOL_GX_RECOMP_MAX_TRACE_EVENTS) {
     state_.trace[state_.trace_count++] = {
         .kind = DOL_GX_RECOMP_EVENT_DRAW,
@@ -876,29 +873,11 @@ bool RetailGxFrontend::handle_draw(std::uint8_t command,
 
   for (std::uint32_t i = 0u; i < layout->indexed_attr_count; ++i) {
     const DolGxRecompIndexedAttr* spec = &layout->indexed_attrs[i];
-    const std::uint8_t attr = spec->attr;
-    if (!spec->valid || attr >= DOL_GX_RECOMP_CP_ARRAY_COUNT)
-      return fail_parse("draw indexed attribute invalid", command,
-                        command_offset);
-    std::uint32_t span = 0;
-    if (!dol_gx_recomp_indexed_span(
-            vertex_data.data(), layout->vertex_size, vertex_count,
-            spec->vertex_offset, spec->index_size,
-            state_.arrays[attr].stride_valid ? state_.arrays[attr].stride : 0u,
-            spec->element_size, spec->element_bias, &span))
-      return fail_parse(
-          "draw indexed span failed", command, command_offset, attr,
-          state_.arrays[attr].stride_valid ? state_.arrays[attr].stride : 0u,
-          spec->vertex_offset, spec->index_size);
-    DolGxRecompResolvedArray array;
-    if (!dol_gx_recomp_resolve_cp_array(&state_, attr, span, &array))
-      return fail_parse("draw CP array resolve failed", command,
-                        command_offset);
     if (state_.trace_count < DOL_GX_RECOMP_MAX_TRACE_EVENTS) {
       state_.trace[state_.trace_count++] = {
           .kind = DOL_GX_RECOMP_EVENT_INDEXED_SPAN,
-          .a = attr,
-          .b = span,
+          .a = spec->attr,
+          .b = spans[i],
           .c = vertex_count,
           .d = vtx_fmt,
           // Per-attr decode params so an issuing sink can read each vertex's
@@ -910,15 +889,12 @@ bool RetailGxFrontend::handle_draw(std::uint8_t command,
       };
     }
   }
-  return true;
 }
 
-bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
+void RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
                                         std::uint32_t first_event) {
   const auto events = trace_events();
-  if (first_event > events.size())
-    return false;
-
+  bool draw_refused = false;
   for (std::uint32_t i = first_event; i < events.size(); ++i) {
     const std::uint32_t sequence =
         packet_drain_enabled_ ? next_packet_sequence_++ : i;
@@ -984,12 +960,20 @@ bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
       packet.draw.xf_reg_mask = transform.xf_reg_mask;
       }
     }
-    if (!sink.submit_packet(packet))
-      return false;
+    // A draw's array spans follow it: they go with it.
+    if (packet.kind == RenderPacketKind::Draw)
+      draw_refused = false;
+    else if (draw_refused && packet.kind == RenderPacketKind::Resource &&
+             packet.resource.kind == RenderResourceKind::IndexedArraySpan)
+      continue;
+    if (!sink.submit_packet(packet)) {
+      draw_refused |= packet.kind == RenderPacketKind::Draw;
+      note_problem("packet refused by the renderer", 0u, sequence, events[i].kind,
+                   events[i].a, events[i].b, events[i].c);
+    }
   }
   if (!packet_drain_enabled_)
     emitted_trace_count_ = static_cast<std::uint32_t>(events.size());
-  return true;
 }
 
 void RetailGxFrontend::drain_emitted_packets(std::uint32_t emitted_count) {

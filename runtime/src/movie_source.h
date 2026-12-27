@@ -45,7 +45,7 @@ public:
     int AudioRate() const { return audio_rate_; }
     int AudioChannels() const { return audio_channels_; }
 
-    // Next picture in presentation order; false at the end of the clip.
+    // Next picture in presentation order; false at the end of the clip, or of what can be shown of it.
     bool NextVideo(VideoFrame& out);
     // Interleaved s16 PCM decoded so far (reading video also decodes the audio packets it meets). Returns frames.
     std::size_t TakeAudio(std::int16_t* out, std::size_t frames);
@@ -54,7 +54,7 @@ public:
     void FillAudio(std::size_t frames);
     bool Ended() const { return ended_ && video_done_; }
     bool InputEnded() const { return ended_; }  // whole file read (audio: nothing more to come)
-    int Error() const { return error_; }  // last Open() failure: FFmpeg AVERROR, -2 no video, -3 no decoder
+    int Error() const { return error_; }  // last Open() failure: FFmpeg AVERROR, -2 no video, -3 no decoder, -4 not 8-bit 4:2:0
 
     struct Impl;
 

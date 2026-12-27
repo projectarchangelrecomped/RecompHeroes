@@ -440,12 +440,20 @@ static void wait_for_gpu_progress(std::chrono::nanoseconds sleepDuration) {
 // Same, but wakes as soon as a slot of `pool` is released (or a staging buffer is mapped) instead of
 // sleeping it out: on Windows a 100 us sleep lasts ~1 ms, the GPU then waited for the next frame.
 // The timeout stays the old sleep (events are still pumped while the worker is idle).
-static void wait_for_slot_progress(render_worker::FrameSlotPool& pool, size_t freeCount,
-                                   std::chrono::nanoseconds timeout) {
+// False: the device was lost meanwhile, what is waited for may never come.
+static bool wait_for_slot_progress(render_worker::FrameSlotPool& pool, size_t freeCount,
+                                   std::chrono::nanoseconds timeout, PresentClock::time_point waitStart) {
+  if (webgpu::device_lost()) {
+    return false;
+  }
   if (render_worker::is_idle()) {
     enqueue_process_events();
   }
   pool.wait_free(freeCount, timeout);
+  if (PresentClock::now() - waitStart > std::chrono::milliseconds{5}) {
+    render_worker::answer_window();
+  }
+  return true;
 }
 
 static void pace_frame_start() {
@@ -481,7 +489,7 @@ static void pace_frame_start() {
 
 // Tests: SH_GPU_OOM_TEST="upload:1,staging:2" makes the first N allocations of each kind fail as out of
 // memory, counted over the whole run (upload = texture upload chunk, its retry included; staging =
-// staging buffer growth), to check the fallbacks.
+// staging buffer growth; texture = any texture), to check the fallbacks. "...@8": from 8 s on.
 static bool forced_oom(const char* what) {
   static const std::string spec = [] {
     const char* v = std::getenv("SH_GPU_OOM_TEST");
@@ -489,18 +497,22 @@ static bool forced_oom(const char* what) {
   }();
   if (spec.empty())
     return false;
+  static const auto t0 = std::chrono::steady_clock::now();
+  if (const size_t from = spec.find('@');
+      from != std::string::npos &&
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < std::atof(spec.c_str() + from + 1))
+    return false;
   const std::string key = std::string(what) + ":";
   const size_t at = spec.find(key);
   if (at == std::string::npos)
     return false;
-  static std::atomic<int> s_upload{0}, s_staging{0};
-  auto& done = std::string_view(what) == "upload" ? s_upload : s_staging;
+  static std::atomic<int> s_upload{0}, s_staging{0}, s_texture{0};
+  auto& done = std::string_view(what) == "upload" ? s_upload : what[0] == 't' ? s_texture : s_staging;
   return done.fetch_add(1, std::memory_order_relaxed) < std::atoi(spec.c_str() + at + key.size());
 }
 
-// A buffer, or a null one when the GPU has no memory for it. The device's uncaptured-error callback
-// ends the game on any error, an allocation failure too: it runs in an out-of-memory error scope so
-// the failure comes back here and the caller falls back.
+// A buffer, or a null one when the GPU has no memory for it: outside of an out-of-memory error scope it
+// would be an object that makes the GPU refuse every frame that uses it.
 static wgpu::Buffer create_buffer_or_null(const wgpu::BufferDescriptor& desc, const char* what) {
   static std::atomic<uint32_t> failures{0};
   const auto logFailure = [&](std::string_view why) {  // the 1st, 2nd, 4th, 8th... failure: no flood
@@ -527,19 +539,38 @@ static wgpu::Buffer create_buffer_or_null(const wgpu::BufferDescriptor& desc, co
   return oom ? wgpu::Buffer{} : buffer;
 }
 
-static void wait_for_slot_progress(render_worker::FrameSlotPool& pool, size_t freeCount,
-                                   std::chrono::nanoseconds timeout);
+wgpu::Texture create_texture_or_null(const wgpu::TextureDescriptor& desc) noexcept {
+  g_device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
+  wgpu::Texture texture = g_device.CreateTexture(&desc);
+  bool oom = false;
+  const wgpu::Future future = g_device.PopErrorScope(
+      wgpu::CallbackMode::WaitAnyOnly,
+      [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView) {
+        oom = status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError;
+      });
+  g_instance.WaitAny(future, 1000000000ull);
+  if (!oom && !forced_oom("texture"))
+    return texture;
+  static std::atomic<uint32_t> s_failures{0};
+  if (const uint32_t n = s_failures.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1u)) == 0u)
+    Log.warn("{}: no GPU memory for a {}x{} texture ({} so far)", std::string_view{desc.label}, desc.size.width,
+             desc.size.height, n);
+  return {};
+}
 
 // Out of GPU memory: the frames already handed over are submitted and the GPU finishes them (their
 // upload chunks and staging buffers are freed once it is done), at most ~2 s.
 static void wait_gpu_frames_done() {
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-  while (g_frameSlots.free_count() < FrameSlotCount - 1 && std::chrono::steady_clock::now() < until)
-    wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::milliseconds(5));
+  const auto start = PresentClock::now();
+  while (g_frameSlots.free_count() < FrameSlotCount - 1 && PresentClock::now() - start < std::chrono::seconds(1) &&
+         wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::milliseconds(5), start))
+    ;
   const wgpu::Future done = g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly,
                                                         [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {});
   g_instance.WaitAny(done, 1000000000ull);
 }
+
+static std::array<std::atomic<bool>, StagingBufferCount> s_remakeStaging{};
 
 static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
   auto expected = BufferMapState::Unmapped;
@@ -554,7 +585,7 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
   if (staging_stress())  // back to the stress floor: the next frame in this slot grows again
     for (size_t r = 0; r < StRegionCount; ++r)
       want.size[r] = StagingMax[r] != 0 ? StagingStressFloor : 0;
-  bool grow = false;
+  bool grow = s_remakeStaging[slot].exchange(false, std::memory_order_relaxed);
   for (size_t r = 0; r < StRegionCount; ++r)
     grow = grow || want.size[r] > g_stagingLayout[slot].size[r] ||
            (staging_stress() && want.size[r] != g_stagingLayout[slot].size[r]);
@@ -589,8 +620,10 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
   g_stagingBuffers[slot].MapAsync(
       wgpu::MapMode::Write, 0, g_stagingLayout[slot].total(), wgpu::CallbackMode::AllowSpontaneous,
       [slot, releaseSlotOnCompletion](wgpu::MapAsyncStatus status, wgpu::StringView message) {
-        if (status == wgpu::MapAsyncStatus::CallbackCancelled || status == wgpu::MapAsyncStatus::Aborted) {
+        if (status != wgpu::MapAsyncStatus::Success) {
           Log.warn("Buffer mapping {}: {}", magic_enum::enum_name(status), message);
+          if (status == wgpu::MapAsyncStatus::Error)
+            s_remakeStaging[slot].store(true, std::memory_order_relaxed);  // this buffer can't be mapped again
           s_mappingStates[slot].store(BufferMapState::Unmapped, std::memory_order_release);
           if (releaseSlotOnCompletion) {
             g_stagingSlots.release(slot);
@@ -598,8 +631,6 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
           g_stagingSlots.notify();  // wait_for_staging_buffer
           return;
         }
-        ASSERT(status == wgpu::MapAsyncStatus::Success, "Buffer mapping failed: {} {}", magic_enum::enum_name(status),
-               message);
         s_mappingStates[slot].store(BufferMapState::Mapped, std::memory_order_release);
         if (releaseSlotOnCompletion) {
           g_stagingSlots.release(slot);
@@ -783,6 +814,7 @@ static void close_upload_chunk(FramePacket& frame) {
 // each once the GPU has read it.
 static std::atomic<uint64_t> g_uploadFailures{0};
 uint64_t texture_upload_failures() noexcept { return g_uploadFailures.load(std::memory_order_relaxed); }
+void note_texture_failure() noexcept { g_uploadFailures.fetch_add(1, std::memory_order_relaxed); }
 
 static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
   constexpr uint64_t ChunkSize = 4u << 20;
@@ -1168,8 +1200,8 @@ static OffscreenCacheEntry get_offscreen_textures(uint32_t width, uint32_t heigh
       .mipLevelCount = 1,
       .sampleCount = 1,
   };
-  auto colorTexture = g_device.CreateTexture(&colorDesc);
-  auto colorView = colorTexture.CreateView();
+  auto colorTexture = create_texture_or_null(colorDesc);
+  auto colorView = colorTexture ? colorTexture.CreateView() : wgpu::TextureView{};
   webgpu::TextureWithSampler color{
       .texture = std::move(colorTexture),
       .view = std::move(colorView),
@@ -1186,8 +1218,8 @@ static OffscreenCacheEntry get_offscreen_textures(uint32_t width, uint32_t heigh
       .mipLevelCount = 1,
       .sampleCount = 1,
   };
-  auto depthTexture = g_device.CreateTexture(&depthDesc);
-  auto depthView = depthTexture.CreateView();
+  auto depthTexture = create_texture_or_null(depthDesc);
+  auto depthView = depthTexture ? depthTexture.CreateView() : wgpu::TextureView{};
   webgpu::TextureWithSampler depth{
       .texture = std::move(depthTexture),
       .view = std::move(depthView),
@@ -1198,6 +1230,8 @@ static OffscreenCacheEntry get_offscreen_textures(uint32_t width, uint32_t heigh
       .color = std::move(color),
       .depth = std::move(depth),
   };
+  if (!entry.color.view || !entry.depth.view)
+    return entry;  // no GPU memory: tried again next time
   auto [insertIt, _] = g_offscreenCache.emplace(key, std::move(entry));
   return insertIt->second;
 }
@@ -1546,7 +1580,9 @@ void initialize() {
   initialize_pipeline_cache();
 }
 
-void shutdown() {
+static void drop_gpu_time();
+
+void shutdown(bool forRestore) {
   render_worker::synchronize();
   render_worker::shutdown();
   g_processEventsQueued.store(false, std::memory_order_release);
@@ -1562,8 +1598,13 @@ void shutdown() {
   depth_peek::shutdown();
   tex_copy_conv::shutdown();
   tex_palette_conv::shutdown();
-  texture_replacement::shutdown();
+  texture_replacement::shutdown(forRestore);
   gx::shutdown();
+  if (forRestore) {  // at exit these are left to the process
+    gxcore::drop_device_objects();
+    efb_readback::drop_device_objects();
+    drop_gpu_time();
+  }
 #ifdef AURORA_ENABLE_RMLUI
   rmlui::shutdown_pipeline();
 #endif
@@ -1571,6 +1612,7 @@ void shutdown() {
   {
     std::lock_guard lock{g_bindGroupCacheMutex};
     g_cachedBindGroups.clear();
+    g_bindGroupGeneration.fetch_add(1, std::memory_order_acq_rel);
   }
   {
     std::lock_guard lock{g_samplerCacheMutex};
@@ -1611,6 +1653,7 @@ void shutdown() {
 static bool wait_for_staging_buffer(size_t slot) {
   ZoneScopedN("Wait for buffer map");
   map_staging_buffer(slot);
+  const auto waitStart = PresentClock::now();
   while (true) {
     const auto mappingState = s_mappingStates[slot].load(std::memory_order_acquire);
     if (mappingState == BufferMapState::Mapped) {
@@ -1619,7 +1662,9 @@ static bool wait_for_staging_buffer(size_t slot) {
     if (mappingState == BufferMapState::Unmapped) {
       return false;
     }
-    wait_for_slot_progress(g_stagingSlots, SIZE_MAX, std::chrono::milliseconds{1});
+    if (!wait_for_slot_progress(g_stagingSlots, SIZE_MAX, std::chrono::milliseconds{1}, waitStart)) {
+      return false;
+    }
   }
 }
 
@@ -1628,12 +1673,23 @@ static bool wait_for_staging_buffer(size_t slot) {
 // choppier than v0.7, #70).
 bool g_deepFrameQueue = false;
 
-static size_t acquire_frame_slot() {
+static std::optional<size_t> acquire_frame_slot() {
   ZoneScopedN("Acquire frame slot");
   const auto waitStart = PresentClock::now();
+  // Tests: SH_GPU_STALL=<s>, from then on no slot comes back until the device is made again.
+  static double s_stall = std::getenv("SH_GPU_STALL") != nullptr ? std::atof(std::getenv("SH_GPU_STALL")) : -1.0;
+  static const auto s_t0 = waitStart;
+  while (s_stall >= 0.0 && std::chrono::duration<double>(waitStart - s_t0).count() > s_stall) {
+    if (!wait_for_slot_progress(g_frameSlots, SIZE_MAX, std::chrono::microseconds{100}, waitStart)) {
+      s_stall = -1.0;
+      return std::nullopt;
+    }
+  }
   while (true) {
     if (!g_deepFrameQueue && g_frameSlots.free_count() < FrameSlotCount - 1) {
-      wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::microseconds{100});
+      if (!wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::microseconds{100}, waitStart)) {
+        return std::nullopt;
+      }
       continue;
     }
     if (const auto slot = g_frameSlots.try_acquire()) {
@@ -1642,12 +1698,15 @@ static size_t acquire_frame_slot() {
       TracyPlot("aurora: frameSlotWaitMs", waitMs);
       return *slot;
     }
-    wait_for_slot_progress(g_frameSlots, 1, std::chrono::microseconds{100});
+    if (!wait_for_slot_progress(g_frameSlots, 1, std::chrono::microseconds{100}, waitStart)) {
+      return std::nullopt;
+    }
   }
 }
 
 static std::optional<size_t> acquire_mapped_staging_buffer() {
   ZoneScopedN("Acquire mapped staging buffer");
+  const auto waitStart = PresentClock::now();
   while (true) {
     if (auto slot = g_stagingSlots.try_acquire()) {
       if (wait_for_staging_buffer(*slot)) {
@@ -1656,7 +1715,9 @@ static std::optional<size_t> acquire_mapped_staging_buffer() {
       g_stagingSlots.release(*slot);
       return std::nullopt;
     }
-    wait_for_slot_progress(g_stagingSlots, 1, std::chrono::microseconds{100});
+    if (!wait_for_slot_progress(g_stagingSlots, 1, std::chrono::microseconds{100}, waitStart)) {
+      return std::nullopt;
+    }
   }
 }
 
@@ -1670,9 +1731,23 @@ bool begin_frame() {
   if (!g_texHashHold)
     g_texHashFrame = g_frameCounter;
   // pace_frame_start();
-  const size_t frameSlot = acquire_frame_slot();
+  const auto acquired = acquire_frame_slot();
+  if (!acquired) {
+    return false;
+  }
+  const size_t frameSlot = *acquired;
   const auto stagingSlot = acquire_mapped_staging_buffer();
   if (!stagingSlot) {
+    g_frameSlots.release(frameSlot);
+    return false;
+  }
+
+  const auto& stagingBuf = g_stagingBuffers[*stagingSlot];
+  const StagingLayout& layout = g_stagingLayout[*stagingSlot];
+  if (stagingBuf.GetMappedRange(0, layout.total()) == nullptr) {  // the device was lost meanwhile
+    s_remakeStaging[*stagingSlot].store(true, std::memory_order_relaxed);
+    s_mappingStates[*stagingSlot].store(BufferMapState::Unmapped, std::memory_order_release);
+    g_stagingSlots.release(*stagingSlot);
     g_frameSlots.release(frameSlot);
     return false;
   }
@@ -1687,7 +1762,6 @@ bool begin_frame() {
   g_pushOverflow = false;
 
   size_t bufferOffset = 0;
-  const auto& stagingBuf = g_stagingBuffers[*stagingSlot];
   const auto mapBuffer = [&](ByteBuffer& buf, uint64_t size) {
     if (size <= 0) {
       return;
@@ -1695,7 +1769,6 @@ bool begin_frame() {
     buf = ByteBuffer{static_cast<u8*>(stagingBuf.GetMappedRange(bufferOffset, size)), static_cast<size_t>(size)};
     bufferOffset += size;
   };
-  const StagingLayout& layout = g_stagingLayout[*stagingSlot];
   mapBuffer(frame.verts, layout.size[StVerts]);
   mapBuffer(frame.uniforms, layout.size[StUniforms]);
   mapBuffer(frame.indices, layout.size[StIndices]);
@@ -1870,7 +1943,13 @@ bool frame_slot_free() noexcept {
     return v != nullptr ? std::atoi(v) : 1;
   }();
   const bool two = s_depth == 1 || (s_depth == 2 && (g_frameIndex.load(std::memory_order_relaxed) & 1u) != 0);
-  return g_frameSlots.free_count() >= (two ? 2u : 3u) && g_stagingSlots.free_count() >= 2;
+  if (g_frameSlots.free_count() >= (two ? 2u : 3u) && g_stagingSlots.free_count() >= 2)
+    return true;
+  // The caller waits by asking again, and a staging buffer only comes back when Dawn's events are
+  // processed: with nothing else queued nobody did, and the picture stopped for good.
+  if (render_worker::is_idle())
+    enqueue_process_events();
+  return false;
 }
 ClipRect current_scissor() noexcept { return g_cachedScissor; }
 
@@ -2170,6 +2249,11 @@ struct GpuTime {
 GpuTime* g_gpuTime = nullptr;
 std::atomic<float> g_gpuLastMs{-1.f};  // last frame measured (read back a few presents later)
 }  // namespace
+
+static void drop_gpu_time() {
+  delete g_gpuTime;
+  g_gpuTime = nullptr;
+}
 
 double gpu_time_last_ms() { return g_gpuLastMs.load(std::memory_order_relaxed); }
 

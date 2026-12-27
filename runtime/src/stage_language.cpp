@@ -5,6 +5,7 @@
 // words of the new language then go over it. The stage's hint texts are reloaded too, between
 // hints. Undone when the stage is left or its HUD is loaded again (it then loads the new files).
 // Notas: docs/notas_codigo.md#options_hex-game-language
+#include "background.h"
 #include "disc_assets.h"
 #include "bytes.h"
 #include "ppc_recomp_shared.h"
@@ -171,7 +172,7 @@ int StageLanguageFrame(PPCContext& ctx, uint8_t* base, int session, bool in_stag
             std::lock_guard lk(g_mu);
             gen = ++g_gen;
         }
-        std::thread(Build, g_stage_lang, session, gen).detach();
+        RunBackground("HUD en otro idioma", [from = g_stage_lang, session, gen] { Build(from, session, gen); });
         return built >= 0 ? built : g_stage_lang;
     }
     return built >= 0 ? built : g_stage_lang;

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "aurora_backend_private.h"
+#include <unordered_map>
+#include <string_view>
+#include <string>
+#include <mutex>
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
@@ -49,6 +53,7 @@ gxruntime::aurora_recomp::RetailGxFrontend g_shadow_frontend;
 gxruntime::aurora_recomp::ConsumingAuroraRenderSink g_shadow_packet_sink;
 bool g_shadow_frontend_enabled = false;
 bool g_shadow_frontend_failed = false;
+std::atomic<unsigned long long> g_frames_drawn{0};
 gxruntime::gxcore::GxCoreSink g_core_sink;
 unsigned long long g_core_submitted = 0;
 unsigned long long g_core_rejected = 0;
@@ -128,6 +133,45 @@ long long_env(const char* name, long fallback) {
     return end == text ? fallback : value;
 }
 
+// Graphics warnings and errors, in the game's own log; errors also in renderer_errors.log (a GUI
+// build has no stderr). One repeated on every frame must neither hide the others nor fill the disk:
+// each is written the first 3 times and then at every power of ten. Returns how many times it has
+// happened when this one is to be written, else 0.
+unsigned problem_due(std::string_view key) {
+    static std::mutex s_mutex;
+    static std::unordered_map<std::string, unsigned> s_seen;
+    std::lock_guard lk(s_mutex);
+    if (s_seen.size() > 512u)
+        s_seen.clear();
+    const unsigned n = ++s_seen[std::string(key)];
+    unsigned p = n;
+    while (p >= 10u && p % 10u == 0u)
+        p /= 10u;
+    return n <= 3u || p == 1u ? n : 0u;
+}
+
+void write_problem(const char* line, unsigned count, bool error) {
+    char text[1024];
+    if (count > 3u)
+        std::snprintf(text, sizeof text, "%s (%u veces)", line, count);
+    else
+        std::snprintf(text, sizeof text, "%s", line);
+    if (error) {
+        static std::mutex s_mutex;
+        std::lock_guard lk(s_mutex);
+        static FILE* err = std::fopen("renderer_errors.log", "a");
+        if (err != nullptr) {
+            std::fprintf(err, "%s\n", text);
+            std::fflush(err);
+        }
+    }
+    if (gx_aurora_log_sink != nullptr) {
+        char own[1040];
+        std::snprintf(own, sizeof own, "imagen: %s", text);
+        gx_aurora_log_sink(own);
+    }
+}
+
 void log_callback(AuroraLogLevel level, const char* module, const char* message,
                   unsigned int) {
     const char* level_name = "info";
@@ -147,14 +191,22 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
         std::snprintf(line, sizeof line, "input: %s", message ? message : "");
         gx_aurora_log_sink(line);
     }
-    static const bool all_to_file = std::getenv("SH_GFX_INFO") != nullptr;
-    if (level >= LOG_ERROR || all_to_file) {
-        // A GUI build has no stderr: keep renderer errors in a file next to the executable.
-        static FILE* err = std::fopen("renderer_errors.log", "a");
-        if (err != nullptr) {
-            std::fprintf(err, "[%s:%s] %s\n", level_name, module ? module : "core", message ? message : "");
-            std::fflush(err);
+    if (level >= LOG_WARNING) {
+        // The same message with other numbers is the same problem.
+        std::string key(module ? module : "core");
+        for (const char* m = message ? message : ""; *m != '\0'; ++m)
+            if (*m < '0' || *m > '9')
+                key += *m;
+        if (const unsigned n = problem_due(key)) {
+            char line[960];
+            std::snprintf(line, sizeof line, "[%s:%s] %s", level_name, module ? module : "core", message ? message : "");
+            write_problem(line, n, level >= LOG_ERROR);
         }
+    }
+    static FILE* const all = std::getenv("SH_GFX_INFO") != nullptr ? std::fopen("renderer_info.log", "w") : nullptr;
+    if (all != nullptr) {
+        std::fprintf(all, "[%s:%s] %s\n", level_name, module ? module : "core", message ? message : "");
+        std::fflush(all);
     }
     if (level == LOG_FATAL)
         std::abort();
@@ -177,10 +229,19 @@ void lock_gfx_pumping(std::unique_lock<std::mutex>& lk) {
     }
 }
 
+// While Windows moves or resizes the window it keeps the thread: the watchdog must not take that for a hang.
+struct WindowPhase {
+    const int before = g_render_phase.exchange(3, std::memory_order_relaxed);
+    ~WindowPhase() { g_render_phase.store(before, std::memory_order_relaxed); }
+};
+
 void poll_events() {
     std::unique_lock lk(gfx_mutex(), std::try_to_lock);
     if (!lk.owns_lock()) {
-        SDL_PumpEvents();
+        {
+            WindowPhase phase;
+            SDL_PumpEvents();
+        }
         if (std::chrono::steady_clock::now() - g_poll_last < std::chrono::milliseconds(100)) {
             g_poll_owed = true;
             return;
@@ -191,6 +252,7 @@ void poll_events() {
     }
     g_poll_owed = false;
     g_poll_last = std::chrono::steady_clock::now();
+    WindowPhase phase;
     const AuroraEvent* event = aurora_update();
     while (event != nullptr && event->type != AURORA_NONE) {
         if (event->type == AURORA_EXIT)
@@ -300,7 +362,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.startFullscreen = backend_config->start_fullscreen;
     config.msaa = backend_config->msaa;
     config.logCallback = gx_aurora::log_callback;
-    config.logLevel = backend_config->info_logging || std::getenv("SH_GFX_INFO") ? LOG_INFO : LOG_ERROR;
+    config.logLevel = backend_config->info_logging || std::getenv("SH_GFX_INFO") ? LOG_INFO : LOG_WARNING;
     config.mem1Size = 0;
     config.mem2Size = 0;
 
@@ -399,6 +461,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     }
     gx_aurora::g_shadow_frontend_failed = false;
     gx_aurora::g_shadow_frontend.reset(nullptr);
+    gx_aurora::g_shadow_frontend.set_problem_observer(gx_aurora::note_gx_problem, nullptr);
     gx_aurora::g_shadow_frontend.set_packet_drain_enabled(gx_aurora::g_shadow_frontend_enabled);
     gx_aurora::g_shadow_packet_sink.reset();
     gx_aurora::g_shadow_packet_sink.set_streaming(true);

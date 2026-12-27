@@ -151,8 +151,9 @@ extern std::filesystem::path g_game_dir;  // the exported disc (game/)
 // The drive reads one command at a time on its own thread. Game thread:
 enum class DvdState : int { Idle, Reading, Done, Failed };
 DvdState DvdStartRead(uint64_t disc_offset, void* out, uint32_t length);  // Reading: it takes a while, WakeIdle at the end
-DvdState DvdTakeRead();  // of a read that took a while: Done / Failed once
+DvdState DvdTakeRead();  // of a read that took a while: Done / Failed once (Failed: seconds of tries, see DvdLost)
 void DvdCancelRead();    // the game breaks the command: returns when nothing is being written any more
+bool DvdLost();          // a read came back Failed and its file still cannot be read
 std::filesystem::path DvdHostPath(const std::string& name);
 bool DvdFromMod(const std::string& name);  // that file comes from a mod
 bool DvdEntryFromMod(uint32_t entry);      // the same by its number

@@ -41,6 +41,7 @@
 extern char** environ;
 #endif
 
+#include "background.h"
 #include "disc_assets.h"
 #include "md5.h"
 #include "native_menu.h"
@@ -454,10 +455,7 @@ void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, voi
     const bool has_post = req->post_data != nullptr;
     std::string post = has_post ? req->post_data : "";
     const std::string type = req->content_type != nullptr ? req->content_type : "";
-    std::thread([url, has_post, post = std::move(post), type, cb, data, client]() mutable {
-        HttpResult r = Http(url, has_post ? &post : nullptr, type);
-        DumpAnswer(post, r.body);
-        std::fill(post.begin(), post.end(), '\0');  // may hold the password
+    const auto answer = [cb, data, client](HttpResult r) {
         Post([r = std::move(r), cb, data, client] {
             rc_api_server_response_t resp{};
             resp.body = r.body.c_str();
@@ -468,7 +466,14 @@ void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, voi
                 g_calls.erase(it);
             FreeRetired(client);
         });
-    }).detach();
+    };
+    if (!sh::RunBackground("ra: servidor", [url, has_post, post = std::move(post), type, answer]() mutable {
+            HttpResult r = Http(url, has_post ? &post : nullptr, type);
+            DumpAnswer(post, r.body);
+            std::fill(post.begin(), post.end(), '\0');  // may hold the password
+            answer(std::move(r));
+        }))
+        answer({});  // as with no connection: rc_client tries again
 }
 
 void LogMessage(const char* msg, const rc_client_t*) { sh::Log("ra: %s", msg); }
@@ -789,7 +794,7 @@ void Start() {
         rc_client_get_user_agent_clause(g_client, clause, sizeof clause);
         g_ua = "HeroesRecomp/" SH_VERSION " (" + OsVersion() + ") " + clause;
     }
-    std::thread([] {
+    sh::RunBackground("ra: hash del disco", [] {
         std::string h = DiscHash();
         Post([h = std::move(h)] {
             g_hash = h;
@@ -799,7 +804,7 @@ void Start() {
             else
                 MaybeLoad();
         });
-    }).detach();
+    });
     SignInSaved();
 }
 

@@ -25,6 +25,7 @@ void queue_texture_upload_data(const uint8_t* data, uint32_t bytesPerRow, uint32
 // Texture uploads dropped so far (no upload buffer could be made): a texture written while this
 // changed keeps old contents, so it must not be cached as holding the new ones.
 uint64_t texture_upload_failures() noexcept;
+void note_texture_failure() noexcept;  // no GPU memory for a texture: counts as one of those
 
 struct TextureFormatInfo {
   uint8_t blockWidth;

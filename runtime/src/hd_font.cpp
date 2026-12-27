@@ -37,6 +37,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "background.h"
 #include "bytes.h"
 #include "disc_assets.h"
 #include "platform.h"
@@ -1684,7 +1685,7 @@ void SaveKnown() {
             o += kKnownRec;
         }
     }
-    std::thread([f = std::move(f)] { CacheWrite("hd_font_letters.bin", f); }).detach();
+    RunBackground("guardar letras HD", [f = std::move(f)] { CacheWrite("hd_font_letters.bin", f); });
 }
 
 // Reference letters and the subtitle sheets built off the render thread when the game starts, so
@@ -1716,7 +1717,7 @@ void HdFontPreload() {
     static std::atomic<bool> started{false};
     if (!g_settings.hd_font || started.exchange(true))
         return;
-    std::thread(Preload).detach();
+    RunBackground("precarga de letras HD", Preload);
 }
 
 void HdFontSaveLetters() { SaveKnown(); }

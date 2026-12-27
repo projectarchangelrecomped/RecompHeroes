@@ -279,6 +279,8 @@ ReplayResult replay_trace(trace::TraceReader& reader,
   if (result.parse_ok && frame_open)
     close_frame(nullptr);
 
+  if (result.parse_ok && ctx->frontend.skipped() != 0u)
+    fail("commands skipped: " + frontend_error_detail(ctx->frontend));
   if (result.parse_ok && ctx->sink.failure_reason() != nullptr)
     fail(std::string("sink invariant failure: ") + ctx->sink.failure_reason());
   result.truncated = reader.truncated();

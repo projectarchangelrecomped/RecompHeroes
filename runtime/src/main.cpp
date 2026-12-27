@@ -55,6 +55,8 @@ extern "C" {
 
 extern "C" void aurora_vsync_mode_init(int mode);  // gpu.cpp: vsync off = immediate, fast = mailbox
 extern "C" void dol_aurora_render_status(unsigned long long* beat, int* phase);  // aurora_gx_thread.cpp
+extern "C" void dol_aurora_picture_status(unsigned long long* drawn, unsigned long long* presented, const char** why);
+extern "C" void aurora_lose_graphics(const char* why);
 extern "C" unsigned long dol_aurora_render_tid();
 extern "C" unsigned long dol_aurora_game_tid();
 extern "C" unsigned long dol_aurora_present_tid();
@@ -62,7 +64,7 @@ extern "C" unsigned long aurora_render_worker_tid();
 
 namespace sh {
 uint32_t g_guest_scratch = 0;  // runtime.h
-// Game-thread beat (debug tools, each game frame): the render watchdog cannot see a game thread stuck
+// Game-thread beat (each game frame): the render watchdog cannot see a game thread stuck
 // in a loop, since the render thread keeps beating while it waits for frames.
 std::atomic<unsigned long long> g_game_beat{0};
 std::atomic<unsigned long> g_game_tid{0};
@@ -460,6 +462,43 @@ void StartSampler() {
 }
 #endif
 
+// The game runs but the player sees nothing new: a counter that stands still while the game's advances.
+struct PictureWatch {
+    const char* what;
+    unsigned long long last = 0;
+    unsigned long long game = 0;  // game frames when `last` changed
+    std::chrono::steady_clock::time_point since{};
+    bool told = false;
+    unsigned looks = 0, next_try = kTry;  // Remake: looks, one each 0.5 s, without one (a sleeping PC takes none)
+    static constexpr unsigned kTry = 12;
+
+    void Check(unsigned long long count, unsigned long long beat, const char* why) {
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - since).count();
+        ++looks;
+        if (why && std::strncmp(why, "window", 6) == 0) {  // minimized, covered: nothing to show, so nothing is missing
+            last = count, game = beat, since = now, told = false, looks = 0, next_try = kTry;
+        } else if (count != last || since == std::chrono::steady_clock::time_point{}) {
+            if (told)
+                Log("imagen: %s de nuevo tras %.1f s", what, secs);
+            last = count, game = beat, since = now, told = false, looks = 0, next_try = kTry;
+        } else if (!told && secs >= 4.0 && beat - game >= 60) {
+            told = true;
+            Log("imagen: el juego sigue (%llu imagenes) y hace %.1f s que no hay %s%s%s", beat - game, secs, what,
+                why ? ": " : "", why ? why : "");
+        }
+    }
+
+    // Whatever the reason, the player gets the picture back: everything in the graphics is made again, at 6 s, 12 s,
+    // 24 s... `stuck`: the render thread is waiting for something, and the game for it.
+    void Remake(unsigned long long beat, bool stuck) {
+        if (looks < next_try || (beat - game < 60 && !stuck))
+            return;
+        next_try *= 2;
+        aurora_lose_graphics(stuck ? "the render thread is stuck" : "no new picture in the window");
+    }
+};
+
 void StartHangWatchdog() {
     std::thread([] {
         using Clock = std::chrono::steady_clock;
@@ -471,6 +510,20 @@ void StartHangWatchdog() {
             unsigned long long beat = 0;
             int phase = 0;
             dol_aurora_render_status(&beat, &phase);
+            {
+                static PictureWatch shown{"imagen nueva en la ventana"}, drawn{"nada dibujado"};
+                unsigned long long n_drawn = 0, n_shown = 0;
+                const char* why = nullptr;
+                dol_aurora_picture_status(&n_drawn, &n_shown, &why);
+                const unsigned long long game = g_game_beat.load(std::memory_order_relaxed);
+                shown.Check(n_shown, game, why);
+                static unsigned long long s_beat = 0;
+                static unsigned s_still = 0;  // looks with the render thread at the same piece of work
+                s_still = beat != 0 && beat == s_beat && (phase == 1 || phase == 2) ? s_still + 1 : 0;
+                s_beat = beat;
+                shown.Remake(game, s_still >= PictureWatch::kTry);
+                drawn.Check(n_drawn, game, why);
+            }
             const auto now = Clock::now();
             const double secs = std::chrono::duration<double>(now - since).count();
             {
@@ -578,18 +631,39 @@ void InstallCrashHandlers() {
         sigaction(sig, &sa, nullptr);
 }
 #else
+// "module.dll+0x1234": no symbols, DbgHelp takes memory and locks that the crash may have left broken.
+void LogHostAddress(const char* tag, const void* at) {
+    HMODULE mod = nullptr;
+    char path[MAX_PATH] = "?";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)at, &mod))
+        GetModuleFileNameA(mod, path, MAX_PATH);
+    const char* const name = std::strrchr(path, '\\');
+    Log("%s%s+0x%llX", tag, name ? name + 1 : path, (unsigned long long)((const uint8_t*)at - (const uint8_t*)mod));
+}
+
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
     plat::BlockShiftShortcuts(false);
     const auto* rec = info->ExceptionRecord;
     uint64_t guest = 0;
     if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2)
         guest = rec->ExceptionInformation[1] - (uint64_t)g_base;
-    Log("CRASH: exe+0x%llX", (unsigned long long)((uint8_t*)rec->ExceptionAddress - (uint8_t*)GetModuleHandleW(nullptr)));
+    LogHostAddress("CRASH: ", rec->ExceptionAddress);
     Log("CRASH: code %08lX at %p, access %llX (guest %08llX); lr=%s r1=%08X", rec->ExceptionCode,
         rec->ExceptionAddress, (unsigned long long)(rec->NumberParameters >= 2 ? rec->ExceptionInformation[1] : 0),
         (unsigned long long)guest, SymbolName(g_ctx.lr), g_ctx.r[1]);
     LogUncheckedMmio(guest);
     LogGuestStack();
+    if (g_log)
+        std::fflush(g_log);
+    DWORD64 pcs[40] = {};
+    SampleStack(*info->ContextRecord, pcs, 40);
+    Log("CRASH: hilo %lu%s", GetCurrentThreadId(),
+        GetCurrentThreadId() == g_game_tid.load(std::memory_order_relaxed) ? " (juego)"
+        : GetCurrentThreadId() == dol_aurora_render_tid()                  ? " (grafico)"
+                                                                           : "");
+    for (int i = 0; i < 40 && pcs[i] != 0; ++i)
+        LogHostAddress("  ", reinterpret_cast<const void*>(pcs[i]));
     if (g_log)
         std::fflush(g_log);
     return EXCEPTION_CONTINUE_SEARCH;
@@ -629,6 +703,7 @@ void Fatal(const char* fmt, ...) {
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     Log("FATAL: %s", buf);
+    MemoryCardFlush();  // a save of the last seconds may not be on the disk yet
     // Tests: SH_NO_ERRORBOX=1, no box (it takes the focus and waits for a click); the log has the line.
     if (std::getenv("SH_NO_ERRORBOX") == nullptr)
         plat::ErrorBox("HeroesRecomp", buf);
@@ -961,7 +1036,8 @@ static int RunGameImpl() {
     char* argv[] = {arg0, nullptr};
     PerfDropsInit();  // before the renderer: the GPU timestamps are a device feature
     if (!dol_aurora_initialize(1, argv, &cfg))
-        Fatal("Can't initialize the renderer (WebGPU)");
+        Fatal("The graphics card could not be started, neither with Direct3D nor with Vulkan.\n"
+              "Update its driver and start the game again. Details in renderer_errors.log.");
     SDL_AddEventWatch([](void*, SDL_Event* event) {
         if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED || event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
             plat::BlockShiftShortcuts(event->type == SDL_EVENT_WINDOW_FOCUS_GAINED);

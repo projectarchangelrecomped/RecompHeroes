@@ -65,6 +65,9 @@ void precise_sleep_until(std::chrono::steady_clock::time_point t) {
 }  // namespace
 
 namespace gx_aurora {
+// Hang watchdog: what the render thread is doing (0 waiting, 1 interpolation, 2 GX chunk, 3 window events).
+std::atomic<int> g_render_phase{0};
+
 namespace {
 
 enum class GxEventType : std::uint8_t { Present, DisplayList, Sync, Fence };
@@ -159,10 +162,8 @@ double g_perf_ms[2] = {};
 std::atomic<std::uint32_t> g_fence_count{0};
 std::atomic<std::uint64_t> g_fence_total_us{0};
 std::atomic<std::uint64_t> g_fence_max_us{0};
-// Hang watchdog (runtime): render loop heartbeat and what it is doing (0 waiting, 1 interpolation,
-// 2 GX chunk, 3 window events).
+// Hang watchdog (runtime): render loop heartbeat.
 std::atomic<std::uint64_t> g_render_beat{0};
-std::atomic<int> g_render_phase{0};
 
 std::unique_ptr<GxChunk> take_free_locked() {
     if (!g_free.empty()) {
@@ -365,15 +366,8 @@ void feed_piece(const std::uint8_t* p, std::size_t n) {
     if (n == 0 || g_shadow_frontend_failed)
         return;
     const std::span<const std::uint8_t> bytes(p, n);
-    if (!g_shadow_frontend.write_fifo(bytes) || !g_shadow_frontend.flush(&g_core_sink)) {
-        g_shadow_frontend_failed = true;
-        std::fprintf(stderr,
-                     "[gx-core] frontend rejected FIFO: %s (opcode=0x%02X offset=%llu); consumer=%s\n",
-                     g_shadow_frontend.last_error() != nullptr ? g_shadow_frontend.last_error() : "none",
-                     static_cast<unsigned>(g_shadow_frontend.last_error_opcode()),
-                     static_cast<unsigned long long>(g_shadow_frontend.last_error_offset()),
-                     g_core_sink.failure_reason() != nullptr ? g_core_sink.failure_reason() : "none");
-    }
+    (void)g_shadow_frontend.write_fifo(bytes);
+    g_shadow_frontend_failed = !g_shadow_frontend.flush(&g_core_sink);
 }
 
 using PerfClock = std::chrono::steady_clock;
@@ -643,6 +637,12 @@ void dol_aurora_set_retrace_source(long long (*source)(void)) {
 unsigned long dol_aurora_render_tid() { return gx_aurora::g_render_os_tid; }
 unsigned long dol_aurora_game_tid() { return gx_aurora::g_game_os_tid; }
 unsigned long dol_aurora_present_tid() { return gx_aurora::g_present_os_tid; }
+
+// Frames with draws, frames that reached the window and why the last one did not (NULL: it did).
+void dol_aurora_picture_status(unsigned long long* drawn, unsigned long long* presented, const char** why) {
+    *drawn = gx_aurora::g_frames_drawn.load(std::memory_order_relaxed);
+    aurora_picture_status(presented, why);
+}
 
 void dol_aurora_render_status(unsigned long long* beat, int* phase) {
     *beat = gx_aurora::g_render_beat.load(std::memory_order_relaxed);

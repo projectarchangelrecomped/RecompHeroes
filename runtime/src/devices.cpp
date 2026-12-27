@@ -22,6 +22,7 @@ extern "C" {
 #include <thread>
 #include <vector>
 
+#include "background.h"
 #include "platform.h"
 
 void FrameTrace(const char* what, unsigned arg);  // hle.cpp: SH_FRAME_TRACE
@@ -548,6 +549,74 @@ uint64_t g_card_ver = 0;         // game thread: bumped by every flash change
 std::atomic<uint64_t> g_card_saved{0};  // version on disk (0: as loaded)
 std::mutex g_card_io;                   // serializes writes of the .raw file
 
+// The file at g_card_path is the card this session started from, or one it wrote. If not, and one is there when it saves
+// (it could not be read, its drive was not there yet), that one is set aside. Guarded by g_card_io once the game runs.
+bool g_card_ours = false;
+
+enum class CardRead { Done, NoFile, Failed };
+
+CardRead CardTryRead() {
+    std::error_code ec;
+    if (std::filesystem::status(g_card_path, ec).type() == std::filesystem::file_type::not_found)
+        return CardRead::NoFile;
+    FILE* f = plat::Fopen(g_card_path, "rb");
+    if (!f)
+        return CardRead::Failed;
+    std::vector<uint8_t> card(kCardSize, 0xFF);
+    std::fread(card.data(), 1, kCardSize, f);
+    const bool ok = std::ferror(f) == 0;
+    std::fclose(f);
+    if (!ok)
+        return CardRead::Failed;
+    g_card = std::move(card);
+    g_card_ours = true;
+    Log("memory card A: %s", plat::Utf8(g_card_path).c_str());
+    return CardRead::Done;
+}
+
+// Another program may hold the file for a moment (a backup, an antivirus): asked again for 2 s.
+void CardReadFile() {
+    for (int tries = 0; tries < 20; ++tries) {
+        const CardRead r = CardTryRead();
+        if (r == CardRead::NoFile)
+            Log("memory card A: new card %s", plat::Utf8(g_card_path).c_str());
+        if (r != CardRead::Failed)
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    Log("memory card A: no se puede leer %s: se empieza con una vacia y esa no se toca", plat::Utf8(g_card_path).c_str());
+}
+
+// The game starts to read the card from its first block (at the start, on "Retry"): the player's file, if it could not be read before and now it can.
+// Only while the game has written nothing, so no save is under way.
+void CardLookAgain() {
+    static uint64_t s_next = 0;
+    const uint64_t now = TimebaseNow();
+    if (g_card_ver != 0 || g_card_ours || g_card_path.empty() || now < s_next)
+        return;
+    s_next = now + kTimebaseHz;
+    CardTryRead();
+}
+
+// False: there is one and it cannot be moved.
+bool SetOldCardAside() {
+    std::error_code ec;
+    if (std::filesystem::status(g_card_path, ec).type() == std::filesystem::file_type::not_found)
+        return true;
+    std::filesystem::path aside;
+    for (int n = 1;; ++n) {
+        aside = g_card_path;
+        aside += ".unread" + std::to_string(n);
+        if (!std::filesystem::exists(aside, ec))
+            break;
+    }
+    std::filesystem::rename(g_card_path, aside, ec);
+    if (ec)
+        return false;
+    Log("tarjeta: la que habia, sin leer, queda en %s", plat::Utf8(aside).c_str());
+    return true;
+}
+
 // Writes a snapshot of version `ver` unless a newer one is already on disk (background saves can
 // finish in any order, the exit flush too). False when the file could not be written; the card
 // stays unsaved and is tried again.
@@ -564,6 +633,8 @@ bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
         ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
         ok = plat::SyncFile(f) && ok;    // on the disk before the rename: a power cut keeps one whole card
         ok = std::fclose(f) == 0 && ok;
+        if (ok && !g_card_ours)  // with the new one whole on the disk
+            ok = SetOldCardAside();
         if (ok) {
             std::filesystem::rename(tmp, g_card_path, ec);  // atomic replace
             ok = !ec;
@@ -575,6 +646,7 @@ bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
         Log("tarjeta: no se pudo guardar %s", plat::Utf8(g_card_path).c_str());
         return false;
     }
+    g_card_ours = true;
     g_card_saved.store(ver, std::memory_order_release);
     return true;
 }
@@ -593,7 +665,7 @@ void CardSaveIfIdle(uint64_t now) {
         now - g_card_last_write < kTimebaseHz / 4 || now < g_card_next_try)
         return;
     g_card_next_try = now + kTimebaseHz * 2;  // at most one save each 2 s; a failed one retries
-    std::thread([snapshot = g_card, ver = g_card_ver] { CardWriteFile(snapshot, ver); }).detach();
+    RunBackground("guardar tarjeta", [snapshot = g_card, ver = g_card_ver] { CardWriteFile(snapshot, ver); });
 }
 
 uint32_t CardAddress() {
@@ -622,8 +694,11 @@ void CardTransferByte(ExiChannel& c, bool write, uint8_t* byte) {
         break;
     case 0x52:  // read array: 5 command bytes, latency dummies (writes), then data
         if (write) {
-            if (i == 4)
+            if (i == 4) {
                 g_card_ptr = CardAddress();
+                if (g_card_ptr == 0)
+                    CardLookAgain();
+            }
         } else if (i >= 5) {
             *byte = g_card_ptr < kCardSize ? g_card[g_card_ptr] : 0xFF;
             g_card_ptr++;
@@ -799,6 +874,13 @@ uint32_t ExiRead(uint32_t off) {
 }
 
 // ---------------------------------------------------------------- DI (disc drive over game/)
+// The game asks what went wrong (0xE0). An error it does not know, 0 included, is fatal at the second one: DVDGetDriveStatus
+// says -1 for good and every load waits for ever. "Unrecovered read" (0x031100) is the scratched disc: the game shows its
+// "disc could not be read" screen, waits for the lid to be closed, looks at the disc again and repeats the read.
+constexpr uint32_t kDiReadError = 0x00031100u;
+uint32_t g_di_error = 0;
+uint64_t g_di_next_lid = 0;  // timebase
+
 DolDiCommandResult DiResult(DvdState read) {
     if (read == DvdState::Reading)
         return DOL_DI_COMMAND_DEFERRED;
@@ -806,6 +888,7 @@ DolDiCommandResult DiResult(DvdState read) {
         return DOL_DI_COMMAND_COMPLETE;
     Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)g_di.command[1] << 2, g_di.command[2],
         g_di.dma_address);
+    g_di_error = kDiReadError;
     return DOL_DI_COMMAND_ERROR;
 }
 
@@ -825,9 +908,9 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
         if (length > cmd->dma_length)
             length = cmd->dma_length;
         uint8_t* dst = GuestPtr(cmd->dma_address, length);
-        if (!dst) {
-            Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)offset, length, cmd->dma_address);
-            return DOL_DI_COMMAND_ERROR;
+        if (!dst) {  // the drive does not see where its data goes: an error would only bring the same read again
+            Log("DI read outside RAM: offset %llX len %X -> %08X", (unsigned long long)offset, length, cmd->dma_address);
+            return DOL_DI_COMMAND_COMPLETE;
         }
         return DiResult(DvdStartRead(offset, dst, length));
     }
@@ -840,6 +923,10 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
         return DOL_DI_COMMAND_COMPLETE;
     }
     case 0xE0:  // request error
+        if (cmd->immediate_data)
+            *cmd->immediate_data = g_di_error;
+        g_di_error = 0;
+        return DOL_DI_COMMAND_COMPLETE;
     case 0xE2:  // audio stream status
         if (cmd->immediate_data)
             *cmd->immediate_data = 0;
@@ -854,6 +941,14 @@ void UpdateDi() {
     if (g_di.control & DOL_DI_CONTROL_TSTART)
         if (const DvdState read = DvdTakeRead(); read != DvdState::Idle)
             dol_di_complete_command(&g_di, DiResult(read));  // Reading: nothing yet
+    // The game waits for the lid (its interrupt on, no command): closed as soon as the disc can be read, and again if it
+    // did not hear it (it ignores the lid for 200 ms after a reset).
+    if ((g_di.cover & (DOL_DI_COVER_INT_MASK | DOL_DI_COVER_INT)) == DOL_DI_COVER_INT_MASK &&
+        !(g_di.control & DOL_DI_CONTROL_TSTART) && TimebaseNow() >= g_di_next_lid && !DvdLost()) {
+        g_di_next_lid = TimebaseNow() + kTimebaseHz / 2;
+        dol_di_set_disc_present(&g_di, false);
+        dol_di_set_disc_present(&g_di, true);
+    }
     dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&g_di));
 }
 
@@ -928,15 +1023,8 @@ void DevicesInit() {
     std::memset(g_mi, 0, sizeof(g_mi));
     InitSram();
     g_card.assign(kCardSize, 0xFF);
-    if (!g_card_path.empty()) {
-        if (FILE* f = plat::Fopen(g_card_path, "rb")) {
-            std::fread(g_card.data(), 1, kCardSize, f);
-            std::fclose(f);
-            Log("memory card A: %s", plat::Utf8(g_card_path).c_str());
-        } else {
-            Log("memory card A: new card %s", plat::Utf8(g_card_path).c_str());
-        }
-    }
+    if (!g_card_path.empty())
+        CardReadFile();
     for (auto& c : g_exi)
         c = ExiChannel{};
     g_exi[0].csr |= 0x1000u;  // EXT: IPL chip present on channel 0

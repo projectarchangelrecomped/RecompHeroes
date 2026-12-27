@@ -58,6 +58,9 @@ TextureHandle new_static_texture_2d(uint32_t width, uint32_t height, uint32_t mi
   ZoneScoped;
 
   auto handle = new_dynamic_texture_2d(width, height, mips, format, label);
+  if (!handle) {
+    return {};
+  }
   auto& ref = *handle;
 
   ConvertedTexture converted;
@@ -129,7 +132,11 @@ TextureHandle new_dynamic_texture_2d(uint32_t width, uint32_t height, uint32_t m
       .mipLevelCount = mips,
       .sampleCount = 1,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    note_texture_failure();
+    return {};
+  }
   const auto viewLabel = fmt::format("{} view", label);
   wgpu::TextureViewDescriptor textureViewDescriptor{
       .label = viewLabel.c_str(),
@@ -164,7 +171,11 @@ TextureHandle new_render_texture(uint32_t width, uint32_t height, u32 gxFormat, 
       .mipLevelCount = 1,
       .sampleCount = 1,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    note_texture_failure();
+    return {};
+  }
 
   // Create texture view for color attachments
   const auto viewLabel = fmt::format("{} view", label);
@@ -197,7 +208,11 @@ TextureHandle new_conv_texture(uint32_t width, uint32_t height, u32 gxFormat, co
       .mipLevelCount = 1,
       .sampleCount = 1,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    note_texture_failure();
+    return {};
+  }
 
   // Create texture view for color attachments
   const auto viewLabel = fmt::format("{} view", label);

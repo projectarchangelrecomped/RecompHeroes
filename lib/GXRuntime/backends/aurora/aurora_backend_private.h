@@ -4,6 +4,7 @@
 
 #include "gxruntime/aurora_backend.h"
 #include "gxruntime/platform.h"
+#include <string_view>
 #include <SDL3/SDL_audio.h>
 
 #include <atomic>
@@ -125,10 +126,11 @@ extern std::array<PendingTlutMetadata, 20> g_pending_tluts;
 extern gxruntime::aurora_recomp::RetailGxFrontend g_shadow_frontend;
 extern gxruntime::aurora_recomp::ConsumingAuroraRenderSink g_shadow_packet_sink;
 extern bool g_shadow_frontend_enabled;
-extern bool g_shadow_frontend_failed;
+extern bool g_shadow_frontend_failed;  // the rest of this frame's FIFO can't be read
 extern gxruntime::gxcore::GxCoreSink g_core_sink;
 extern unsigned long long g_core_submitted;
 extern unsigned long long g_core_rejected;
+extern std::atomic<unsigned long long> g_frames_drawn;  // game frames with at least one draw
 
 
 
@@ -182,7 +184,7 @@ void trace_record_mem_update(u32 address, u32 size, const void* data);
 void trace_close_and_log();
 void trace_on_present();
 
-void shadow_frontend_fail_metadata(const char* reason, u32 attr, u32 guest_address, u32 value);
+void note_gx_problem(const gxruntime::aurora_recomp::RetailGxFrontend::Problem& problem, void*);
 void shadow_frontend_set_array(u32 attr, u32 guest_address, u8 stride);
 bool frontend_guest_address_resolver_bridge(void*, u32 address, u32 size, DolGuestAddressSpace space, DolGuestResourceKind resource, DolGuestResolvedRange* out);
 void shadow_frontend_call_display_list(const void* data, u32 size);
@@ -197,6 +199,9 @@ int audio_ms_env(const char* name, int fallback, int min_value, int max_value);
 unsigned long long ull_env(const char* name, unsigned long long fallback);
 long long_env(const char* name, long fallback);
 void log_callback(AuroraLogLevel level, const char* module, const char* message, unsigned int);
+unsigned problem_due(std::string_view key);
+void write_problem(const char* line, unsigned count, bool error);
+extern std::atomic<int> g_render_phase;  // what the render thread is at, for the watchdog (dol_aurora_render_status)
 void poll_events();
 void poll_events_owed();  // a poll skipped while the present thread drew: now if it is free
 // The window, Dawn surface and ImGui state: the present thread holds it while it draws, the render

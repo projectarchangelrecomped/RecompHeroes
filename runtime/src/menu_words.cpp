@@ -1,6 +1,7 @@
 // HD menu words: disc word textures (by texel hash) replaced by 4x versions with our text layers
 // (HDMenus_<lang>.pak), built ahead on a worker thread.
 // Notas: docs/notas_codigo.md#menu_words
+#include "background.h"
 #include "disc_assets.h"
 #include "platform.h"
 #include "runtime.h"
@@ -1017,7 +1018,7 @@ void MenuWordsFrame() {
     if (want && !started[lang]) {
         started[lang] = true;
         g_langs[lang].dir = std::string("menu_words/") + kLangDir[lang] + "/";
-        std::thread(Worker, &g_langs[lang]).detach();  // reads and unpacks the disc archives off the game thread
+        RunBackground("palabras HD", [L = &g_langs[lang]] { Worker(L); });  // reads and unpacks the disc archives off the game thread
     }
     LangWords* cur = want ? &g_langs[lang] : nullptr;
     const bool switched = cur != g_cur.load(std::memory_order_relaxed);

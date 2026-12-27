@@ -74,7 +74,9 @@ bool g_hasCoreFeatures = false;
 bool g_bcTexturesSupported = false;
 bool g_astcTexturesSupported = false;
 bool g_textureComponentSwizzleSupported = false;
-static std::atomic_bool g_initialized = false;
+static std::atomic<uint32_t> g_deviceGeneration{0};  // the current device: each one made counts
+static std::atomic<uint32_t> g_lostGeneration{0};    // the last one lost
+static std::atomic<uint32_t> g_errorCount{0};
 
 namespace {
 
@@ -298,10 +300,6 @@ TextureWithSampler create_render_texture(uint32_t width, uint32_t height, bool m
   if (multisampled) {
     sampleCount = g_graphicsConfig.msaaSamples;
   }
-  if (width == 0 || height == 0) {
-    Log.fatal("Invalid render texture size! {}x{}, multisampled {}, format {}", width, height,
-              static_cast<uint32_t>(format), multisampled);
-  }
   const wgpu::TextureDescriptor textureDescriptor{
       .label = "Render texture",
       .usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopySrc |
@@ -312,7 +310,10 @@ TextureWithSampler create_render_texture(uint32_t width, uint32_t height, bool m
       .mipLevelCount = 1,
       .sampleCount = sampleCount,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = gfx::create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    return {};
+  }
 
   constexpr wgpu::TextureViewDescriptor viewDescriptor{
       .label = "Render texture view",
@@ -405,7 +406,10 @@ static TextureWithSampler create_depth_texture(uint32_t width, uint32_t height) 
       .mipLevelCount = 1,
       .sampleCount = g_graphicsConfig.msaaSamples,
   };
-  auto texture = g_device.CreateTexture(&textureDescriptor);
+  auto texture = gfx::create_texture_or_null(textureDescriptor);
+  if (!texture) {
+    return {};
+  }
 
   const wgpu::TextureViewDescriptor viewDescriptor{
       .label = "Depth texture view",
@@ -684,6 +688,9 @@ const TextureWithSampler& resample_present_source(const wgpu::CommandEncoder& en
   if (!g_resampledFrameBuffer.view || g_resampledFrameBuffer.size.width != width ||
       g_resampledFrameBuffer.size.height != height || g_resampledFrameBuffer.format != source.format) {
     g_resampledFrameBuffer = create_render_texture(width, height, false);
+    if (!g_resampledFrameBuffer.view) {
+      return source;  // no GPU memory for it: the present blit scales it
+    }
   }
 
   const ResampleUniformBlock uniform{
@@ -765,6 +772,57 @@ static std::atomic_bool g_surfaceDropped{false};
 // A Lost texture: the next refresh makes a new surface, whichever request runs it (configuring the
 // dead one again, as a refresh already queued would, loses the device). Any thread.
 static std::atomic_bool g_surfaceLost{false};
+
+bool device_lost() noexcept {
+  return g_lostGeneration.load(std::memory_order_acquire) == g_deviceGeneration.load(std::memory_order_acquire);
+}
+
+static void lose_device(uint32_t generation, std::string_view why) noexcept {
+  if (generation == g_deviceGeneration.load(std::memory_order_acquire) &&  // not one already replaced
+      g_lostGeneration.exchange(generation, std::memory_order_acq_rel) != generation)
+    Log.error("Graphics device lost: {}", why);
+}
+
+void lose_device(std::string_view why) noexcept {
+  lose_device(g_deviceGeneration.load(std::memory_order_acquire), why);
+}
+
+uint32_t error_count() noexcept { return g_errorCount.load(std::memory_order_relaxed); }
+
+// The GPU refuses a frame that uses an object gone bad (one made with no memory left), so nothing is
+// seen while it is in use: after 2 s of only refused frames the device is made again, and all its
+// objects with it. Also after a shorter run of them: what a refused frame uploaded (textures, models)
+// never got there, and would be missing from then on. If that does not cure it, each try waits twice as
+// long as the one before.
+void note_frame(bool refused) noexcept {
+  using Clock = std::chrono::steady_clock;
+  static Clock::time_point s_since{}, s_next{};
+  static std::chrono::seconds s_wait{3};
+  static bool s_refusing = false, s_missing = false;
+  static uint32_t s_generation = 0;
+  if (const uint32_t generation = g_deviceGeneration.load(std::memory_order_acquire); generation != s_generation) {
+    s_generation = generation;
+    s_refusing = s_missing = false;
+  }
+  if (!refused && !s_missing) {
+    return;
+  }
+  const auto now = Clock::now();
+  if (refused && !s_refusing) {
+    s_since = now;
+  }
+  s_refusing = refused;
+  s_missing = true;
+  if ((refused && now - s_since < std::chrono::seconds(2)) || now < s_next) {
+    return;
+  }
+  if (now - s_next > std::chrono::minutes(5)) {
+    s_wait = std::chrono::seconds(3);
+  }
+  s_next = now + s_wait;
+  s_wait = std::min<std::chrono::seconds>(s_wait * 2, std::chrono::minutes(5));
+  lose_device(refused ? "every frame refused for 2 s" : "frames were refused: what they uploaded is missing");
+}
 
 static void release_surface_locked() noexcept {
   if (g_surface) {
@@ -1093,23 +1151,21 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         .requiredFeatures = requiredFeatures.data(),
         .requiredLimits = &requiredLimits,
     });
+    // Neither ends the game: a refused command costs its frame (note_frame) and a lost device is made
+    // again (aurora::restore_device).
     deviceDescriptor.SetUncapturedErrorCallback(
-        [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView message) {
-          if (g_initialized) {
-            FATAL("WebGPU error {}: {}", underlying(type), message);
-          } else {
-            Log.warn("WebGPU error {}: {}", underlying(type), message);
-          }
+        [](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView message) {
+          g_errorCount.fetch_add(1, std::memory_order_relaxed);
+          Log.error("WebGPU error {}: {}", underlying(type), message);
         });
+    const uint32_t generation = g_deviceGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
     deviceDescriptor.SetDeviceLostCallback(
         wgpu::CallbackMode::AllowSpontaneous,
-        [](const wgpu::Device& device, wgpu::DeviceLostReason reason, wgpu::StringView message) {
-          if (g_initialized) {
-            FATAL("Device lost: {}", message);
-          } else {
-            Log.warn("Device lost: {}", message);
-          }
-        });
+        [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView message, void* user) {
+          if (reason != wgpu::DeviceLostReason::Destroyed && reason != wgpu::DeviceLostReason::CallbackCancelled)
+            lose_device(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(user)), std::string_view{message});
+        },
+        reinterpret_cast<void*>(static_cast<uintptr_t>(generation)));
     const auto future =
         g_adapter.RequestDevice(&deviceDescriptor, wgpu::CallbackMode::WaitAnyOnly,
                                 [](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
@@ -1170,12 +1226,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
   create_resample_pipeline();
   gpu_prof::initialize();
   resize_swapchain(size.fb_width, size.fb_height, size.native_fb_width, size.native_fb_height, true);
-  g_initialized = true;
-  return true;
+  return !device_lost();
 }
 
 void shutdown() {
-  g_initialized = false;
+  g_lostGeneration.store(g_deviceGeneration.load(std::memory_order_acquire), std::memory_order_release);
   gfx::gpu_synchronize();
   gpu_prof::shutdown();
   g_CopyBindGroupLayout = {};
@@ -1190,7 +1245,12 @@ void shutdown() {
   g_frameBufferResolved = {};
   g_depthBuffer = {};
   g_queue = {};
-  g_surface = {};
+  {
+    window::SurfaceLock surfaceLock;
+    release_surface_locked();
+  }
+  g_surfaceDropped.store(false, std::memory_order_release);  // it goes with the device
+  g_surfaceLost.store(false, std::memory_order_release);
   g_device = {};
   g_adapter = {};
   g_instance = {};
@@ -1207,7 +1267,7 @@ void release_surface() noexcept {
 
 static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t nativeWidth, uint32_t nativeHeight,
                                       bool force) {
-  if (!g_surface || !g_device || width == 0 || height == 0 || nativeHeight == 0 || nativeWidth == 0) {
+  if (!g_surface || device_lost() || width == 0 || height == 0 || nativeHeight == 0 || nativeWidth == 0) {
     return;
   }
   const bool surfaceChanged = g_graphicsConfig.surfaceConfiguration.width != nativeWidth ||
@@ -1235,9 +1295,24 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
     Log.info("Surface configured {}x{}, present mode {}", nativeWidth, nativeHeight,
              magic_enum::enum_name(surfaceConfiguration.presentMode));
   }
-  g_frameBuffer = create_render_texture(width, height, true);
-  g_frameBufferResolved = create_render_texture(width, height, false);
-  g_depthBuffer = create_depth_texture(width, height);
+  // No GPU memory for this internal resolution: half of it, as often as needed, rather than no picture.
+  for (;; width = (width + 1) / 2, height = (height + 1) / 2) {
+    g_CopyBindGroup = {};
+    g_frameBuffer = {};
+    g_frameBufferResolved = {};
+    g_depthBuffer = {};
+    g_frameBuffer = create_render_texture(width, height, true);
+    g_frameBufferResolved = create_render_texture(width, height, false);
+    g_depthBuffer = create_depth_texture(width, height);
+    if (g_frameBuffer.view && g_frameBufferResolved.view && g_depthBuffer.view) {
+      break;
+    }
+    if (height <= 480) {
+      lose_device("no memory for the frame buffers");
+      return;
+    }
+    Log.warn("No GPU memory for a {}x{} picture: trying half", width, height);
+  }
   g_CopyBindGroup = create_copy_bind_group(present_source());
 }
 
@@ -1287,7 +1362,7 @@ void surface_lost() noexcept { g_surfaceLost.store(true, std::memory_order_relea
 
 bool refresh_surface() {
   gfx::gpu_synchronize();
-  if (!g_instance || !g_device) {
+  if (device_lost()) {
     return false;
   }
   const bool lost = g_surfaceLost.exchange(false, std::memory_order_acq_rel);
@@ -1296,8 +1371,26 @@ bool refresh_surface() {
     window::SurfaceLock surfaceLock;
     release_surface_locked();
   }
-  if (!presentable || (!g_surface && (!old_surface_gone() || !create_surface()))) {
+  if (!presentable) {
     return false;
+  }
+  if (!g_surface) {
+    if (!old_surface_gone() || !create_surface()) {
+      return false;
+    }
+    // The new one may not take what the old one did (the window is now on another screen or GPU).
+    if (g_surface.GetCapabilities(g_adapter, &g_surfaceCapabilities) != wgpu::Status::Success ||
+        g_surfaceCapabilities.formatCount == 0 || g_surfaceCapabilities.presentModeCount == 0) {
+      Log.error("The new surface has no formats or present modes");
+      window::SurfaceLock surfaceLock;
+      release_surface_locked();
+      return false;
+    }
+    if (best_surface_format() != g_graphicsConfig.surfaceConfiguration.format) {
+      lose_device("the window takes another colour format");  // every pipeline is made for the old one
+      return false;
+    }
+    g_graphicsConfig.surfaceConfiguration.presentMode = best_present_mode(g_userVsync || g_forceVsync);
   }
   uint32_t width = g_graphicsConfig.surfaceConfiguration.width;
   uint32_t height = g_graphicsConfig.surfaceConfiguration.height;
@@ -1332,6 +1425,7 @@ void aurora_set_vsync_mode(const int mode) {
 }
 
 void aurora_enable_vsync(const bool enabled) {
+  aurora::g_config.vsync = enabled;  // for the next device (initialize)
   aurora::webgpu::g_userVsync = enabled;
   aurora::webgpu::g_graphicsConfig.surfaceConfiguration.presentMode =
       aurora::webgpu::best_present_mode(enabled || aurora::webgpu::g_forceVsync);
