@@ -112,6 +112,7 @@ struct PPCRelModule {
     uint32_t text_vaddr;          // virtual address the module's code was recompiled at
     const PPCFuncMapping* funcs;  // virtual addresses, sorted
     const char* name;
+    uint64_t code_hash;           // heroes::RelCodeHash of the REL it was recompiled from
 };
 extern const PPCRelModule g_ppc_rel_modules[];
 #define PPC_FUNC(name) void name(PPCContext& __restrict ctx, uint8_t* base)

@@ -41,6 +41,7 @@ public:
     bool is_rel = false;
     uint32_t rel_id = 0;
     uint32_t text_section = 0, text_vaddr = 0, text_size = 0;
+    uint64_t code_hash = 0;  // RelCodeHash (common/rel_code_hash.hpp)
     std::map<uint32_t, uint32_t> branch_targets;  // pc -> absolute/virtual target
     std::map<uint32_t, std::string> imm_exprs;    // pc -> uint16 immediate expression
     std::set<uint32_t> code_pointers;             // virtual text addresses referenced by data

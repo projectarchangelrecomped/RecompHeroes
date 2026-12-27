@@ -132,7 +132,7 @@ add_executable(heroesrecomp
     recomp/dol.cpp
     recomp/analysis.cpp
     recomp/emitter.cpp)
-target_include_directories(heroesrecomp PRIVATE recomp runtime/include)
+target_include_directories(heroesrecomp PRIVATE recomp common runtime/include)
 
 # ---- The game ----
 if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
