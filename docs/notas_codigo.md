@@ -915,8 +915,13 @@ A read that fails (disk unplugged, network folder gone, file held by another pro
   load waiting for ever. After 3 s the game gets 0x031100, "unrecovered read": it shows its own disc error screen and waits
   for the lid. From then on the thread only looks whether the file can be read; when it can, UpdateDi closes the lid and the
   game reads again. Test: SH_DVD_FAIL=<name>:<seconds>.
+A sound (.adx, .afs) that cannot be read while the rest of the disc can (sys/boot.bin, opened anew) never gets that far:
+  zeros are handed over, which the game's player takes as silence, also as the header of a song. From then on that file
+  gets 0.1 s of tries per read instead of 3 s, until 8 reads in a row work: with the 3 s each time, music and voices both
+  bad kept the drive busy and every load behind them waited.
+At most 10 tries in 3.3 s, then one a second. Measured with files locked for real: 7 reads a second at worst, 1-2 in play.
 Videos are not read here (movie_player.cpp has its own thread).
-Tests: SH_DVD_DELAY_MS=35:SH_VOICE makes only those files slow; SH_DVD_LOG=2 lists the reads, 3 with the guest callers.
+Tests: SH_DVD_DELAY_MS=35:SH_VOICE makes only those files slow (35:SH_VOICE:12, only the first read after 12 s); SH_DVD_LOG=2 lists the reads, 3 with the guest callers.
 Mod folders are gone over once (ModRead): file replacements, the menu's list, Gecko codes and texture packs share the list.
   4598-texture pack: 570 ms of the start before, about 150 now.
 ```

@@ -222,18 +222,21 @@ std::chrono::steady_clock::time_point g_poll_last{};
 // once it is through: right after the next FIFO chunk (poll_events_owed), at most 100 ms late.
 void pump_window_events() { SDL_PumpEvents(); }
 
-void lock_gfx_pumping(std::unique_lock<std::mutex>& lk) {
-    while (!lk.try_lock()) {
-        SDL_PumpEvents();
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-}
-
 // While Windows moves or resizes the window it keeps the thread: the watchdog must not take that for a hang.
 struct WindowPhase {
     const int before = g_render_phase.exchange(3, std::memory_order_relaxed);
     ~WindowPhase() { g_render_phase.store(before, std::memory_order_relaxed); }
 };
+
+void lock_gfx_pumping(std::unique_lock<std::mutex>& lk) {
+    while (!lk.try_lock()) {
+        {
+            WindowPhase phase;
+            SDL_PumpEvents();
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+}
 
 void poll_events() {
     std::unique_lock lk(gfx_mutex(), std::try_to_lock);

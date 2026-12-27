@@ -738,7 +738,7 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
     const auto keep_responsive = [&] {
         const auto now = std::chrono::steady_clock::now();
         if (now - last_present > std::chrono::milliseconds(200) && now - last_poll > std::chrono::milliseconds(200)) {
-            g_render_phase.store(3, std::memory_order_relaxed);
+            g_render_phase.store(1, std::memory_order_relaxed);  // it may wait for the present thread
             poll_events();
             last_poll = std::chrono::steady_clock::now();
         }

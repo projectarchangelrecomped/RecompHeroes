@@ -10,6 +10,7 @@ extern "C" bool aurora_gpu_time_force;  // gfx/common.cpp
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -787,17 +788,91 @@ void lose_device(std::string_view why) noexcept {
   lose_device(g_deviceGeneration.load(std::memory_order_acquire), why);
 }
 
+// One pace for every reason to make the device again, so that none can do it in a loop (each time the game stops for
+// 0.1-0.4 s and its textures are decoded again): at once the first time, then no sooner than 2, 10, 30, 60 and 300 s after
+// the one before, until 3 minutes go by with nothing wrong. With the device dead nothing is seen meanwhile: 60 s at most.
+// That is 4 times in 60 s: a draw that hangs the GPU each time must not reach the 5 resets at which Windows stops the PC.
+// A device that does not start is tried again after 1, 2, 4... 30 s.
+namespace {
+struct RestorePace {
+  using Clock = std::chrono::steady_clock;
+  using seconds = std::chrono::seconds;
+  std::mutex mutex;
+  Clock::time_point last{}, retry{}, trouble{};
+  uint32_t repeats = 0;  // times it was made again in this run of trouble
+  uint32_t failed = 0;   // tries in a row that made none
+  bool running = false, told = false;
+
+  void note_trouble(Clock::time_point now) {
+    if (now - trouble > std::chrono::minutes(3))
+      repeats = 0;
+    trouble = now;
+  }
+  seconds wait() const {
+    constexpr std::array kWaits{seconds(0), seconds(2), seconds(10), seconds(30), seconds(60), seconds(300)};
+    return kWaits[std::min<size_t>(repeats, kWaits.size() - 1)];
+  }
+};
+RestorePace g_pace;
+} // namespace
+
+bool remake_device(std::string_view why, bool stuck) noexcept {
+  {
+    std::lock_guard lock{g_pace.mutex};
+    if (g_pace.running || device_lost())
+      return false;
+    const auto now = RestorePace::Clock::now();
+    g_pace.note_trouble(now);
+    // `stuck` was seen over some seconds: one made since then is not what is stuck.
+    if (now < g_pace.last + (stuck ? RestorePace::seconds(6) : g_pace.wait()))
+      return false;
+  }
+  lose_device(why);
+  return true;
+}
+
+uint32_t begin_restore() noexcept {
+  std::lock_guard lock{g_pace.mutex};
+  const auto now = RestorePace::Clock::now();
+  if (now < g_pace.retry)
+    return 0;
+  if (g_pace.failed == 0) {
+    g_pace.note_trouble(now);
+    const auto next = g_pace.last + std::min(g_pace.wait(), RestorePace::seconds(60));
+    if (now < next) {
+      if (!std::exchange(g_pace.told, true))
+        Log.warn("Graphics device lost again: made anew in {} s",
+                 std::chrono::duration_cast<RestorePace::seconds>(next - now).count() + 1);
+      return 0;
+    }
+  }
+  g_pace.running = true;
+  return g_pace.failed + 1;
+}
+
+void end_restore(bool made) noexcept {
+  std::lock_guard lock{g_pace.mutex};
+  const auto now = RestorePace::Clock::now();
+  g_pace.running = g_pace.told = false;
+  if (made) {
+    g_pace.last = now;
+    g_pace.failed = 0;
+    ++g_pace.repeats;
+  } else {
+    g_pace.retry = now + RestorePace::seconds(std::min(1u << std::min(g_pace.failed, 5u), 30u));
+    ++g_pace.failed;
+  }
+}
+
 uint32_t error_count() noexcept { return g_errorCount.load(std::memory_order_relaxed); }
 
 // The GPU refuses a frame that uses an object gone bad (one made with no memory left), so nothing is
 // seen while it is in use: after 2 s of only refused frames the device is made again, and all its
 // objects with it. Also after a shorter run of them: what a refused frame uploaded (textures, models)
-// never got there, and would be missing from then on. If that does not cure it, each try waits twice as
-// long as the one before.
+// never got there, and would be missing from then on. remake_device sets the pace.
 void note_frame(bool refused) noexcept {
   using Clock = std::chrono::steady_clock;
-  static Clock::time_point s_since{}, s_next{};
-  static std::chrono::seconds s_wait{3};
+  static Clock::time_point s_since{};
   static bool s_refusing = false, s_missing = false;
   static uint32_t s_generation = 0;
   if (const uint32_t generation = g_deviceGeneration.load(std::memory_order_acquire); generation != s_generation) {
@@ -813,15 +888,10 @@ void note_frame(bool refused) noexcept {
   }
   s_refusing = refused;
   s_missing = true;
-  if ((refused && now - s_since < std::chrono::seconds(2)) || now < s_next) {
+  if (refused && now - s_since < std::chrono::seconds(2)) {
     return;
   }
-  if (now - s_next > std::chrono::minutes(5)) {
-    s_wait = std::chrono::seconds(3);
-  }
-  s_next = now + s_wait;
-  s_wait = std::min<std::chrono::seconds>(s_wait * 2, std::chrono::minutes(5));
-  lose_device(refused ? "every frame refused for 2 s" : "frames were refused: what they uploaded is missing");
+  remake_device(refused ? "every frame refused for 2 s" : "frames were refused: what they uploaded is missing");
 }
 
 static void release_surface_locked() noexcept {

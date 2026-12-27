@@ -552,6 +552,7 @@ std::mutex g_card_io;                   // serializes writes of the .raw file
 // The file at g_card_path is the card this session started from, or one it wrote. If not, and one is there when it saves
 // (it could not be read, its drive was not there yet), that one is set aside. Guarded by g_card_io once the game runs.
 bool g_card_ours = false;
+bool g_card_read = false;  // what that file has is in g_card
 
 enum class CardRead { Done, NoFile, Failed };
 
@@ -563,14 +564,17 @@ CardRead CardTryRead() {
     if (!f)
         return CardRead::Failed;
     std::vector<uint8_t> card(kCardSize, 0xFF);
-    std::fread(card.data(), 1, kCardSize, f);
+    // One cut short, or a bigger card of another program, is used but not written over.
+    const bool whole = std::fread(card.data(), 1, kCardSize, f) == kCardSize && std::fgetc(f) == EOF;
     const bool ok = std::ferror(f) == 0;
     std::fclose(f);
     if (!ok)
         return CardRead::Failed;
     g_card = std::move(card);
-    g_card_ours = true;
-    Log("memory card A: %s", plat::Utf8(g_card_path).c_str());
+    g_card_read = true;
+    g_card_ours = whole;
+    Log("memory card A: %s%s", plat::Utf8(g_card_path).c_str(),
+        whole ? "" : " (no mide lo que una tarjeta: se usa, y al guardar queda aparte)");
     return CardRead::Done;
 }
 
@@ -592,7 +596,7 @@ void CardReadFile() {
 void CardLookAgain() {
     static uint64_t s_next = 0;
     const uint64_t now = TimebaseNow();
-    if (g_card_ver != 0 || g_card_ours || g_card_path.empty() || now < s_next)
+    if (g_card_ver != 0 || g_card_read || g_card_path.empty() || now < s_next)
         return;
     s_next = now + kTimebaseHz;
     CardTryRead();
@@ -660,9 +664,12 @@ void CardMarkDirty() {
     g_card_last_write = TimebaseNow();
 }
 
+// The game is not in the middle of writing: a block may be erased and not written yet.
+bool CardWhole(uint64_t now) { return now - g_card_last_write >= kTimebaseHz / 4; }
+
 void CardSaveIfIdle(uint64_t now) {
     if (g_card_ver == g_card_saved.load(std::memory_order_acquire) || g_card_path.empty() ||
-        now - g_card_last_write < kTimebaseHz / 4 || now < g_card_next_try)
+        !CardWhole(now) || now < g_card_next_try)
         return;
     g_card_next_try = now + kTimebaseHz * 2;  // at most one save each 2 s; a failed one retries
     RunBackground("guardar tarjeta", [snapshot = g_card, ver = g_card_ver] { CardWriteFile(snapshot, ver); });
@@ -1007,8 +1014,9 @@ uint16_t HostPadButtons(uint32_t port) {
 
 void SetMemoryCardPath(const std::filesystem::path& path) { g_card_path = path; }
 
-void MemoryCardFlush() {
-    if (g_card_ver != g_card_saved.load(std::memory_order_acquire) && !g_card_path.empty() && !g_card.empty())
+void MemoryCardFlush(bool only_whole) {
+    if (g_card_ver != g_card_saved.load(std::memory_order_acquire) && !g_card_path.empty() && !g_card.empty() &&
+        (!only_whole || CardWhole(TimebaseNow())))
         CardWriteFile(g_card, g_card_ver);  // the latest: an older save finishing later is skipped
     std::lock_guard lk(g_card_io);  // wait for a background write still in flight
 }
@@ -1080,8 +1088,11 @@ void DevicesUpdate(uint64_t now) {
             ++g_retraces_skipped;
         }
         VideoRetraceTick();
-        if (dol_platform_available() && dol_platform_should_quit()) {
-            MemoryCardFlush();
+        static uint64_t s_quit = 0;  // asked to: a save under way is let finish
+        if (dol_platform_available() && dol_platform_should_quit() && s_quit == 0)
+            s_quit = now;
+        if (s_quit != 0 && (CardWhole(now) || g_card_ver == 0 || now - s_quit > kTimebaseHz * 5)) {
+            MemoryCardFlush(true);
             ClearCachesOnExit();
             plat::ExitNow(0);
         }

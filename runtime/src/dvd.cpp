@@ -20,6 +20,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <sstream>
+#include <utility>
 #include <vector>
 
 #include "platform.h"
@@ -455,9 +457,28 @@ std::string GuestChain() {
 // Drive thread. Without dst nothing is kept: it only tells whether the files can be read.
 bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
     static uint8_t s_unused[0x10000];
-    // SH_DVD_DELAY_MS=<n>[:<name>] (tests): a slow card / disc, every read (of the files whose name has that) takes n ms more.
-    static const char* const s_delay = std::getenv("SH_DVD_DELAY_MS");
-    static const char* const s_delay_name = s_delay ? std::strchr(s_delay, ':') : nullptr;
+    // SH_DVD_DELAY_MS=<n>[:<name>[:<second>]] (tests): a slow card / disc, every read (of the files whose name has that)
+    // takes n ms more; with a second, only the first one after it.
+    struct Delay {
+        int ms = 0;
+        std::string name;
+        double from = -1.0;
+    };
+    static Delay s_delay = [] {
+        Delay d;
+        if (const char* e = std::getenv("SH_DVD_DELAY_MS")) {
+            std::istringstream in{e};
+            std::string ms, from;
+            std::getline(in, ms, ':');
+            std::getline(in, d.name, ':');
+            std::getline(in, from);
+            d.ms = std::atoi(ms.c_str());
+            if (!from.empty())
+                d.from = PerfSeconds() + std::atof(from.c_str());
+        }
+        return d;
+    }();
+    bool started = false;  // something of another file is read already
     while (length) {
         auto it = std::upper_bound(g_files.begin(), g_files.end(), offset,
                                    [](uint64_t o, const DiscFile& f) { return o < f.offset; });
@@ -488,15 +509,29 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
 #ifndef _WIN32
 #define _fseeki64 fseeko
 #endif
-        if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0)
-            return ReadFailed(file);
-        const double t_seek = PerfSeconds();
-        errno = 0;
-        if (std::fread(dst ? dst : s_unused, 1, n, fp) != n)
-            return ReadFailed(file);
+        double t_seek = t0;
+        bool ok = fp && _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) == 0;
+        if (ok) {
+            t_seek = PerfSeconds();
+            errno = 0;
+            ok = std::fread(dst ? dst : s_unused, 1, n, fp) == n;
+        }
+        if (!ok) {
+            ReadFailed(file);
+            // Reads are rounded up to 32 bytes, and most files have the next one that close: it is not what the game asked for.
+            if (!started || length >= 32)
+                return false;
+            if (dst)
+                std::memset(dst, 0, length);
+            return true;
+        }
+        started = true;
         const double t_read = PerfSeconds();
-        if (s_delay && (!s_delay_name || plat::Utf8(file->path.filename()).find(s_delay_name + 1) != std::string::npos))
-            std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(s_delay)));
+        if (s_delay.ms && file->name.find(s_delay.name) != std::string::npos && PerfSeconds() >= s_delay.from) {
+            if (s_delay.from >= 0.0)
+                s_delay.from = 1e30;
+            std::this_thread::sleep_for(std::chrono::milliseconds(s_delay.ms));
+        }
         if (dst && file->special_bank && g_settings.chao_voices)
             WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
@@ -525,6 +560,9 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
 // Notas: docs/notas_codigo.md#dvd-drive
 // A read that fails is tried again until it works or the game breaks it: a disk that comes back goes on where it was. The
 // game only hears of it after kPatience, and shows its disc error screen until the drive is well again (DvdLost).
+// Music and voices are read as they play: with the rest of the disc well, one that cannot be read comes as silence after
+// kPatience, and almost at once from then on until it can. The game loses that sound; it would stay at its error screen for
+// good.
 constexpr std::chrono::milliseconds kInstant{1}, kFirstPause{10}, kLongestPause{1000};
 constexpr double kPatience = 3.0;  // seconds
 struct {
@@ -541,29 +579,61 @@ struct {
 } g_drive;
 
 bool TryRead(uint8_t* out) {
+    g_bad_file = nullptr;
     try {
         return Read(g_drive.offset, out, g_drive.length);  // not written while it reads
     } catch (const std::exception&) {  // no memory
-        g_bad_file = nullptr;
         g_bad_errno = ENOMEM;
         return false;
     }
 }
 
+bool IsSound(const DiscFile& file) { return file.name.ends_with(".adx") || file.name.ends_with(".afs"); }
+
+// Opened anew: what was read before a disk went may still be in memory.
+bool DiscWell() {
+    FILE* fp = g_files.empty() ? nullptr : plat::Fopen(g_files.front().path, "rb");
+    if (!fp)
+        return false;
+    const bool ok = std::fgetc(fp) != EOF;
+    std::fclose(fp);
+    return ok;
+}
+
 void DriveThread(void*) {
+    constexpr double kSilentPatience = 0.1;
+    std::map<const DiscFile*, int> silent;  // the sounds that could not be read: good reads since
     std::unique_lock lock(g_drive.mutex);
     for (;;) {
         g_drive.change.wait(lock, [] { return g_drive.busy; });
         const double t0 = PerfSeconds();
         unsigned tries = 0, next_log = 1;
+        const DiscFile* bad = nullptr;
         for (auto pause = kFirstPause; !g_drive.cancel; pause = std::min(pause * 2, kLongestPause)) {
             uint8_t* const out = g_drive.lost ? nullptr : g_drive.out;
             lock.unlock();
-            const bool ok = TryRead(out);
-            const char* const name = g_bad_file ? g_bad_file->name.c_str() : "?";
-            if (ok && tries) {
+            bool ok = TryRead(out);
+            if (!ok)
+                bad = g_bad_file;
+            const char* const name = bad ? bad->name.c_str() : "?";
+            if (!ok && bad && IsSound(*bad) &&
+                PerfSeconds() - t0 > (silent.contains(bad) ? kSilentPatience : kPatience) && DiscWell()) {
+                if (silent.insert_or_assign(bad, 0).second)
+                    Log("dvd: %s no se puede leer: el juego sigue sin ese sonido", name);
+                if (out)
+                    std::memset(out, 0, g_drive.length);
+                ok = true;
+            } else if (ok && !silent.empty()) {
+                const auto it = std::ranges::find_if(silent, [](const auto& s) {
+                    return g_drive.offset >= s.first->offset && g_drive.offset < s.first->offset + s.first->size;
+                });
+                if (it != silent.end() && ++it->second >= 8) {
+                    Log("dvd: %s ya se lee", it->first->name.c_str());
+                    silent.erase(it);
+                }
+            } else if (ok && tries) {
                 Log("dvd: %s ya se lee (%u intentos fallidos, %.1f s)", name, tries, PerfSeconds() - t0);
-            } else if (!ok && ++tries == next_log) {
+            } else if (!ok && ++tries == next_log && !silent.contains(bad)) {
                 next_log *= 10;
                 Log("dvd: no se puede leer %s: %s (intento %u, se sigue probando)", name,
                     g_bad_errno ? std::strerror(g_bad_errno) : "es mas corto que en el disco", tries);

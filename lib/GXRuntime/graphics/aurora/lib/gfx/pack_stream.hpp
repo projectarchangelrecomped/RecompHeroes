@@ -31,7 +31,7 @@ struct Finished {
 };
 
 void initialize(LoadFn load) noexcept;
-void shutdown() noexcept;
+void shutdown(bool forRestore) noexcept;  // forRestore: another device follows, what the game holds is still known
 
 // Files are identified by the id of their registration (never reused).
 Lookup request(uint64_t id, const FilePtr& file) noexcept;   // being drawn: goes first
@@ -39,6 +39,7 @@ void prefetch(uint64_t id, const FilePtr& file) noexcept;    // the game has jus
 void release(uint64_t id) noexcept;                          // the game has destroyed that texture
 void forget(uint64_t id) noexcept;                           // unregistered
 void forget_all() noexcept;
+void note_shortage() noexcept;  // no video memory for a texture of the game: the packs give some back
 
 // Once per game frame, render thread. `finished`: requested files that are now ready.
 // `evicted`: textures dropped: the game no longer has them, to stay inside the video memory budget, or replaced.

@@ -1203,7 +1203,7 @@ namespace aurora::gfx::texture_replacement {
 void initialize() noexcept { pack_stream::initialize(&load_file_replacement); }
 
 void shutdown(bool forRestore) noexcept {
-  pack_stream::shutdown();
+  pack_stream::shutdown(forRestore);
   if (forRestore) {  // the images stay registered; their textures go with the device
     std::lock_guard lk(s_registryMutex);
     s_cacheByKey.clear();

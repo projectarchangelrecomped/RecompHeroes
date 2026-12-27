@@ -644,12 +644,10 @@ static bool not_presented(const char* why) noexcept {
 // the menu's are uploaded again from memory as they are drawn, its pipelines come from the disk cache.
 bool restore_device() noexcept {
   using Clock = std::chrono::steady_clock;
-  static Clock::time_point s_next{};
-  static uint32_t s_tries = 0;
-  const auto start = Clock::now();
-  if (start < s_next)
+  const uint32_t tries = webgpu::begin_restore();
+  if (tries == 0)
     return false;
-  ++s_tries;
+  const auto start = Clock::now();
   gfx::render_worker::synchronize();
 #ifdef AURORA_ENABLE_RMLUI
   rmlui::shutdown();
@@ -676,19 +674,17 @@ bool restore_device() noexcept {
     gfx::render_worker::synchronize();
     // Errors that come every time are no reason to stay without a picture: from the 4th try on they are let
     // through, and if they do spoil it note_frame() sees that.
-    if ((webgpu::error_count() != errors && s_tries <= 3) || fail != 0)
+    if ((webgpu::error_count() != errors && tries <= 3) || fail != 0)
       webgpu::lose_device("its first objects could not be made");
   }
-  const auto end = Clock::now();
-  s_next = end + std::chrono::seconds(1);
+  webgpu::end_restore(!webgpu::device_lost());
   if (webgpu::device_lost()) {
-    if ((s_tries & (s_tries - 1u)) == 0u)
-      Log.error("No graphics device yet (try {})", s_tries);
+    if ((tries & (tries - 1u)) == 0u)
+      Log.error("No graphics device yet (try {})", tries);
     return false;
   }
   Log.warn("Graphics device made again in {} ms (try {})",
-           std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count(), s_tries);
-  s_tries = 0;
+           std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count(), tries);
   return true;
 }
 #else
@@ -710,6 +706,12 @@ bool begin_frame() noexcept {
       return not_presented("window hidden");
     }
     if (!g_surface) {
+      static std::chrono::steady_clock::time_point s_next{};  // one that fails is not made on every frame
+      const auto now = std::chrono::steady_clock::now();
+      if (now < s_next) {
+        return not_presented("no surface");
+      }
+      s_next = now + std::chrono::milliseconds(100);
       webgpu::refresh_surface();
       if (webgpu::device_lost()) {
         return not_presented("graphics device lost");
@@ -816,14 +818,24 @@ void end_frame() noexcept {
     // each frame drawing everything refills by one: draws skipped for good (a pipeline that never
     // compiles) show frames with holes, instead of one present every 121 frames (frozen picture
     // while the game and its sound go on, when the budget was reset after each shown frame).
+    // No more than 2 s either: at 5 FPS 120 frames are 24 s.
     static int s_heldFrames = 0;
+    static double s_heldSecs = 0.0;
+    static auto s_heldLast = std::chrono::steady_clock::now();
+    const auto heldNow = std::chrono::steady_clock::now();
+    const double heldStep = std::min(std::chrono::duration<double>(heldNow - s_heldLast).count(), 0.5);
+    s_heldLast = heldNow;
     static DebugWindow s_holdTest{"SH_HOLD_TEST"};
     const bool skipped = gfx::take_skipped_draws() != 0 || s_holdTest.active();
-    if (!skipped && s_heldFrames > 0)
-      --s_heldFrames;
-    const bool hold = skipped && s_heldFrames < 120;
-    if (hold)
+    if (!skipped) {
+      s_heldFrames = std::max(s_heldFrames - 1, 0);
+      s_heldSecs = std::max(s_heldSecs - heldStep, 0.0);
+    }
+    const bool hold = skipped && s_heldFrames < 120 && s_heldSecs < 2.0;
+    if (hold) {
       ++s_heldFrames;
+      s_heldSecs += heldStep;
+    }
     // SH_SUBMIT_THREAD: el Submit y el Present van al hilo de envío y el worker sigue con los passes
     // del siguiente present. Antes de pedir la textura del swapchain, el present anterior tiene que
     // estar enviado y presentado; así además los WriteBuffer de aquí abajo (resample, ImGui) quedan
@@ -1078,7 +1090,7 @@ AuroraInfo aurora_initialize(int argc, char* argv[], const AuroraConfig* config)
 void aurora_shutdown() { aurora::shutdown(); }
 const AuroraEvent* aurora_update() { return aurora::update(); }
 bool aurora_graphics_lost() { return aurora::webgpu::device_lost(); }
-void aurora_lose_graphics(const char* why) { aurora::webgpu::lose_device(why); }
+bool aurora_lose_graphics(const char* why, bool stuck) { return aurora::webgpu::remake_device(why, stuck); }
 bool aurora_restore_graphics() { return aurora::restore_device(); }
 bool aurora_begin_frame() { return aurora::begin_frame(); }
 void aurora_picture_status(unsigned long long* presented, const char** not_presented) {

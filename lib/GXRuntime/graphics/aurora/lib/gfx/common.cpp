@@ -812,9 +812,9 @@ static void close_upload_chunk(FramePacket& frame) {
 // larger) when it does not fit. Returns the offset, or UINT64_MAX if no buffer could be made.
 // A load's 7-9 MB past the region take 2-3 chunks instead of one buffer per texture; Dawn frees
 // each once the GPU has read it.
-static std::atomic<uint64_t> g_uploadFailures{0};
-uint64_t texture_upload_failures() noexcept { return g_uploadFailures.load(std::memory_order_relaxed); }
-void note_texture_failure() noexcept { g_uploadFailures.fetch_add(1, std::memory_order_relaxed); }
+static thread_local uint64_t g_uploadFailures = 0;  // the caller asks about its own, not those of the pack threads
+uint64_t texture_upload_failures() noexcept { return g_uploadFailures; }
+void note_texture_failure() noexcept { ++g_uploadFailures; }
 
 static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
   constexpr uint64_t ChunkSize = 4u << 20;
@@ -848,7 +848,7 @@ static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
       static std::atomic<uint32_t> s_dropped{0};
       if (const uint32_t n = s_dropped.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1u)) == 0u)
         Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped ({} so far)", chunkSize, n);
-      g_uploadFailures.fetch_add(1, std::memory_order_relaxed);
+      note_texture_failure();
       return UINT64_MAX;
     }
     frame.uploadChunk = std::move(buffer);
@@ -1946,9 +1946,13 @@ bool frame_slot_free() noexcept {
   if (g_frameSlots.free_count() >= (two ? 2u : 3u) && g_stagingSlots.free_count() >= 2)
     return true;
   // The caller waits by asking again, and a staging buffer only comes back when Dawn's events are
-  // processed: with nothing else queued nobody did, and the picture stopped for good.
-  if (render_worker::is_idle())
+  // processed: with nothing else queued nobody did, and the picture stopped for good. Once each ms: it asks every 0.3 ms.
+  static std::atomic<int64_t> s_asked{0};
+  const int64_t now = std::chrono::duration_cast<std::chrono::microseconds>(PresentClock::now().time_since_epoch()).count();
+  if (now - s_asked.load(std::memory_order_relaxed) >= 1000 && render_worker::is_idle()) {
+    s_asked.store(now, std::memory_order_relaxed);
     enqueue_process_events();
+  }
   return false;
 }
 ClipRect current_scissor() noexcept { return g_cachedScissor; }

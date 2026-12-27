@@ -108,6 +108,7 @@ public:
   bool write_display_list(std::span<const std::uint8_t> bytes,
                           AuroraRenderSink* sink = nullptr);
   std::size_t pending_fifo_size() const { return fifo_buffer_.size(); }
+  void drop_pending_fifo() { fifo_buffer_.clear(); }
 
   bool replay_fifo(std::span<const std::uint8_t> bytes,
                    AuroraRenderSink* sink = nullptr);

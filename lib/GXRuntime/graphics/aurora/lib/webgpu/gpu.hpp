@@ -80,6 +80,11 @@ void surface_lost() noexcept;
 // be used again and no frame begins until aurora::restore_device has made another. Any thread.
 bool device_lost() noexcept;
 void lose_device(std::string_view why) noexcept;
+// The device works but the picture does not come out: it is made again, unless it is too soon after the last time (false).
+// `stuck`: a thread waits for it without end, so it is given up at once.
+bool remake_device(std::string_view why, bool stuck = false) noexcept;
+uint32_t begin_restore() noexcept;  // number of the try, from 1; 0: not yet
+void end_restore(bool made) noexcept;
 uint32_t error_count() noexcept;           // errors the device has reported so far
 void note_frame(bool refused) noexcept;    // after each submit, on its thread
 void resize_swapchain(uint32_t width, uint32_t height, uint32_t nativeWidth, uint32_t nativeHeight, bool force = false);

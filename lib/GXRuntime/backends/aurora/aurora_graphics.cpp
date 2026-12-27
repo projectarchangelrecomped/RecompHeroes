@@ -530,7 +530,14 @@ void aurora_backend_present_impl(void) {
             gx_aurora::g_frames_drawn.fetch_add(1, std::memory_order_relaxed);
         s_planned = planned;
     }
-    gx_aurora::g_shadow_frontend_failed = false;  // the next frame starts at a command
+    // The next frame starts at a command. A damaged one can pass for a long one that waits for its end: it would swallow
+    // the frames that follow.
+    gx_aurora::g_shadow_frontend_failed = false;
+    if (const size_t left = gx_aurora::g_shadow_frontend.pending_fifo_size(); left != 0u) {
+        gx_aurora::note_gx_problem({"unfinished command at the end of the frame", 0xFFu, static_cast<u32>(left), 0u, 0u, 0u, true},
+                                   nullptr);
+        gx_aurora::g_shadow_frontend.drop_pending_fifo();
+    }
     if (gx_aurora::g_gx_core_enabled) {
         static int s_cutscene_diag = -1;
         if (s_cutscene_diag < 0)

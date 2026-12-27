@@ -104,7 +104,7 @@ void BindContextToCurrentFiber(uint32_t guest_context);
 
 // ---- devices.cpp ----
 void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesInit
-void MemoryCardFlush();  // write pending card changes now (exit)
+void MemoryCardFlush(bool only_whole = false);  // write pending card changes now (exit); only_whole: not half a save
 bool MenuEastIsBack();  // button_icons.cpp: the menus' pad (player 1's, else player 2's) has Back on East
 bool MenuEastIsBackForPort(uint32_t port);  // button_icons.cpp: the pad on port has Back on East in the menus (Xbox / PS)
 bool PauseMenuControls();  // pause_options.cpp: the pause menu is up (one call per pad latch)

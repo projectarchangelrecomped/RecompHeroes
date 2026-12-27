@@ -488,7 +488,8 @@ void uploader() {
 void start_locked() {
   if (!s_threads.empty() || s_stop)
     return;
-  s_budget = s_fullBudget = video_memory_budget();
+  if (s_fullBudget == 0)  // else another device was lost: what was learnt of its memory still holds
+    s_budget = s_fullBudget = video_memory_budget();
   const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
   const unsigned workers = std::clamp(cores / 3u, 1u, 6u);
   Log.info("texture packs: {} threads, {} MB of video memory", workers, s_budget >> 20);
@@ -562,7 +563,7 @@ void initialize(LoadFn load) noexcept {
   s_stop = false;
 }
 
-void shutdown() noexcept {
+void shutdown(bool forRestore) noexcept {
   std::vector<std::thread> threads;
   {
     std::lock_guard lk{s_mutex};
@@ -580,12 +581,26 @@ void shutdown() noexcept {
   s_ahead.clear();
   s_decoded.clear();
   s_finished.clear();
-  s_use.clear();
   s_replaced.clear();
   s_decodedBytes = s_residentBytes = s_recentBytes = 0;
   s_busy = 0;
   s_burst = {};
-  s_pressure = false;
+  s_pressure = forRestore && s_budget < s_fullBudget;
+  if (!forRestore) {
+    s_use.clear();
+    s_budget = s_fullBudget = 0;
+  }
+}
+
+void note_shortage() noexcept {
+  std::lock_guard lk{s_mutex};
+  static uint64_t s_next = 0;
+  if (s_items.empty() || s_seq < s_next)
+    return;
+  s_next = s_seq + 60;  // frame() has dropped some by then
+  s_pressure = true;
+  s_budgetGrows = s_seq + kRetryFrames;
+  s_budget = std::max<uint64_t>(std::min(s_budget, s_residentBytes) / 4 * 3, 128u << 20);
 }
 
 Lookup request(uint64_t id, const FilePtr& file) noexcept {

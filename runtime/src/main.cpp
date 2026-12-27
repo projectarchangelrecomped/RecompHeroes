@@ -48,6 +48,7 @@ extern "C" {
 #include <fstream>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef __linux__
 #include <sys/prctl.h>
@@ -56,7 +57,7 @@ extern "C" {
 extern "C" void aurora_vsync_mode_init(int mode);  // gpu.cpp: vsync off = immediate, fast = mailbox
 extern "C" void dol_aurora_render_status(unsigned long long* beat, int* phase);  // aurora_gx_thread.cpp
 extern "C" void dol_aurora_picture_status(unsigned long long* drawn, unsigned long long* presented, const char** why);
-extern "C" void aurora_lose_graphics(const char* why);
+extern "C" bool aurora_lose_graphics(const char* why, bool stuck);
 extern "C" unsigned long dol_aurora_render_tid();
 extern "C" unsigned long dol_aurora_game_tid();
 extern "C" unsigned long dol_aurora_present_tid();
@@ -249,6 +250,27 @@ void OnTerminate() {
 // with no crash log): log what the render thread was doing and where the game thread is, and how
 // long it took if it comes back.
 #ifdef _WIN32
+// Walks a suspended thread's stack with the unwind tables; faulting reads end the walk.
+// Notas: docs/notas_codigo.md#main-stack-sampler
+static void SampleStack(CONTEXT ctx, DWORD64* pcs, int max) {
+    __try {
+        for (int n = 0; n < max && ctx.Rip != 0; ++n) {
+            pcs[n] = ctx.Rip;
+            DWORD64 base = 0;
+            PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &base, nullptr);
+            if (fe == nullptr) {  // leaf: return address on top of the stack
+                ctx.Rip = *reinterpret_cast<const DWORD64*>(ctx.Rsp);
+                ctx.Rsp += 8;
+            } else {
+                void* hd = nullptr;
+                DWORD64 ef = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, fe, &ctx, &hd, &ef, nullptr);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 // Hang watchdog: the render thread's stack (suspended a moment), symbols from the pdb.
 void LogThreadStack(unsigned long tid, const char* tag = "render", bool ours_only = false) {
     HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
@@ -259,24 +281,12 @@ void LogThreadStack(unsigned long tid, const char* tag = "render", bool ours_onl
         SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         return SymInitialize(proc, nullptr, TRUE) != FALSE;
     }();
-    DWORD64 pcs[40];
-    int n = 0;
+    DWORD64 pcs[40]{};
     if (SuspendThread(th) != (DWORD)-1) {
         CONTEXT ctx{};
         ctx.ContextFlags = CONTEXT_FULL;
-        if (GetThreadContext(th, &ctx)) {
-            STACKFRAME64 f{};
-            f.AddrPC.Offset = ctx.Rip;
-            f.AddrPC.Mode = AddrModeFlat;
-            f.AddrFrame.Offset = ctx.Rbp;
-            f.AddrFrame.Mode = AddrModeFlat;
-            f.AddrStack.Offset = ctx.Rsp;
-            f.AddrStack.Mode = AddrModeFlat;
-            while (n < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, th, &f, &ctx, nullptr,
-                                         SymFunctionTableAccess64, SymGetModuleBase64, nullptr) &&
-                   f.AddrPC.Offset != 0)
-                pcs[n++] = f.AddrPC.Offset;
-        }
+        if (GetThreadContext(th, &ctx))
+            SampleStack(ctx, pcs, 40);  // no memory asked for: the thread may hold the heap's lock
         ResumeThread(th);  // before any logging: the log may need a lock the thread holds
     }
     CloseHandle(th);
@@ -285,7 +295,7 @@ void LogThreadStack(unsigned long tid, const char* tag = "render", bool ours_onl
     std::vector<std::string> lines;
     bool ours = false;
     const HMODULE exe = GetModuleHandleW(nullptr);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < 40 && pcs[i] != 0; i++) {
         sym->SizeOfStruct = sizeof(SYMBOL_INFO);
         sym->MaxNameLen = 255;
         DWORD64 disp = 0;
@@ -311,27 +321,6 @@ void LogThreadStack(unsigned long tid, const char* tag = "render", bool ours_onl
 #ifdef SH_PGO_GEN
 extern "C" int __llvm_profile_write_file(void);
 #endif
-
-// Walks a suspended thread's stack with the unwind tables; faulting reads end the walk.
-// Notas: docs/notas_codigo.md#main-stack-sampler
-static void SampleStack(CONTEXT ctx, DWORD64* pcs, int max) {
-    __try {
-        for (int n = 0; n < max && ctx.Rip != 0; ++n) {
-            pcs[n] = ctx.Rip;
-            DWORD64 base = 0;
-            PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &base, nullptr);
-            if (fe == nullptr) {  // leaf: return address on top of the stack
-                ctx.Rip = *reinterpret_cast<const DWORD64*>(ctx.Rsp);
-                ctx.Rsp += 8;
-            } else {
-                void* hd = nullptr;
-                DWORD64 ef = 0;
-                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, fe, &ctx, &hd, &ef, nullptr);
-            }
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-}
 
 // SH_PROF="start:secs[:game|worker|present]": sampling profiler. From start (s after launch) for secs,
 // every ms the render (or game, render worker, present) thread is suspended and its stack walked;
@@ -467,15 +456,18 @@ struct PictureWatch {
     const char* what;
     unsigned long long last = 0;
     unsigned long long game = 0;  // game frames when `last` changed
+    unsigned long long game_look = 0;
     std::chrono::steady_clock::time_point since{};
     bool told = false;
-    unsigned looks = 0, next_try = kTry;  // Remake: looks, one each 0.5 s, without one (a sleeping PC takes none)
+    // Remake: looks, one each 0.5 s, without one though the game goes on or `stuck` (a sleeping PC takes none)
+    unsigned looks = 0, next_try = kTry;
     static constexpr unsigned kTry = 12;
 
-    void Check(unsigned long long count, unsigned long long beat, const char* why) {
+    void Check(unsigned long long count, unsigned long long beat, const char* why, bool stuck) {
         const auto now = std::chrono::steady_clock::now();
         const double secs = std::chrono::duration<double>(now - since).count();
-        ++looks;
+        if (beat != std::exchange(game_look, beat) || stuck)
+            ++looks;
         if (why && std::strncmp(why, "window", 6) == 0) {  // minimized, covered: nothing to show, so nothing is missing
             last = count, game = beat, since = now, told = false, looks = 0, next_try = kTry;
         } else if (count != last || since == std::chrono::steady_clock::time_point{}) {
@@ -494,8 +486,8 @@ struct PictureWatch {
     void Remake(unsigned long long beat, bool stuck) {
         if (looks < next_try || (beat - game < 60 && !stuck))
             return;
-        next_try *= 2;
-        aurora_lose_graphics(stuck ? "the render thread is stuck" : "no new picture in the window");
+        if (aurora_lose_graphics(stuck ? "the render thread is stuck" : "no new picture in the window", stuck))
+            next_try *= 2;
     }
 };
 
@@ -516,13 +508,13 @@ void StartHangWatchdog() {
                 const char* why = nullptr;
                 dol_aurora_picture_status(&n_drawn, &n_shown, &why);
                 const unsigned long long game = g_game_beat.load(std::memory_order_relaxed);
-                shown.Check(n_shown, game, why);
                 static unsigned long long s_beat = 0;
                 static unsigned s_still = 0;  // looks with the render thread at the same piece of work
                 s_still = beat != 0 && beat == s_beat && (phase == 1 || phase == 2) ? s_still + 1 : 0;
                 s_beat = beat;
+                shown.Check(n_shown, game, why, s_still != 0);
                 shown.Remake(game, s_still >= PictureWatch::kTry);
-                drawn.Check(n_drawn, game, why);
+                drawn.Check(n_drawn, game, why, false);
             }
             const auto now = Clock::now();
             const double secs = std::chrono::duration<double>(now - since).count();
@@ -703,7 +695,7 @@ void Fatal(const char* fmt, ...) {
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     Log("FATAL: %s", buf);
-    MemoryCardFlush();  // a save of the last seconds may not be on the disk yet
+    MemoryCardFlush(true);  // a save of the last seconds may not be on the disk yet
     // Tests: SH_NO_ERRORBOX=1, no box (it takes the focus and waits for a click); the log has the line.
     if (std::getenv("SH_NO_ERRORBOX") == nullptr)
         plat::ErrorBox("HeroesRecomp", buf);

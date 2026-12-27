@@ -138,9 +138,11 @@ const AuroraEvent* aurora_update();
 void aurora_picture_status(unsigned long long* presented, const char** not_presented);
 // The graphics device was lost (driver restarted or updated, GPU reset). No frame begins until
 // aurora_restore_graphics, on the window's thread with no frame open, has made another one with
-// everything on it; false while it could not (tried once a second at most).
+// everything on it; false while it could not, or it is too soon after the last time.
 bool aurora_graphics_lost();
-void aurora_lose_graphics(const char* why);  // gives the device up for lost: it is made again. Any thread
+// No picture comes out though the device is not lost: it is made again, unless too soon after the last time (false).
+// `stuck`: the window's thread waits for it without end. Any thread.
+bool aurora_lose_graphics(const char* why, bool stuck);
 bool aurora_restore_graphics();
 bool aurora_begin_frame();
 // Frame interpolation: the next begin_frame is an in-between present (may skip an empty ImGui frame).

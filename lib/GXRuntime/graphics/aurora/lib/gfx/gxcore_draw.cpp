@@ -348,7 +348,38 @@ absl::flat_hash_map<uint32_t, AddrSlot> g_textureAddrKey;
 // Cached game textures waiting for their texture pack file (its registration id).
 absl::flat_hash_map<uint64_t, std::vector<TextureKey>> g_packWaiting;
 
+// Textures there was no video memory for: not decoded again until `retry` (4 frames, doubling up to ~10 s), and after one
+// that fails no other is tried in the same frame. Each draw decoded them again otherwise.
+struct TextureFail {
+  uint64_t retry = 0;
+  uint32_t wait = 2;
+};
+absl::flat_hash_map<TextureKey, TextureFail> g_textureFails;
+uint64_t g_textureFailSeq = UINT64_MAX;  // game frame of the last one
+bool texture_waits(const TextureKey& key) {
+  if (g_textureFails.empty())
+    return false;
+  const auto it = g_textureFails.find(key);
+  return it != g_textureFails.end() && (g_texSeq < it->second.retry || g_texSeq == g_textureFailSeq);
+}
+void note_texture_fail(const TextureKey& key) {
+  if (g_textureFails.size() >= 4096u)
+    g_textureFails.clear();
+  TextureFail& f = g_textureFails[key];
+  f.wait = std::min(f.wait * 2u, 600u);
+  f.retry = g_texSeq + f.wait;
+  g_textureFailSeq = g_texSeq;
+  g_texPool.clear();  // kept for others to come: memory now
+  pack_stream::note_shortage();
+}
+void note_texture_fits(const TextureKey& key) {
+  if (!g_textureFails.empty() && g_textureFails.erase(key) != 0)
+    for (auto& [other, f] : g_textureFails)
+      f.retry = 0;  // there is room again
+}
+
 void clear_texture_cache() {
+  g_textureFails.clear();
   for (HdAtlasSlot& s : g_hdAtlas)
     s = {};
   g_texPool.clear();
@@ -1031,6 +1062,10 @@ void copy_efb_to_texture(const gxc::EfbCopyCommand& cmd) {
 
   auto it = g_efbCopyTextures.find(cmd.dest_address);
   if (it == g_efbCopyTextures.end() || !it->second) {
+    static uint64_t s_retry = 0;  // no memory for one: half a second without asking again, on every copy
+    if (g_texSeq < s_retry) {
+      return;
+    }
     TextureHandle handle;
     if (gfx::tex_copy_conv::needs_conversion(fmt)) {
       handle = gfx::new_conv_texture(dstWidth, dstHeight, fmt, "GXCore Copy Conv");
@@ -1038,6 +1073,7 @@ void copy_efb_to_texture(const gxc::EfbCopyCommand& cmd) {
       handle = gfx::new_render_texture(dstWidth, dstHeight, GX_TF_RGBA8,
                                        "GXCore Copy");
     }
+    s_retry = handle ? 0 : g_texSeq + 30;
     it = g_efbCopyTextures.insert_or_assign(cmd.dest_address, handle).first;
   }
   if (!it->second) {
@@ -1778,6 +1814,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         it->second->lastUse.store(g_texSeq, std::memory_order_relaxed);
       return it->second;
     }
+    if (texture_waits(key))
+      return TextureHandle{};
     // New content for this identity: evict any prior entry cached at the same
     // guest address (its buffer was overwritten) to keep the cache bounded.
     const uint32_t addr_slot = address | (smooth ? 1u : bleed ? 2u : gen_mips ? 4u : 0u);  // addresses are aligned
@@ -1986,6 +2024,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                                     : nullptr;
         if (cells != nullptr && ncells == kHdAtlasGrid * kHdAtlasGrid && hd_atlas_upload(decoded, cells, key, handle))
           ;  // kept atlas texture, changed cells only
+        else if (texture_upload_failures() != upload_fails0)
+          ;  // no memory for it: nor for another one as large
         else if ((handle = take_recycled(up_w, up_h, mips))) {
           write_texture(*handle, ArrayRef<uint8_t>{decoded.data(), decoded.size()});
           ++g_texRecycled;
@@ -2039,14 +2079,14 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     }
     if (texture_upload_failures() != upload_fails0) {
       // Its upload was dropped (no GPU memory, logged): not drawn (a recycled texture still holds
-      // other content, a new one nothing) and not cached; the texture goes back to the pool and the
-      // next frame decodes and uploads it again (a new texture each frame added to the shortage).
-      retire_texture(std::move(handle));
+      // other content, a new one nothing) and not cached; it is decoded and uploaded again later.
+      note_texture_fail(key);
       return TextureHandle{};
     }
     if (handle)
       handle->lastUse.store(g_texSeq, std::memory_order_relaxed);
     g_textureCache.emplace(key, handle);
+    note_texture_fits(key);
     if (pack_pending != 0u)
       g_packWaiting[pack_pending].push_back(key);
     g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
