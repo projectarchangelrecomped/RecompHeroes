@@ -312,7 +312,8 @@ DrawData freeze() noexcept {
       }
       if (it->second.view) {
         cmd.TextureId = reinterpret_cast<ImTextureID>(it->second.view.Get());
-      } else {
+      } else {  // no video memory for it: nothing drawn, but the backend binds the texture all the same
+        cmd.TextureId = ImGui::GetIO().Fonts->TexID;
         cmd.ElemCount = 0;
       }
     }

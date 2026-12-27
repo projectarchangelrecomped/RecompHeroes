@@ -9,7 +9,7 @@
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
 
-bool g_ppc_patch_on[4] = {};
+bool g_ppc_patch_on[6] = {};
 
 namespace sh {
 namespace {

@@ -37,6 +37,7 @@ struct DrawData {
   // Constantes VS en storage (g_vsStorageMode): uniformRange.offset es múltiplo de
   // sizeof(VertexShaderConstants) y el draw las elige con firstInstance = offset / ese tamaño.
   bool vsStorage = false;
+  bool world = false;  // the 3D picture: not the HUD, menus, texts nor subtitles (post_aa)
 };
 
 // Bump when generate_wgsl output or the DrawData/vertex layout changes: the

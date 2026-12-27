@@ -2420,6 +2420,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       .vCached = geomCached,
       .iCached = geomCached,
       .vsStorage = vsStorage,
+      .world = !plan.ui_2d && !plan.flat_text,
   };
   push_draw_command(drawData);
   if (g_capture != nullptr)

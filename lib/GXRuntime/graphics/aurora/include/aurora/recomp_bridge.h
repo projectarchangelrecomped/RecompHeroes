@@ -12,6 +12,7 @@ extern "C" struct AuroraRecompMenu {
   bool* model_shine;
   bool* texture_smooth;
   unsigned* anisotropy;
+  int* antialiasing;          // 0 off, 1 FXAA, 2 SMAA
   int* video_format;          // 16:9: videos 0 4:3 (original), 1 16:9 (stretched), 2 10:7 (own aspect)
   bool* show_fps;
   bool* fullscreen;
@@ -61,6 +62,7 @@ extern "C" struct AuroraRecompMenu {
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
   bool* skip_ending_credits;   // Otros: START skips the ending videos and credits
   bool* nitpick_team_blast_homing;  // Otros: Homing Attack can target Team Blast capsules
+  bool* keep_bgm_team_blast;  // Otros: Team Blasts do not cut the music with their song (runtime japanese.cpp)
   bool* menu_keep_bgm;  // Otros: music in Options and Save Files, as the PC release (runtime menu_bgm.cpp)
   bool* nitpick_team_blast_gate;  // Otros: formation gates do nothing during a Team Blast (no softlock)
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible

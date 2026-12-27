@@ -130,9 +130,32 @@ static void InJapanese(PPCContext& ctx, uint8_t* base, Fn fn) {
     ppc_st8(base, mode + sh::kVoiceLanguage, own);
 }
 
-// fn_80098730: starts a Team Blast, with the team's song.
+// The game's team object.
+constexpr uint32_t kNextTeamState = 0x150u;  // the state it is about to enter, -1 = none
+constexpr uint32_t kStateTeamBlast = 9u;
+
+// config/recomp.ini [patch]: the two calls a Team Blast's song needs.
+constexpr int kPatchNoBlastSong = 4;     // at the start: plays it, which mutes the music
+constexpr int kPatchNoMusicReturn = 5;   // at the end: brings the music back
+
+static bool TeamBlastIsStarting(uint32_t team) {
+    return sh::Read32(team + kNextTeamState) == kStateTeamBlast;
+}
+
+// Both calls or neither: one without the other leaves the stage without its music.
+static void SkipTeamBlastSong(bool skip) {
+    g_ppc_patch_on[kPatchNoBlastSong] = skip;
+    g_ppc_patch_on[kPatchNoMusicReturn] = skip;
+}
+
+// fn_80098730: the team enters its next state, if it has one waiting. Runs every frame.
+// Others > Modifiers keep_bgm_team_blast: no Team Blast song, so whatever was playing (stage, invincibility) goes on.
+// The option is read at the start only: a Team Blast ends the way it started, whatever the menu says by then.
 PPC_EXTERN_FUNC(sub_80098730_orig);
 void wrap_fn_80098730(PPCContext& ctx, uint8_t* base) {
+    const uint32_t team = uint32_t(ctx.r[3]);  // the game function's first argument
+    if (TeamBlastIsStarting(team))
+        SkipTeamBlastSong(sh::g_settings.keep_bgm_team_blast);
     const bool wanted = sh::g_mod_voices || sh::g_settings.jp_voices, mod_song = wanted && sh::DvdFromMod(sh::kSong);
     sh::g_song_japanese = sh::g_mod_voices || (wanted && !mod_song);
     if (sh::g_song_japanese && !mod_song)

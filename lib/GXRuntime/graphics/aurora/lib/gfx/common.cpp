@@ -14,6 +14,7 @@
 #include "../rmlui/pipeline.hpp"
 #endif
 #include "pipeline_cache.hpp"
+#include "post_aa.hpp"
 #include "render_worker.hpp"
 #include "tex_copy_conv.hpp"
 #include "tex_palette_conv.hpp"
@@ -32,6 +33,7 @@ bool aurora_gpu_time_force = false;
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <ranges>
@@ -269,6 +271,9 @@ struct RenderPass {
   bool observable = false;
   bool captureDepthSnapshot = false;
   bool sealed = false;
+  uint32_t worldEnd = 0;  // commands up to its last 3D draw (DrawData::world)
+  post_aa::Mode postAa = post_aa::Mode::Off;  // its first draw smooths what the EFB has
+  bool postAaOff = false;  // the frame was recorded with it off: its textures can go
   std::vector<tex_palette_conv::ConvRequest> paletteConvs;
 };
 
@@ -331,6 +336,7 @@ static uint64_t g_nextFrameId = 1;
 static render_worker::FrameSlotPool g_frameSlots{FrameSlotCount};
 static render_worker::FrameSlotPool g_stagingSlots{StagingBufferCount};
 static u32 g_currentRenderPass = UINT32_MAX;
+static bool g_efbHasWorld = false;  // 3D drawn on the EFB since it was cleared
 static bool g_inOffscreen = false;
 static std::optional<RenderPass> g_suspendedEfbPass;
 static Viewport g_suspendedEfbViewport;
@@ -1089,6 +1095,7 @@ static void clear_outside_4x3(uint32_t msaaSamples) {
     });
   }
 }
+extern "C" void aurora_set_post_aa(int mode) { post_aa::set_mode(mode); }  // 0 off, 1 FXAA, 2 SMAA
 extern "C" void aurora_set_clear_outside_4x3(bool on) { g_clearOutside4x3.store(on, std::memory_order_relaxed); }
 
 void resolve_pass(TextureHandle texture, ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
@@ -1132,6 +1139,8 @@ void resolve_pass(TextureHandle texture, ClipRect rect, bool clearColor, bool cl
   newPass.commands = take_command_list(g_passCommandPeak);
   current_render_passes().emplace_back(std::move(newPass));
   ++g_currentRenderPass;
+  if (clearColor && !g_inOffscreen)
+    g_efbHasWorld = false;
 
   if (!newPass.clearColor && (clearColor || clearAlpha)) {
     // If we're only clearing color _or_ alpha, perform a clear draw
@@ -1335,6 +1344,11 @@ template <>
 void push_draw_command(gxcore::DrawData data) {
   push_draw_command(
       ShaderDrawCommand{.type = ShaderType::GXCore, .gxcore = data});
+  if (data.world && !g_inOffscreen && g_currentRenderPass != UINT32_MAX) {
+    auto& pass = current_render_passes()[g_currentRenderPass];
+    pass.worldEnd = static_cast<uint32_t>(pass.commands.size());
+    g_efbHasWorld = true;
+  }
 }
 
 template <>
@@ -1598,6 +1612,7 @@ void shutdown(bool forRestore) {
   depth_peek::shutdown();
   tex_copy_conv::shutdown();
   tex_palette_conv::shutdown();
+  post_aa::shutdown();
   texture_replacement::shutdown(forRestore);
   gx::shutdown();
   if (forRestore) {  // at exit these are left to the process
@@ -1780,6 +1795,7 @@ bool begin_frame() {
   g_drawCallCount = 0;
   g_mergedDrawCallCount = 0;
   g_suspendedEfbPass.reset();
+  g_efbHasWorld = false;
 
   current_render_passes().emplace_back();
   auto& pass = current_render_passes()[0];
@@ -1810,6 +1826,47 @@ bool begin_frame() {
 static bool grow_recording_staging(size_t region, uint64_t need);
 static bool staging_overflow(const ByteBuffer& target, size_t length, size_t alignment);
 
+// Antialiasing (post_aa): the frame's last EFB pass is split after its last 3D draw. The second pass starts with the
+// smoothed picture and goes on with the HUD and the texts, which stay as sharp as they are.
+static void split_for_post_aa(FramePacket& frame) {
+  const auto mode = post_aa::mode();
+  auto& world = frame.renderPasses[g_currentRenderPass];
+  world.postAaOff = mode == post_aa::Mode::Off;
+  if (mode == post_aa::Mode::Off || !g_efbHasWorld)
+    return;
+  RenderPass rest{
+      .label = pass_label("EFB 2D"),
+      .colorView = world.colorView,
+      .resolveView = world.resolveView,
+      .depthStencilView = world.depthStencilView,
+      .copySourceTexture = world.copySourceTexture,
+      .copySourceView = world.copySourceView,
+      .copySourceDepthView = world.copySourceDepthView,
+      .targetSize = world.targetSize,
+      .msaaSamples = world.msaaSamples,
+      .clearColor = false,
+      .clearDepth = false,
+      .hasDepth = world.hasDepth,
+      .hasStencil = world.hasStencil,
+      .postAa = mode,
+  };
+  const auto begin = world.commands.begin();
+  const auto split = begin + world.worldEnd;
+  rest.commands = take_command_list(world.commands.size() - world.worldEnd + 2u);
+  for (const auto type : {CommandType::SetViewport, CommandType::SetScissor}) {
+    const auto last = std::find_if(std::make_reverse_iterator(split), world.commands.rend(),
+                                   [type](const Command& c) { return c.type == type; });
+    if (last != world.commands.rend())
+      rest.commands.push_back(*last);
+  }
+  rest.commands.insert(rest.commands.end(), split, world.commands.end());
+  world.commands.erase(split, world.commands.end());
+  world.observable = true;
+  enqueue_pass(frame, g_recordingFrameSlot, g_currentRenderPass);
+  frame.renderPasses.emplace_back(std::move(rest));
+  ++g_currentRenderPass;
+}
+
 void finish() {
   ZoneScoped;
   if (g_recordingFrame == nullptr) {
@@ -1822,6 +1879,7 @@ void finish() {
     // the region if the frame filled it: appending past the mapped region aborted.
     if (!staging_overflow(frame.uniforms, gx::MaxUniformSize, 0))
       frame.uniforms.append_zeroes(gx::MaxUniformSize);
+    split_for_post_aa(frame);
     auto& pass = frame.renderPasses[g_currentRenderPass];
     pass.observable = true;
     pass.captureDepthSnapshot = true;
@@ -2162,8 +2220,15 @@ static void render(wgpu::CommandEncoder& cmd, FramePacket& frame, RenderPass& pa
       .timestampWrites = webgpu::gpu_prof::pass_writes(label),
   };
 
+  const post_aa::Target aaTarget{passInfo.copySourceTexture, passInfo.targetSize, passInfo.msaaSamples};
+  if (passInfo.postAaOff)
+    post_aa::release();
+  const bool smooth = passInfo.postAa != post_aa::Mode::Off && post_aa::prepare(cmd, passInfo.postAa, aaTarget);
+
   ++g_enc.passes;
   auto pass = cmd.BeginRenderPass(&renderPassDescriptor);
+  if (smooth)
+    post_aa::apply(pass, passInfo.postAa, aaTarget);
   render_pass(pass, frame, passInfo);
   pass.End();
 

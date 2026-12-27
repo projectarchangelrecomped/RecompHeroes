@@ -229,6 +229,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                         {T("Original (4x, solo suelo)"), T("No"), "2x", "4x", "6x", "8x", "12x", "16x"}, 0, 0, 1});
   }
   {
+    auto [g, s] = integer(m.antialiasing);
+    gfx.opts.push_back({T("Antialiasing"),
+                        T("Suaviza los dientes de sierra de los personajes y del escenario; el HUD de las fases no cambia. FXAA: apenas pide GPU, pero la imagen queda algo más borrosa. SMAA: más nítido, pide un poco más de GPU. No: como el juego original."),
+                        Kind::Choice, g, s, {T("No"), "FXAA", "SMAA"}, 0, 0, 1});
+  }
+  {
     auto [g, s] = toggle(m.model_shine);
     gfx.opts.push_back({T("Brillo de los modelos"),
                         T("Reflejos de entorno en los personajes jugables, como en la consola. El escenario, los anillos "
@@ -468,6 +474,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
     add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120 %)"),
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
+    add(modifiers, m.keep_bgm_team_blast, T("No cortar la música con el Team Blast"),
+        T("En el juego original, cada Team Blast corta la música y pone su propia canción. Activado: la música que esté sonando sigue y la canción del Team Blast no suena. Desactivado: como el juego original."));
     add(better, m.two_player_60, T("2 jugadores a 60 FPS"),
         T("En el modo 2 jugadores, el juego original baja a 30 fotogramas por segundo. Esta opción activa los 60 FPS en ese modo."));
     add(better, m.steady_speed, T("Velocidad constante con PC lento"),
@@ -518,7 +526,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     const Section secs[] = {
         {T("Arreglos"), T("Fallos y descuidos del juego original, corregidos."), &fixes},
         {T("Mejoras"), T("Cosas que el juego original no tenía."), &better},
-        {T("Modificadores"), T("Cambios en las fases: movimientos y velocidad."), &modifiers},
+        {T("Modificadores"), T("Cambios en las fases: movimientos, velocidad y música."), &modifiers},
         {T("Comodidad"), T("Cambios varios respecto al juego original: menús, animaciones, comportamientos, etc."), &comfort},
         {T("Opciones JP del disco"), T("Partes de la versión japonesa que vienen en el disco."), &japanese},
         {T("Trucos"), T("Cada truco funciona solo con su opción activada."), &cheats},

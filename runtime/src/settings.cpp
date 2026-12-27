@@ -31,6 +31,7 @@ void aurora_set_fps_overlay(bool enabled);
 void dol_aurora_set_frame_rate(int hz);
 void aurora_set_side_bars(float fraction);
 void aurora_set_clear_outside_4x3(bool on);
+void aurora_set_post_aa(int mode);
 void aurora_set_logo_counter(const volatile std::uint32_t* counter);
 void aurora_set_fullscreen(bool enabled);
 void aurora_enable_vsync(bool enabled);
@@ -122,6 +123,8 @@ const char kDefaultIni[] =
     "; vsync: on = vsync clasico; off = sin vsync (tearing, para FreeSync/G-Sync);\n"
     ";   fast = sin bloqueo y sin tearing, la imagen mas reciente en cada refresco\n"
     "vsync = fast\n"
+    "; antialiasing: suaviza los bordes del 3D, no el HUD: off, fxaa (mas ligero) o smaa (mas nitido)\n"
+    "antialiasing = off\n"
     "; msaa: 1 o 4 (WebGPU no admite otros; 2 y 8 se toman como 4)\n"
     "msaa = 1\n"
     "; renderer: auto, d3d12, d3d11 (experimental) o vulkan (experimental); se aplica al reiniciar\n"
@@ -207,6 +210,8 @@ const char kDefaultIni[] =
     "steady_speed = false\n"
     "; rumble_strength: fuerza de la vibracion del mando 0-100 (0 = sin vibracion; el juego la pide si esta activada en sus Opciones)\n"
     "rumble_strength = 100\n"
+    "; keep_bgm_team_blast: el Team Blast no corta la musica ni pone su cancion\n"
+    "keep_bgm_team_blast = false\n"
     "; menu_keep_bgm: musica en Opciones y Archivos de guardado, como en la version de PC\n"
     "menu_keep_bgm = false\n"
     "; retroachievements: RetroAchievements: inicia sesion, cuenta logros y muestra avisos\n"
@@ -245,6 +250,7 @@ std::string Trim(std::string s) {
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
 constexpr std::string_view kMetalShine[] = {"off", "full", "half"};
+constexpr std::string_view kAntialiasing[] = {"off", "fxaa", "smaa"};
 constexpr std::string_view kMouseModes[] = {"off", "buttons", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
@@ -482,6 +488,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.steady_speed = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
         s.rumble_strength = std::clamp(std::atoi(it->second.c_str()), 0, 100);
+    if (auto it = kv.find("keep_bgm_team_blast"); it != kv.end())
+        s.keep_bgm_team_blast = ParseBool(it->second);
     if (auto it = kv.find("menu_keep_bgm"); it != kv.end())
         s.menu_keep_bgm = ParseBool(it->second);
     if (auto it = kv.find("pad_led"); it != kv.end())
@@ -543,6 +551,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         const std::string& v = it->second;
         s.renderer = v == "d3d12" ? 2 : v == "d3d11" ? 1 : v == "vulkan" ? 4 : 0;
     }
+    if (auto it = kv.find("antialiasing"); it != kv.end())
+        s.antialiasing = int(std::find(std::begin(kAntialiasing), std::end(kAntialiasing), it->second) - kAntialiasing) % int(std::size(kAntialiasing));
     if (auto it = kv.find("msaa"); it != kv.end()) {
         const int m = std::atoi(it->second.c_str());
         s.msaa = m > 1 ? 4u : 1u;  // WebGPU: sampleCount 1 o 4 (8 abortaba Dawn Vulkan, #32)
@@ -604,6 +614,7 @@ void SettingsSave() {
         {"show_fps", s.show_fps ? "true" : "false"},
         {"frame_rate", std::to_string(s.frame_rate)},
         {"vsync", std::array<const char*, 3>{"on", "off", "fast"}[std::clamp(s.vsync, 0, 2)]},
+        {"antialiasing", std::string(kAntialiasing[std::clamp(s.antialiasing, 0, int(std::size(kAntialiasing)) - 1)])},
         {"msaa", s.msaa > 1 ? "4" : "1"},
         {"volume", std::to_string(s.volume)},
         {"music_volume", std::to_string(s.music_volume)},
@@ -644,6 +655,7 @@ void SettingsSave() {
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
         {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
+        {"keep_bgm_team_blast", s.keep_bgm_team_blast ? "true" : "false"},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
         {"retroachievements", s.retroachievements ? "true" : "false"},
         {"ach_popup", std::to_string(s.ach_popup)},
@@ -757,6 +769,7 @@ void SettingsApplyRenderer() {
         ++gxruntime::gxcore::g_texture_replace_generation;  // drop cached decodes
     }
     gxruntime::gxcore::g_texture_anisotropy = g_settings.anisotropy;
+    aurora_set_post_aa(g_settings.antialiasing);
     aurora_set_fps_overlay(g_settings.show_fps && !g_cheat_hide_ui);  // F10 keeps it hidden
     ApplyFrameRate(true);
     static AuroraRecompMenu menu{};
@@ -770,6 +783,7 @@ void SettingsApplyRenderer() {
             .model_shine = &g_settings.model_shine,
             .texture_smooth = &g_settings.texture_smooth,
             .anisotropy = &g_settings.anisotropy,
+            .antialiasing = &g_settings.antialiasing,
             .video_format = &g_settings.video_format,
             .show_fps = &g_settings.show_fps,
             .fullscreen = &g_settings.fullscreen,
@@ -819,6 +833,7 @@ void SettingsApplyRenderer() {
             .pause_modern = &g_settings.pause_modern,
             .skip_ending_credits = &g_settings.skip_ending_credits,
             .nitpick_team_blast_homing = &g_settings.nitpick_team_blast_homing,
+            .keep_bgm_team_blast = &g_settings.keep_bgm_team_blast,
             .menu_keep_bgm = &g_settings.menu_keep_bgm,
             .nitpick_team_blast_gate = &g_settings.nitpick_team_blast_gate,
             .chao_voices = &g_settings.chao_voices,

@@ -202,6 +202,7 @@ struct Settings {
     int renderer = 0;             // 0 auto, 2 D3D12, 1 D3D11, 4 Vulkan
     bool texture_smooth = true;   // bilinear/trilinear instead of point sampling
     unsigned anisotropy = 8;
+    int antialiasing = 0;         // over the finished 3D picture: 0 off, 1 FXAA, 2 SMAA
     unsigned msaa = 1;
     int hud_filter = 1;           // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x
     bool model_shine = true;      // environment-map shine on the playable characters
@@ -262,6 +263,7 @@ struct Settings {
     bool jp_logo = false;    // title logo
     bool jp_voices = false;  // short voices and Team Chaotix's Team Blast song
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
+    bool keep_bgm_team_blast = false;  // Team Blasts do not cut the music with their song (japanese.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
     bool cheat_rings999 = false, cheat_maxlevel = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,
