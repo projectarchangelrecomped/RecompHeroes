@@ -83,7 +83,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Display:** aspect ratio, full screen, V-Sync, video format, 4:3 menus, frame rate and FPS counter.
 - **Graphics:** internal resolution (native or a multiple of 640×480), texture and anisotropic filtering, model shine and renderer.
 - **Interface:** HUD mode, HD font, subtitle background and size, HUD filtering.
-- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
+- **Controls:** button icon style (GameCube / Xbox / PlayStation / Switch), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
@@ -142,6 +142,8 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 Full screen: <img src="docs/img/buttons/kb_f11.png" height="24" alt="F11"> or <img src="docs/img/buttons/kb_alt.png" height="24" alt="Alt"> + <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter">.
 
 Default layout: the GameCube buttons go by position on your controller. Change any of them in **PC Settings > Controls**.
+
+Choosing **Switch** for the button icons also changes the default controller mapping: A is East, B is South, the game's X and Y actions are on R and L, Z is on X, and the game's L and R are ZL and ZR. Remaps made in Controls still take precedence.
 
 ## FAQ
 

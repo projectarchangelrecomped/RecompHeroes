@@ -61,11 +61,13 @@ mallocs search from the head, so the game's own memory is used first; big RwMall
 
 ```
 Controller button icons: the game's GameCube button art (identified by texture content hash)
-can be swapped for Xbox- or PlayStation-style prompts. Icons are drawn procedurally here (plain
+can be swapped for Xbox-, PlayStation- or Switch-style prompts. Icons are drawn procedurally here (plain
 circles, letters and geometric symbols) at 4x the texture size, so they stay sharp.
 
 The pad mapping is positional (aurora pad.cpp): south = A, west = B, east = X, north = Y. A prompt
-for a GameCube button therefore shows the face button the player actually presses.
+for a GameCube button therefore shows the face button the player actually presses. The Switch
+style uses its preset mapping instead (A East, B South, the game's X and Y on R and L, Z North),
+so its prompts name the button that performs the action.
 
 Windows draws with GDI+ (Segoe UI letters); Linux with a small anti-aliased rasterizer here
 (signed distances per pixel) and Liberation Sans Bold from SonicHeroes.pak through ImGui's

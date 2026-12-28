@@ -221,7 +221,7 @@ struct Settings {
     int subtitle_bg = 0;          // 0 none, 1 translucent, 2 black
     int subtitle_size = 100;      // percent, 50..100
     // Controls
-    int button_style = 0;         // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation
+    int button_style = 0;         // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch
     std::string directinput = "auto";  // Windows pads via DirectInput: auto / on / off
     int deadzone_left = -1;       // percent 0..50 (radial); -1 original
     int deadzone_right = -1;

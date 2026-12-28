@@ -81,6 +81,7 @@ u32 g_pad[kN];      // native input per action (pad actions only)
 int g_key[kN];      // SDL scancode per action, PAD_KEY_INVALID none
 int g_mouse[kN];    // PAD_KEY_MOUSE_* / PAD_KEY_WHEEL_* per action, PAD_KEY_INVALID none
 bool g_padCustom = false, g_keyCustom = false, g_mouseCustom = false;
+int g_style = 0;  // Botones setting: 4 is the Nintendo Switch preset
 bool g_loaded = false;
 int g_mode = PAD_PC_MOUSE_OFF;  // which mouse is loaded
 std::string g_padIni, g_keyIni, g_mouseIni;  // what was last loaded / saved
@@ -104,6 +105,24 @@ void pad_defaults(u32 out[kN]) {
   PADGetDefaultButtonMappingForIndex(0, m);
   for (int i = 0; i < kN; ++i) {
     out[i] = kNone;
+    if (g_style == 4) {  // Switch by its letters: A East, B South, X North, Y West
+      switch (kActions[i].btn) {
+      case PAD_BUTTON_A: out[i] = SDL_GAMEPAD_BUTTON_EAST; break;
+      case PAD_BUTTON_B: out[i] = SDL_GAMEPAD_BUTTON_SOUTH; break;
+      case PAD_BUTTON_X: out[i] = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER; break;
+      case PAD_BUTTON_Y: out[i] = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER; break;
+      case PAD_TRIGGER_Z: out[i] = SDL_GAMEPAD_BUTTON_NORTH; break;
+      case PAD_TRIGGER_L: out[i] = PAD_NATIVE_TRIGGER_LEFT; break;
+      case PAD_TRIGGER_R: out[i] = PAD_NATIVE_TRIGGER_RIGHT; break;
+      case PAD_BUTTON_START: out[i] = SDL_GAMEPAD_BUTTON_START; break;
+      case PAD_BUTTON_UP: out[i] = SDL_GAMEPAD_BUTTON_DPAD_UP; break;
+      case PAD_BUTTON_DOWN: out[i] = SDL_GAMEPAD_BUTTON_DPAD_DOWN; break;
+      case PAD_BUTTON_LEFT: out[i] = SDL_GAMEPAD_BUTTON_DPAD_LEFT; break;
+      case PAD_BUTTON_RIGHT: out[i] = SDL_GAMEPAD_BUTTON_DPAD_RIGHT; break;
+      default: break;
+      }
+      continue;
+    }
     for (const auto& b : m)
       if (pad_action(i) && b.padButton == kActions[i].btn)
         out[i] = b.nativeButton;
@@ -272,7 +291,7 @@ void apply_bindings() {
 // Into aurora: the controller mapping for every controller, the keyboard and the mouse on their port.
 void apply() {
   std::lock_guard lock{aurora::input::g_GameControllersMutex};
-  if (g_padCustom) {
+  if (g_padCustom || g_style == 4) {
     PADButtonMapping m[PAD_BUTTON_COUNT];
     int n = 0;
     for (int i = 0; i < kN && n < PAD_BUTTON_COUNT; ++i)
@@ -545,6 +564,8 @@ float capped(ImDrawList* dl, const char* blank, const std::string& label, ImU32 
 }
 
 float pad_icon(ImDrawList* dl, int style, u32 native, ImVec2 c, float h, float a, bool measure = false) {
+  if (style == 4)
+    style = 5;  // the PC menu's Switch style uses pad_prompt's Switch art
   const char* n = pad_prompt::pad_art(style, native);
   const float k = style == 1 && native == SDL_GAMEPAD_BUTTON_WEST ? 0.8f : 1.f;
   const Tex& t = image(n);
@@ -554,6 +575,8 @@ float pad_icon(ImDrawList* dl, int style, u32 native, ImVec2 c, float h, float a
 
 // The stick a movement / camera row is on (fixed on the controller).
 float stick_icon(ImDrawList* dl, int style, int action, ImVec2 c, float h, float a) {
+  if (style == 4)
+    style = 5;
   const bool left = kActions[action].axis <= PAD_AXIS_LEFT_Y_NEG;
   const char* n = pad_prompt::stick_axis(style, left);
   return art(dl, n, c, h, a, false);
@@ -599,6 +622,19 @@ float keyboard_icons(ImDrawList* dl, int action, ImVec2 c, float h, float room, 
 }  // namespace ctl
 
 extern "C" void aurora_controls_apply(const AuroraRecompMenu* menu) { ctl::load_menu(*menu); }
+
+// The Botones setting picked the Switch look: its preset is the controller default when Controles
+// has no remap of its own. A remap is left exactly as the player made it.
+extern "C" void aurora_controls_set_style(int style) {
+  if (ctl::g_style == style)
+    return;
+  ctl::g_style = style;
+  if (!ctl::g_loaded)
+    return;
+  if (!ctl::g_padCustom)
+    ctl::pad_defaults(ctl::g_pad);
+  ctl::apply();
+}
 
 // Again after the game's PADInit (it resets the keyboard bindings).
 extern "C" void aurora_controls_reapply() {

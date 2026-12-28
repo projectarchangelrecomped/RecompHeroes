@@ -303,9 +303,9 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   if (m.button_style != nullptr) {
     auto [g, s] = integer(m.button_style);
     pads.opts.push_back({T("Iconos de botones"),
-                       T("Cambia el estilo de los botones entre Xbox, PlayStation o GameCube. Automático: según el "
-                       "mando conectado."),
-                       Kind::Choice, g, s, {T("Automático"), "GameCube", "Xbox", "PlayStation"}, 0, 0, 1});
+                       T("Cambia el estilo de los botones entre Xbox, PlayStation, GameCube o Switch. Automático: "
+                       "según el mando conectado."),
+                       Kind::Choice, g, s, {T("Automático"), "GameCube", "Xbox", "PlayStation", "Switch"}, 0, 0, 1});
   }
   if (m.deadzone_left != nullptr && m.deadzone_right != nullptr) {
     // A slider: its left end is Original (-1: aurora's own, 24 % per axis), then a radial dead zone
@@ -1232,13 +1232,14 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
 }
 
 // ---- Button prompts: the last device used, in the button_style setting's look ----
-// style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation. Positional pad mapping (aurora pad.cpp):
-// south = A, west = B (back, as in the game's menus), east = X, north = Y (help).
+// style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch. The pad mapping follows the
+// controller setting (aurora pad.cpp): Xbox / PS / GameCube positional, Switch A east, B south,
+// X on R, Y on L, Z on north.
 int prompt_style(const AuroraRecompMenu& m) {
   if (!g_pad)
     return 0;
   const int s = m.button_style != nullptr ? *m.button_style : 0;
-  if (s >= 1 && s <= 3)
+  if (s >= 1 && s <= 4)
     return s;
   switch (PADGetControllerTypeForIndex(0)) {
   case PAD_TYPE_XBOX360:
@@ -1256,6 +1257,7 @@ int prompt_style(const AuroraRecompMenu& m) {
 
 const char* shoulder_label(int style, bool right) {
   switch (style) {
+  case 4: return right ? "ZR" : "ZL";
   case 3: return right ? "R1" : "L1";
   case 2: return right ? "RB" : "LB";
   case 1: return right ? "R" : "L";
@@ -1280,7 +1282,11 @@ float face_icon(ImDrawList* dl, ImVec2 c, float r, int style, bool help, ImU32 c
   if (measure)
     return r * 2.f;
   dl->AddCircle(c, r, col, 48, th);
-  if (style == 3) {
+  if (style == 4) {
+    const char* l = help ? "L" : "B";
+    const float k = r / 11.f;
+    text(dl, ImVec2(c.x - text_w(l, k) * 0.5f, c.y - mid_off(k)), k, col, l, false);
+  } else if (style == 3) {
     if (help) {
       const float a = r * 0.52f;
       dl->AddTriangle(ImVec2(c.x, c.y - a), ImVec2(c.x + a * 0.95f, c.y + a * 0.62f),
@@ -1329,16 +1335,18 @@ void text_ol(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const char* s, ImU32 
 
 // Button prompt art (our own PNGs in menu/buttons/): 0 left shoulder, 1 right shoulder, 2 help
 // (north face button), 3 back (west face button), by prompt style (0 keyboard, 1 GameCube, 2 Xbox,
-// 3 PlayStation).
+// 3 PlayStation, 4 Switch).
 const char* btn_name(int style, int which) {
-  static const char* const kNames[4][4] = {
+  static const char* const kNames[5][4] = {
       // The menu's own keys (Q, E, I, Esc): the same key caps as the HUD (key_prompt::art).
       {"btn_kb_hud_q", "btn_kb_hud_e", "btn_kb_hud_i", "btn_kb_hud_esc"},
       {"btn_gc_l", "btn_gc_r", "btn_gc_y", "btn_gc_b"},
       {"btn_xb_lb", "btn_xb_rb", "btn_xb_y", "btn_xb_x"},
       {"btn_ps_l1", "btn_ps_r1", "btn_ps_triangle", "btn_ps_square"},
+      // Switch follows the controller setting: game L / R are ZL / ZR, Y is L, B is B.
+      {"btn_sw_zl", "btn_sw_zr", "btn_sw_l", "btn_sw_b"},
   };
-  return kNames[std::clamp(style, 0, 3)][std::clamp(which, 0, 3)];
+  return kNames[std::clamp(style, 0, 4)][std::clamp(which, 0, 3)];
 }
 
 // Draws a button icon of height h centred at c; returns its width, 0 while the art is not loaded
@@ -1449,8 +1457,13 @@ std::atomic<int (*)()> g_quitEastQuery{nullptr};  // runtime: 1 = the pad's Back
 // Pad Back in the menus, ours as the game's (pad.cpp menu_buttons): East (B / Circle) with the Xbox / PS
 // layout, West (the GameCube's B) with the GameCube one; the menus' pad (player 1's, else player 2's).
 ImGuiKey pad_back_key() {
+  if (g_promptStyle == 4)  // Switch: B is South, A is East
+    return ImGuiKey_GamepadFaceDown;
   int (*const east)() = g_quitEastQuery.load();
   return east != nullptr && east() != 0 ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceLeft;
+}
+ImGuiKey pad_confirm_key() {
+  return g_promptStyle == 4 ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown;
 }
 float rich_w(const std::string& line, float k);
 void rich_text(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const std::string& line);
@@ -1510,6 +1523,8 @@ int ctl_pad_style(const AuroraRecompMenu& m) {
   const int st = m.button_style != nullptr ? *m.button_style : 0;
   if (st >= 1 && st <= 3)
     return st;
+  if (st == 4)
+    return 5;  // pad_prompt's Switch art style
   switch (PADGetControllerTypeForIndex(0)) {
   case PAD_TYPE_PS3:
   case PAD_TYPE_PS4:
@@ -1680,7 +1695,8 @@ void draw(const AuroraRecompMenu* mp) {
   // (the pause menu would close too). Its pad comes back once the close keys are up.
   if (!g_open && g_unblock &&
       !down({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace, ImGuiKey_F1,
-             ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space, ImGuiKey_GamepadStart,
+             ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight, ImGuiKey_Enter,
+             ImGuiKey_Space, ImGuiKey_GamepadStart,
              ImGuiKey_KeypadEnter})) {
     g_unblock = false;
     PADBlockInput(false);
@@ -1751,7 +1767,7 @@ void draw(const AuroraRecompMenu* mp) {
       // Prompt on the game's Options screen, in its capsule style.
       ImFont* font = g_imfont;
       const int style = m.button_style != nullptr ? *m.button_style : 0;
-      const char* btn = style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
+      const char* btn = style == 4 ? "MINUS" : style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
       char label[64];
       std::snprintf(label, sizeof label, "%s", T("Opciones PC"));
       const float sz = 30.f * us, bsz = 20.f * us;
@@ -1941,10 +1957,10 @@ void draw(const AuroraRecompMenu* mp) {
           change_row(o, +1);
       }
       // Opened with A on the game's PC hexagon: that press must not also change a value.
-      if (!ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) && !ImGui::IsKeyDown(ImGuiKey_Enter) &&
+      if (!ImGui::IsKeyDown(pad_confirm_key()) && !ImGui::IsKeyDown(ImGuiKey_Enter) &&
           !ImGui::IsKeyDown(ImGuiKey_Space))
         g_confirmArmed = true;
-      if (g_confirmArmed && pressed({ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space}, false)) {
+      if (g_confirmArmed && pressed({pad_confirm_key(), ImGuiKey_Enter, ImGuiKey_Space}, false)) {
         if (o.kind == Kind::Button)
           open_button(o);
         else if (o.kind == Kind::Bind)

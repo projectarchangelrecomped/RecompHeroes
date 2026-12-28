@@ -12,12 +12,14 @@
 // button, or its keyboard key as a key cap) and menu_pressed reads that same button or key, so what
 // the screen shows is always what works.
 ImGuiKey menu_free_face() {  // the menus' X: the side face button that is not Back (U on the keyboard)
+  if (g_promptStyle == 4)
+    return ImGuiKey_GamepadR1;  // Switch: the game's X is on R
   return pad_back_key() == ImGuiKey_GamepadFaceRight ? ImGuiKey_GamepadFaceLeft : ImGuiKey_GamepadFaceRight;
 }
-ImGuiKey menu_north() { return ImGuiKey_GamepadFaceUp; }
+ImGuiKey menu_north() { return g_promptStyle == 4 ? ImGuiKey_GamepadL1 : ImGuiKey_GamepadFaceUp; }
 ImGuiKey menu_start() { return ImGuiKey_GamepadStart; }
-ImGuiKey menu_l1() { return ImGuiKey_GamepadL1; }
-ImGuiKey menu_r1() { return ImGuiKey_GamepadR1; }
+ImGuiKey menu_l1() { return g_promptStyle == 4 ? ImGuiKey_GamepadL2 : ImGuiKey_GamepadL1; }
+ImGuiKey menu_r1() { return g_promptStyle == 4 ? ImGuiKey_GamepadR2 : ImGuiKey_GamepadR1; }
 struct MenuButton {
   const char* tok;
   ImGuiKey (*pad)();  // the pad button now
@@ -42,11 +44,16 @@ bool menu_pressed(const char* tok) {
   const MenuButton* b = menu_button(tok);
   return b != nullptr && pressed({b->pad(), b->kb}, false);
 }
-SDL_GamepadButton menu_sdl_button(ImGuiKey k) {
+u32 menu_sdl_button(ImGuiKey k) {
   switch (k) {
   case ImGuiKey_GamepadFaceLeft: return SDL_GAMEPAD_BUTTON_WEST;
   case ImGuiKey_GamepadFaceRight: return SDL_GAMEPAD_BUTTON_EAST;
   case ImGuiKey_GamepadFaceUp: return SDL_GAMEPAD_BUTTON_NORTH;
+  case ImGuiKey_GamepadFaceDown: return SDL_GAMEPAD_BUTTON_SOUTH;
+  case ImGuiKey_GamepadL1: return SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+  case ImGuiKey_GamepadR1: return SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+  case ImGuiKey_GamepadL2: return PAD_NATIVE_TRIGGER_LEFT;
+  case ImGuiKey_GamepadR2: return PAD_NATIVE_TRIGGER_RIGHT;
   case ImGuiKey_GamepadStart: return SDL_GAMEPAD_BUTTON_START;
   default: return SDL_GAMEPAD_BUTTON_SOUTH;
   }
@@ -71,7 +78,8 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
   };
   if (t == "A")
     return st == 0 ? kb_art("btn_kb_hud_enter", SDL_SCANCODE_RETURN)
-                   : ctl::pad_icon(dl, st, SDL_GAMEPAD_BUTTON_SOUTH, c, h, a, measure);
+                   : ctl::pad_icon(dl, st, g_promptStyle == 4 ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH,
+                                   c, h, a, measure);
   if (t == "GA")  // the game's A (jump), as bound now in Controles: J on the keyboard by default
     return st == 0 ? ctl::key_icon(dl, ctl::g_key[0], c, h, a, measure)
                    : ctl::pad_icon(dl, st, ctl::g_pad[0], c, h, a, measure);

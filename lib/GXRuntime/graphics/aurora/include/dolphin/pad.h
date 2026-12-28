@@ -228,7 +228,7 @@ BOOL PADFixedUpHeld(u32 port);  // the menus' D-pad up (Up arrow) held, whatever
 /* That layout for the controller on `port` ([PAD_BUTTON_COUNT]), NULL without one. The caller holds the
    controllers' mutex, as for PADGetButtonMappings. */
 const PADButtonMapping* PADGetMenuButtonMappings(u32 port, u32* buttonCount);
-// The Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation): Back on West with the GameCube layout.
+// The Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch): Back on West with the GameCube layout.
 void PADSetMenuButtonStyle(int style);
 // The menus' layout of the controller with this SDL joystick id (any port or none).
 const PADButtonMapping* PADGetMenuButtonMappingsForId(u32 sdlJoystickId, u32* buttonCount);

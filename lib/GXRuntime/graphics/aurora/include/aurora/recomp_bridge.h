@@ -19,7 +19,7 @@ extern "C" struct AuroraRecompMenu {
   int* vsync;  // 0 on, 1 off, 2 fast
   int* volume;        // 0..100
   int* language;      // game language 0 en, 1 de, 2 fr, 3 es, 4 it (applies on restart)
-  int* button_style;  // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation
+  int* button_style;  // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch
   int* music_volume;  // 0..100 per category (multiplied by the master volume)
   int* sfx_volume;
   int* voice_volume;

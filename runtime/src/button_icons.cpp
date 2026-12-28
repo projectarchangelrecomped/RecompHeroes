@@ -77,7 +77,7 @@ const Slot kSlots[] = {
 const uint64_t kShoulderBacks[] = {0x3b7e3de870fe60f2ull, 0x6af5870b36c742a3ull};
 constexpr uint64_t kShoulderHash = 0x21a880eda0fe8354ull;
 
-int g_style = 0;  // resolved: 1 GameCube, 2 Xbox, 3 PlayStation, 4 keyboard (player 1 on the keyboard)
+int g_style = 0;  // resolved: 1 GameCube, 2 Xbox, 3 PlayStation, 4 keyboard, 5 Switch
 // Only the render thread reads/writes resolved prompts. The game publishes
 // the actual input routing used at the SI latch, never a borrowed PAD pointer.
 bool g_menu = false;  // the menus' fixed buttons and keys (PADSetMenuScheme): their prompts
@@ -98,7 +98,7 @@ KeyLabels g_key_labels;
 
 int ResolveStyleForIndex(int setting, int32_t pad_index) {
     if (setting != 0)
-        return setting;
+        return setting == 4 ? 5 : setting;  // 4 is the Switch setting; 5 is its look
     if (pad_index < 0)
         return 1;
     switch (PADGetControllerTypeForIndex(static_cast<uint32_t>(pad_index))) {
@@ -136,6 +136,8 @@ constexpr float kRimK = 0.055f;  // rim width / diameter
 constexpr uint32_t kKeyInk = 0x101016;  // key name on the keyboard caps (as the PC menu's)
 
 uint32_t FaceColor(int style, Face f) {
+    if (style == 5)  // Switch: white letters on the dark buttons
+        return 0xFFFFFF;
     if (style == 2) {
         switch (f) {
         case Face::RightShoulder: return 0xFFFFFF;
@@ -174,15 +176,17 @@ void DrawButton(Graphics& g, float cx, float cy, float d, int style, Face face) 
     g.FillEllipse(&body, cx - ri, cy - ri, 2 * ri, 2 * ri);
 
     const Color c = Argb(FaceColor(style, face));
-    if (style == 2) {
-        static const wchar_t* kLetters[] = {L"A", L"B", L"X", L"Y"};
+    if (style == 2 || style == 5) {
+        static const wchar_t* kXbox[] = {L"A", L"B", L"X", L"Y"};
+        static const wchar_t* kSwitch[] = {L"B", L"A", L"Y", L"X"};  // South, East, West, North
+        const wchar_t* const* letters = style == 5 ? kSwitch : kXbox;
         FontFamily family(L"Segoe UI");
         Font font(&family, d * 0.56f, FontStyleBold, UnitPixel);
         StringFormat fmt;
         fmt.SetAlignment(StringAlignmentCenter);
         fmt.SetLineAlignment(StringAlignmentCenter);
         SolidBrush brush(c);
-        g.DrawString(kLetters[(int)face], 1, &font, RectF(cx - r, cy - r + d * 0.02f, d, d), &fmt, &brush);
+        g.DrawString(letters[(int)face], 1, &font, RectF(cx - r, cy - r + d * 0.02f, d, d), &fmt, &brush);
         return;
     }
     const float s = d * 0.24f;  // symbol half-size
@@ -466,9 +470,11 @@ void DrawButton(Canvas& g, float cx, float cy, float d, int style, Face face) {
     g.Fill([&](float x, float y) { return std::hypot(x - cx, y - cy) - (r - d * kRimK); }, Argb(kBody));
 
     const Rgba c = Argb(FaceColor(style, face));
-    if (style == 2) {
-        static const char* kLetters[] = {"A", "B", "X", "Y"};
-        DrawLabel(g, kLetters[(int)face], d * 0.56f, cx - r, cy - r + d * 0.02f, d, d, c);
+    if (style == 2 || style == 5) {
+        static const char* kXbox[] = {"A", "B", "X", "Y"};
+        static const char* kSwitch[] = {"B", "A", "Y", "X"};  // South, East, West, North
+        const char* const* letters = style == 5 ? kSwitch : kXbox;
+        DrawLabel(g, letters[(int)face], d * 0.56f, cx - r, cy - r + d * 0.02f, d, d, c);
         return;
     }
     const float s = d * 0.24f;    // symbol half-size
@@ -576,7 +582,7 @@ int NativeFor(uint32_t pad_button) {
 // Default face of each prompt (GameCube B = west, Y = north, X = east, Z = right shoulder): a
 // remap away from it draws the remapped input and skips the saved custom\buttons file.
 bool Remapped(const Slot& s) {
-    if (g_style < 1 || g_style > 3)
+    if (g_style < 1 || g_style > 5)
         return false;
     const int nb = NativeFor(GcButtonOf(s.hash));
     if (nb == -2)  // no controller connected
@@ -782,14 +788,17 @@ float DrawScale(uint64_t hash, float* shift_x) {
 bool ShoulderArt(int style, uint32_t w, uint32_t h, std::vector<uint8_t>& out, uint32_t& out_w, uint32_t& out_h,
                  bool* from_file) {
     char name[96];
-    std::snprintf(name, sizeof name, "buttons/%s_%016llx.png", style == 2 ? "xbox" : "playstation",
+    std::snprintf(name, sizeof name, "buttons/%s_%016llx.png",
+                  style == 2 ? "xbox" : style == 5 ? "switch" : "playstation",
                   (unsigned long long)kShoulderHash);
     *from_file = sh::CustomLoad(name, out, out_w, out_h);
     if (*from_file)
         return true;
     out_w = w * 4;
     out_h = h * 4;
-    out = Render(out_w, out_h, nullptr, [&](Gfx& g) { DrawShoulder(g, (float)out_w, (float)out_h, style == 2 ? "RB" : "R1"); });
+    out = Render(out_w, out_h, nullptr, [&](Gfx& g) {
+        DrawShoulder(g, (float)out_w, (float)out_h, style == 2 ? "RB" : style == 5 ? "R" : "R1");
+    });
     return true;
 }
 
@@ -929,12 +938,14 @@ bool Draw(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
                     name = style == 2 ? "buttons/xbox_blast_lb.png" : "buttons/playstation_blast_l1.png";
                 break;
             case PAD_NATIVE_TRIGGER_LEFT:
-                name = style == 1 ? "buttons/gamecube_blast_l.png" :
-                       style == 2 ? "buttons/xbox_blast_lt.png" : "buttons/playstation_blast_l2.png";
+                if (style == 1 || style == 2 || style == 3)
+                    name = style == 1 ? "buttons/gamecube_blast_l.png" :
+                           style == 2 ? "buttons/xbox_blast_lt.png" : "buttons/playstation_blast_l2.png";
                 break;
             case PAD_NATIVE_TRIGGER_RIGHT:
-                name = style == 1 ? "buttons/gamecube_blast_r.png" :
-                       style == 2 ? "buttons/xbox_blast_rt.png" : "buttons/playstation_blast_r2.png";
+                if (style == 1 || style == 2 || style == 3)
+                    name = style == 1 ? "buttons/gamecube_blast_r.png" :
+                           style == 2 ? "buttons/xbox_blast_rt.png" : "buttons/playstation_blast_r2.png";
                 break;
             }
             if (name && sh::PakLoad(name, out, out_w, out_h))
@@ -961,7 +972,9 @@ bool Draw(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
         overlay_art = art;
     }
     if (face == Face::RightShoulder) {
-        out = Render(out_w, out_h, nullptr, [&](Gfx& g) { DrawShoulder(g, (float)out_w, (float)out_h, style == 2 ? "RB" : "R1"); });
+        out = Render(out_w, out_h, nullptr, [&](Gfx& g) {
+            DrawShoulder(g, (float)out_w, (float)out_h, style == 2 ? "RB" : style == 5 ? "R" : "R1");
+        });
         return true;
     }
     if (slot->kind == Kind::Full) {
@@ -1098,7 +1111,8 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
     }
     // Back on East (the menus' buttons on an Xbox / PS pad): the round B prompt is B / Circle, the
     // menus' own art (the player's file in custom\menu_assets\buttons first).
-    if (hash == 0xcb8650ce2252de5bull && NativeFor(PAD_BUTTON_B) == SDL_GAMEPAD_BUTTON_EAST) {
+    if (hash == 0xcb8650ce2252de5bull && (g_style == 2 || g_style == 3) &&
+        NativeFor(PAD_BUTTON_B) == SDL_GAMEPAD_BUTTON_EAST) {
         const char* btn = g_style == 2 ? "buttons/btn_xb_b.png" : "buttons/btn_ps_circle.png";
         if (sh::CustomLoad(std::string("menu_assets/") + btn, out, out_w, out_h))
             return true;
@@ -1116,7 +1130,8 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
         }
         if (!from_file) {
             char name[96];
-            std::snprintf(name, sizeof name, "buttons/%s_%016llx.png", g_style == 2 ? "xbox" : "playstation",
+            std::snprintf(name, sizeof name, "buttons/%s_%016llx.png",
+                          g_style == 2 ? "xbox" : g_style == 5 ? "switch" : "playstation",
                           (unsigned long long)hash);
             sh::CustomSave(name, out, out_w, out_h);
         }
@@ -1129,7 +1144,8 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
     if (found == nullptr)
         return false;
     char name[96];
-    std::snprintf(name, sizeof name, "buttons/%s_%016llx.png", g_style == 2 ? "xbox" : "playstation",
+    std::snprintf(name, sizeof name, "buttons/%s_%016llx.png",
+                  g_style == 2 ? "xbox" : g_style == 5 ? "switch" : "playstation",
                   (unsigned long long)hash);
     if (sh::CustomLoad(name, out, out_w, out_h))
         return true;
@@ -1176,7 +1192,8 @@ void RefreshPrompts() {
     if (style == g_style && menu == g_menu && inputs == g_native && labels == g_key_labels)
         return;
     if (style != g_style)
-        Log("button icons: %s", style == 4 ? "teclado" : style == 2 ? "xbox" : style == 3 ? "playstation" : "gamecube");
+        Log("button icons: %s", style == 4 ? "teclado" : style == 5 ? "switch" : style == 2 ? "xbox"
+                      : style == 3 ? "playstation" : "gamecube");
     g_style = style;
     g_menu = menu;
     g_native = inputs;

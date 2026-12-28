@@ -302,7 +302,7 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
   ach_text_input(form);
   // Full-screen photo, then the detail view: A / Back step back one level.
   const bool backKey = pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_GamepadBack, ImGuiKey_Backspace}, false);
-  const bool aKey = pressed({ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space}, false);
+  const bool aKey = pressed({pad_confirm_key(), ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space}, false);
   if (g_achFull) {
     if (!g_achFullOut && (backKey || aKey)) {
       g_achFullOut = true;

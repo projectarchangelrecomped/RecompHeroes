@@ -319,7 +319,7 @@ std::atomic<u32> g_backPressed{0};
 // PADSetEscPauses, and per port: Esc held on the last read, and held since it was pressed there (START).
 std::atomic<bool> g_escPauses{false};
 std::array<bool, PAD_CHANMAX> g_escHeld{}, g_escStart{};
-// PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation); the menus'
+// PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch); the menus'
 // Back is West with the GameCube layout, East with the others (menu_buttons).
 std::atomic<int> g_menuStyle{0};
 // The scheme or the style changed: what is held now and was not held on the last read acts again
@@ -696,6 +696,25 @@ constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtonsGamecube{{
     {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD_BUTTON_RIGHT},
 }};
 
+// Nintendo Switch layout (the Botones setting, Switch): the buttons by their Nintendo letters and the
+// same actions as the Controles preset, so a prompt and the button that performs the action agree.
+// A = East, B = South (Back), X = North (Team Blast), Y = West; the right / left shoulders are the
+// game's X / Y (formation), and ZL / ZR the analog L / R (camera, menu tabs).
+constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtonsSwitch{{
+    {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_A},
+    {SDL_GAMEPAD_BUTTON_SOUTH, PAD_BUTTON_B},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD_BUTTON_X},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PAD_BUTTON_Y},
+    {SDL_GAMEPAD_BUTTON_START, PAD_BUTTON_START},
+    {SDL_GAMEPAD_BUTTON_NORTH, PAD_TRIGGER_Z},
+    {PAD_NATIVE_TRIGGER_LEFT, PAD_TRIGGER_L},
+    {PAD_NATIVE_TRIGGER_RIGHT, PAD_TRIGGER_R},
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, PAD_BUTTON_UP},
+    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PAD_BUTTON_DOWN},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PAD_BUTTON_LEFT},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD_BUTTON_RIGHT},
+}};
+
 // The GameCube layout: the Botones setting, or with Auto the controller's kind, as the prompts pick
 // their look (button_icons.cpp ResolveStyleForIndex): Xbox and PlayStation pads, and an unknown one the
 // launcher saw as such, take the Xbox / PS layout; GameCube, Nintendo and the rest the GameCube one.
@@ -724,6 +743,8 @@ static bool menu_gamecube_layout(const SDL_GamepadType type) {
 
 static const std::array<PADButtonMapping, PAD_BUTTON_COUNT>& menu_buttons(SDL_Gamepad* pad, const u16 pid) {
   const SDL_GamepadType type = SDL_GetGamepadType(pad);
+  if (g_menuStyle.load(std::memory_order_relaxed) == 4)
+    return kMenuButtonsSwitch;
   if (!menu_gamecube_layout(type))
     return kMenuButtons;
   switch (type) {

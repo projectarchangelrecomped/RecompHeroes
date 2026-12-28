@@ -108,11 +108,11 @@ float kb_icon(ImDrawList* dl, ImVec2 c, float h, float a, bool measure = false) 
   return w;
 }
 
-// Pad style (1 GameCube, 2 Xbox, 3 PlayStation) for the START label: the setting, else the first
+// Pad style (1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch) for the START label: the setting, else the first
 // controller's kind (GameCube without any).
 int pad_style(const AuroraRecompMenu& m, const AuroraCoopState& st, int k = 0) {
   const int s = m.button_style != nullptr ? *m.button_style : 0;
-  if (s >= 1 && s <= 3)
+  if (s >= 1 && s <= 4)
     return s;
   switch (k < st.pads ? st.pad_type[k] : PAD_TYPE_UNKNOWN) {
   case PAD_TYPE_XBOX360:
@@ -166,7 +166,7 @@ float east_icon(ImDrawList* dl, int style, ImVec2 c, float h, float a, bool meas
     }
     return key_cap(dl, c, h * 0.8f, lab.c_str(), a, measure);
   }
-  const char* n = style == 3 ? "btn_ps_square" : style == 2 ? "btn_xb_x" : "btn_gc_x";
+  const char* n = style == 4 ? "btn_sw_r" : style == 3 ? "btn_ps_square" : style == 2 ? "btn_xb_x" : "btn_gc_x";
   if (const float w = art(dl, n, c, h, a, measure); w > 0.f)
     return w;
   return face_icon(dl, c, h * 0.45f, style, false, rgba(255, 255, 255, a), std::max(1.f, h * 0.06f), measure);
@@ -190,10 +190,10 @@ float back_icon(ImDrawList* dl, int style, ImVec2 c, float h, float a, bool meas
 }
 
 float start_icon(ImDrawList* dl, int style, ImVec2 c, float h, float a, bool measure = false) {
-  const char* n = style == 3 ? "btn_ps_options" : style == 2 ? "btn_xb_menu" : "btn_gc_start";
+  const char* n = style == 4 ? "btn_sw_plus" : style == 3 ? "btn_ps_options" : style == 2 ? "btn_xb_menu" : "btn_gc_start";
   if (const float w = art(dl, n, c, h, a, measure); w > 0.f)
     return w;
-  return key_cap(dl, c, h * 0.8f, style == 3 ? "OPTIONS" : style == 2 ? "MENU" : "START", a, measure);
+  return key_cap(dl, c, h * 0.8f, style == 4 ? "+" : style == 3 ? "OPTIONS" : style == 2 ? "MENU" : "START", a, measure);
 }
 
 float enter_icon(ImDrawList* dl, int skey, ImVec2 c, float h, float a, bool measure = false) {
@@ -313,7 +313,8 @@ void coop_preload(double now) {
     return;
   s_done = true;
   for (const char* n : {"btn_pad_1", "btn_pad_2", "btn_keyboard", "btn_ps_circle", "btn_xb_b", "btn_gc_x",
-                        "btn_kb_hud_u", "btn_ps_options", "btn_xb_menu", "btn_gc_start", "btn_kb_hud_enter"})
+                        "btn_sw_r", "btn_sw_b", "btn_sw_plus", "btn_kb_hud_u", "btn_ps_options", "btn_xb_menu",
+                        "btn_gc_start", "btn_kb_hud_enter"})
     image(n);
   for (int p = 0; p < 2; ++p)
     image((std::string("coop_") + (p ? "2" : "1") + "p_" + lang_dir()).c_str());

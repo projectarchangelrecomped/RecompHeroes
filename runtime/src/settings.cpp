@@ -38,6 +38,7 @@ void aurora_set_vsync_mode(int mode);
 void dol_aurora_set_present_pacing(int on);
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 void aurora_controls_apply(const AuroraRecompMenu* menu);
+void aurora_controls_set_style(int style);
 }
 namespace gxruntime::gxcore {
 extern std::atomic<float> g_perspective_x_scale;  // same type as gxcore.hpp (the game thread reads it)
@@ -139,7 +140,7 @@ const char kDefaultIni[] =
     "video_volume = 100\n"
     "; language: idioma del juego: en, de, fr, es, it o auto (el de Windows)\n"
     "language = auto\n"
-    "; buttons: iconos de botones: auto (segun el mando), gamecube, xbox o playstation\n"
+    "; buttons: iconos de botones: auto (segun el mando), gamecube, xbox, playstation o switch\n"
     "buttons = auto\n"
     "; controls_pad / controls_keys: botones del mando y teclas cambiados en Opciones PC > Controles\n"
     ";   (accion=boton|accion=boton...; vacio = los de fabrica)\n"
@@ -530,8 +531,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         std::snprintf(s.controls_mouse_pc, sizeof s.controls_mouse_pc, "%s", it->second.c_str());
     s.language = SystemLanguage();
     if (auto it = kv.find("buttons"); it != kv.end()) {
-        const char* const styles[] = {"auto", "gamecube", "xbox", "playstation"};
-        for (int i = 0; i < 4; i++)
+        const char* const styles[] = {"auto", "gamecube", "xbox", "playstation", "switch"};
+        for (int i = 0; i < 5; i++)
             if (it->second == styles[i])
                 s.button_style = i;
     }
@@ -611,7 +612,7 @@ void SettingsSave() {
         {"voice_volume", std::to_string(s.voice_volume)},
         {"video_volume", std::to_string(s.video_volume)},
         {"language", kLanguageCodes[std::clamp(s.language, 0, 4)]},
-        {"buttons", std::array<const char*, 4>{"auto", "gamecube", "xbox", "playstation"}[std::clamp(s.button_style, 0, 3)]},
+        {"buttons", std::array<const char*, 5>{"auto", "gamecube", "xbox", "playstation", "switch"}[std::clamp(s.button_style, 0, 4)]},
         {"mods", s.mods ? "true" : "false"},
         {"mods_disabled", s.mods_disabled},
         {"controls_pad", s.controls_pad},
@@ -700,6 +701,7 @@ void SettingsSave() {
 static void MenuApply() {
     g_settings.hud_wide = g_settings.hud_layout != 0;
     g_settings.aspect = g_menu_aspect == 1 ? Aspect::Wide16x9 : g_menu_aspect == 2 ? Aspect::Auto : Aspect::Standard4x3;
+    aurora_controls_set_style(g_settings.button_style);
     SettingsApplyRenderer();
 }
 
@@ -846,6 +848,7 @@ void SettingsApplyRenderer() {
             .ach_volume = &g_settings.ach_volume,
         };
         aurora_set_recomp_menu(&menu);
+        aurora_controls_set_style(g_settings.button_style);
         aurora_controls_apply(&menu);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
         PcMenuInit();
