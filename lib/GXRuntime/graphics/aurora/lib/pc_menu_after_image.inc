@@ -72,7 +72,7 @@ std::vector<Opt> look_rows(const AuroraAfterImageLook& l, bool glows) {
       slider(l.frames_apart, T("Fotogramas entre siluetas"),
              T("Separación entre una y la siguiente. Hay 60 fotogramas por segundo. Estática: deja una cada tantos fotogramas."), 1, 30, 1,
              ""),
-      slider(l.whole_at, T("Transparencia cerca del personaje"),
+      slider(l.whole_at, T("Fundido cerca del personaje"),
              T("Distancia a la que una silueta se ve entera: más cerca, se vuelve transparente. 0: nunca."), 0, 20, 1, ""),
       slider(l.fade_ms, T("Tiempo en desvanecerse"), T("Solo las estáticas: lo que tarda cada una en desaparecer poco a poco."), 50,
              3000, 50, " ms"),

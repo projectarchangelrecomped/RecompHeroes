@@ -274,10 +274,11 @@ private:
 
 std::vector<sh::afterimages::MovedVertices> g_vertices[sh::afterimages::kViewer + 1u][sh::afterimages::kModels];
 
-// 0 to 1: a copy that is almost where the character is would hide it. `whole_at`: from how far it is seen whole.
-float Apart(sh::game::Vec3 copy, sh::game::Vec3 character, float whole_at) {
+// 0 to 1: a copy that is almost where the character is would hide it, and where the camera is would fill the picture.
+// `whole_at`: from how far it is seen whole.
+float Apart(sh::game::Vec3 copy, sh::game::Vec3 other, float whole_at) {
     const float hidden = whole_at / 3.0f;
-    const float distance = std::hypot(copy[0] - character[0], copy[1] - character[1], copy[2] - character[2]);
+    const float distance = std::hypot(copy[0] - other[0], copy[1] - other[1], copy[2] - other[2]);
     return whole_at <= 0.0f ? 1.0f : std::clamp((distance - hidden) / (whole_at - hidden), 0.0f, 1.0f);
 }
 
@@ -325,6 +326,9 @@ void sh::afterimages::FreeVertices(const PPCContext& ctx, uint8_t* base, uint32_
 
 void sh::afterimages::Draw(PPCContext& ctx, uint8_t* base, game::Character who,
                            const std::vector<std::pair<const Pose*, Copy>>& copies, uint32_t vertices) {
+    constexpr float kWholeFromCamera = 45.0f;
+    const game::rw::Camera in_use{Read32(Read32(0x8042C9A4u))};  // RwEngineInstance: the first is the camera that draws
+    const game::Vec3 camera = game::rw::Frame{in_use.frame()}.world().position();
     for (uint32_t i = 0; i < kModels; ++i) {
         const uint32_t model = ShadowModel(who, i);
         if (!IsGuestRam(model))
@@ -345,7 +349,8 @@ void sh::afterimages::Draw(PPCContext& ctx, uint8_t* base, game::Character who,
                     if (pose->look.glows != glows || pose->bones[i].size() != now.size())
                         continue;
                     std::memcpy(bones.matrices(), pose->bones[i].data(), now.size());
-                    const float apart = Apart(bones.root(), character, float(pose->look.whole_at));
+                    const float apart = std::min(Apart(bones.root(), character, float(pose->look.whole_at)),
+                                                 Apart(bones.root(), camera, kWholeFromCamera));
                     if (const uint32_t opacity = Opacity(*pose, copy.old, apart); opacity != 0u)
                         light.Draw(copy.number, ColourOf(who, pose->look) | opacity, bones.root());
                 }

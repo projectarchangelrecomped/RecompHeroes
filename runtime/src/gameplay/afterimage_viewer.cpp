@@ -304,7 +304,8 @@ private:
 Placement CameraFor(const Vector& character, float high, float wide, float shape) {
     constexpr float kBehind = 14.0f, kSide = 0.3f, kFront = 0.92f, kAbove = 0.34f, kNearest = 60.0f;
     constexpr float kRight = kBehind * kSide, kBelow = kBehind * kAbove;  // of the middle of the picture
-    const float distance = std::max({kNearest, (high + kBelow) / Camera::kView, (wide + kRight) / (Camera::kView * shape)});
+    constexpr float kFilled = Camera::kView * 0.85f;  // the rest is margin
+    const float distance = std::max({kNearest, (high + kBelow) / kFilled, (wide + kRight) / (kFilled * shape)});
     Placement p;
     const float size = std::sqrt(kSide * kSide + kFront * kFront + kAbove * kAbove);
     const Vector towards = {kSide / size, -kAbove / size, -kFront / size};  // where it looks

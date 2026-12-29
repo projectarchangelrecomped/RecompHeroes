@@ -1342,7 +1342,7 @@ void draw_view_frame(ImDrawList* dl, const LiveView& v, const Layout& L, float a
     dl->AddRectFilled(v.a, v.b, rgba(8, 14, 44, 0.75f * a));
     const float k = 2.1f * s;
     const std::vector<std::string> lines =
-        wrap(T("Aquí se ven en vivo los personajes de la fase en la que estás."), k, v.b.x - v.a.x - 40.f * s);
+        wrap(T("La vista en directo funciona en las fases, con el equipo con el que juegas."), k, v.b.x - v.a.x - 40.f * s);
     float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
     for (const std::string& line : lines) {
       text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
@@ -2521,10 +2521,10 @@ void draw(const AuroraRecompMenu* mp) {
           const std::string now_is = !above ? "" : cell == 1 ? T(*m.after_images->type != 0 ? "Estática" : "Sigue")
                                                              : T(*m.after_images->glow != 0 ? "Sí" : "No");
           const std::string lines[] = {value_text(value), now_is};
-          const float shown = a * (on || here ? 1.f : 0.45f);
+          const float shown = a * (on || here ? 1.f : 0.6f);
           for (int line = 0; line < (above ? 2 : 1); ++line) {
             float k = (line == 1 ? 1.f : above ? 1.15f : 1.45f) * s;
-            const float room = (x1 - x0 - 10.f) * s, w = text_w(lines[line].c_str(), k);
+            const float room = (x1 - x0 - 36.f) * s, w = text_w(lines[line].c_str(), k);
             if (w > room)
               k *= room / w;
             const float y = cy + (!above ? 0.f : line == 0 ? -13.f : 15.f);
