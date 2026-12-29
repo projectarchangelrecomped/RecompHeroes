@@ -344,6 +344,35 @@ bool LoadResult(const std::string& name, Img& im) {
     return true;
 }
 
+// "face_<team><member>": a character as the stages show it, over the ring of its formation (game_disp*.one). By the
+// menus' order of teams; members: Speed, Fly and Power.
+bool LoadFace(const std::string& name, Img& im) {
+    constexpr const char* kTeams[] = {"", "D", "R", "C"};
+    constexpr const char* kFaces[] = {"fchg_017", "fchg_015", "fchg_013"};
+    constexpr const char* kRings[] = {"fchg_011", "fchg_009", "fchg_007"};
+    if (name.size() != 7)
+        return false;
+    const unsigned team = unsigned(name[5] - '0'), member = unsigned(name[6] - '0');
+    if (team >= std::size(kTeams) || member >= std::size(kFaces))
+        return false;
+    const std::string file = std::string("game_disp") + kTeams[team];
+    const auto one = disc::ReadAll(g_game_dir / "files" / (file + ".one"));
+    std::vector<uint8_t> txd;
+    disc::Tex face, ring;
+    if (one.empty() || !disc::OneFile(one, (file + ".TXD").c_str(), txd) || !disc::TxdTexture(txd, kFaces[member], face) ||
+        !disc::TxdTexture(txd, kRings[member], ring) || face.rgba.size() != ring.rgba.size())
+        return false;
+    for (size_t i = 0; i + 3 < face.rgba.size(); i += 4) {
+        const uint32_t alpha = face.rgba[i + 3];
+        for (size_t c = 0; c < 3; ++c)
+            ring.rgba[i + c] = uint8_t((face.rgba[i + c] * alpha + ring.rgba[i + c] * (255u - alpha)) / 255u);
+        ring.rgba[i + 3] = std::max(ring.rgba[i + 3], face.rgba[i + 3]);
+    }
+    im.rgba = Upscale4(ring.rgba, ring.w, ring.h);
+    im.w = ring.w * 4, im.h = ring.h * 4;
+    return true;
+}
+
 const char* FileOf(const std::string& name) {
     if (name == "title_card")
         return "title_card.png";
@@ -379,6 +408,10 @@ Img& GetImage(const std::string& name) {
         file = "buttons/" + name + ".png";
     if (name.rfind("res_", 0) == 0) {
         im.ok = LoadResult(name, im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name.rfind("face_", 0) == 0) {
+        im.ok = LoadFace(name, im);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
     } else if (name.rfind("coop_", 0) == 0) {

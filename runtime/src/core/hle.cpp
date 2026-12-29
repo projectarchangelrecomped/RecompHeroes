@@ -310,11 +310,12 @@ static void PublishCamera() {
 // GXCopyDisp: a frame is drawn and goes to the screen. Once per frame, so what follows the game runs from here.
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
+    PublishCamera();  // interp: this frame's camera to the interpolation
+    sh::AfterImageViewerFrame(ctx, base);
     ++sh::g_frames_drawn;
     sh::NoteGameBeat();
     if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos
         s_joined = sh::JoinExtraRam();
-    PublishCamera();  // interp: this frame's camera to the interpolation
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage(ctx, base);
@@ -369,6 +370,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::DebugStartFrame(ctx);
 #endif
     sh::MovesetFrame();
+    sh::AfterImageMovesFrame();
     sh::Pal60ModeFrame();
     if (dol_platform_available()) {
         dol_platform_present();
@@ -646,8 +648,8 @@ void wrap_fn_8019EB94(PPCContext& ctx, uint8_t* base) {
 PPC_EXTERN_FUNC(sub_8014F1B0_orig);
 void wrap_fn_8014F1B0(PPCContext& ctx, uint8_t* base) {
     const uint32_t atomic = uint32_t(ctx.r[3]);
-    uint32_t inst = 0;
-    if (g_tr_vec != 0u) {
+    uint32_t inst = sh::g_afterimage;
+    if (inst == 0u && g_tr_vec != 0u) {
         // The translated frame is the atomic's or one of its parents.
         game::rw::Frame f{game::rw::object_frame(atomic)};
         for (int k = 0; k < 4 && f.address != 0u && sh::IsGuestRam(f.address); ++k, f = {f.parent()})

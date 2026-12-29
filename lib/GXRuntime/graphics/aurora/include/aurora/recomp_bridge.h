@@ -5,6 +5,32 @@
 // Structs shared by the game runtime (runtime/src) and the PC menu (lib/pc_menu.cpp): one definition,
 // both sides include this header (they used to keep copies of each layout).
 
+// Otros > Modificadores > After-image (runtime afterimage_moves.cpp). Texts: Spanish, the keys of the translations.
+extern "C" struct AuroraAfterImageMove {
+  const char* name;
+  const char* about;
+  int* on;
+  int* type;       // 0 as at the top of the page, 1 follows, 2 stays
+  int* glow;       // 0 as at the top of the page, 1 no, 2 yes
+  int* min_speed;  // null: it does not depend on the speed
+};
+extern "C" struct AuroraAfterImageLook {
+  int *copies, *frames_apart, *newest, *oldest, *whole_at, *fade_ms;
+  int* own_colour;  // 0 that of each character, 1 rgb
+  int* rgb;         // three, 0 to 255
+};
+extern "C" struct AuroraAfterImages {
+  int* type;  // 0 follows, 1 stays
+  int* glow;  // 0 no, 1 yes
+  AuroraAfterImageLook looks[2];  // by glow
+  int (*move_count)(int character);  // by the game's own number of each character
+  AuroraAfterImageMove (*move)(int character, int index);
+  // Asks for a character (-1: the first of the stage) doing one of its moves in the next frame of the game, in that part
+  // of its picture (0 to 1), `shape` times as wide as high on screen, with the look of the move (-1) or of one page.
+  // Whether it is there already: only the characters of the stage can be shown.
+  int (*view)(int character, int index, int look, float left, float top, float right, float bottom, float shape);
+};
+
 // Recomp options bridge (filled by the game runtime; layout shared with runtime/src/core/settings.cpp).
 extern "C" struct AuroraRecompMenu {
   int* aspect;            // 0 4:3, 1 16:9, 2 auto
@@ -78,6 +104,7 @@ extern "C" struct AuroraRecompMenu {
   int* metal_shine;   // Otros > Arreglos: metal and glass reflections, 0 off, 1 full, 2 half (runtime metal_shine.cpp)
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* uncapped_combo;  // Otros > Modificadores: chains of more than 5 enemies are worth more (runtime uncapped_combo.cpp)
+  const struct AuroraAfterImages* after_images;  // Otros > Modificadores: a page of its own; null = hidden
   bool* jump_tricks;  // Otros > Modificadores: a trick when jumping out of the ground action (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)

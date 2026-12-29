@@ -3599,9 +3599,10 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     return;
   }
   self->flush_held_sub();
-  if (g_hide_ui_2d && plan.ui_2d) {
+  if (g_hide_ui_2d && plan.ui_2d && !plan.to_texture) {
     // PC options menu up in a stage: its opaque backdrop covers the game, and the frames read
-    // back for that backdrop must not hold the pause box.
+    // back for that backdrop must not hold the pause box. What is not laid out as the screen (the live view
+    // of the After-image pages) stays.
     t_plan_vertex_pool.swap(plan.vertices);
     t_plan_index_pool.swap(plan.indices);
     return;

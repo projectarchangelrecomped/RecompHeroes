@@ -46,7 +46,12 @@ std::string g_status;
 std::atomic<bool> g_optionsScreen{false};
 bool g_open = false;
 int g_cat = 0, g_row = 0;
-int g_otherSub = -1, g_otherRow = 0;  // Otros: the section open (-1 the list) and its row in the list
+int g_otherSub = -1;  // Otros: the section open (-1 the list)
+// The page of After-image that is open, in Otros > Modificadores.
+constexpr int kNoAfterImages = 0, kAfterImages = 1, kGlowPage = 2, kFlatPage = 3, kFirstTeam = 4;
+int g_afterImages = kNoAfterImages;
+int g_moveCell = 0;  // Kind::Move: the cell selected
+constexpr int kOtherSectionButton = 10, kAfterImagesButton = 20;  // Opt::lo of the buttons that open them
 // Menu sounds asked for this frame (1 cursor, 2 decide, 4 back): the game plays them from its own
 // frame (pause_options.cpp / options_hex.cpp take them with aurora_pcmenu_take_sounds).
 std::atomic<uint32_t> g_sounds{0};
@@ -84,7 +89,12 @@ const char* T(const char* es) {
   }
 }
 
-enum class Kind { Toggle, Choice, Slider, Button, Bind };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
+struct Page {
+  int otherSub, afterImages, cat, row;
+};
+std::vector<Page> g_backTo;  // those that opened the one on screen, the last one at the end
+
+enum class Kind { Toggle, Choice, Slider, Button, Bind, Move };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
 
 struct Opt {
   const char* label;
@@ -96,11 +106,16 @@ struct Opt {
   int lo = 0, hi = 100, step = 5;  // Slider
   const char* box = nullptr;  // extra note under the description
   int bind = -1;              // Kind::Bind: the Controles action (ctl::kActions)
+  const char* unit = " %";    // Slider
+  ImU32 tint = 0;             // Slider: of its bar; Choice: a sample of it beside the value
+  int team = -1;              // Button: the faces of a team beside its label (kTeams)
+  std::vector<Opt> cells;     // Kind::Move: Check, Type, Glow
 };
 struct Category {
   const char* name;
   const char* id;  // title-font word id (AuroraMenuAssets::word)
   std::vector<Opt> opts;
+  std::string face = {};  // AuroraMenuAssets::image: a character's, beside the name
 };
 
 namespace ctl {
@@ -109,7 +124,11 @@ bool shown(int i);
 const char* action_name(int i);
 }
 
+#include "pc_menu_after_image.inc"
+
 std::vector<Category> build(const AuroraRecompMenu& m) {
+  if (g_afterImages >= kFirstTeam)
+    return team_tabs(*m.after_images, g_afterImages - kFirstTeam);
   auto toggle = [](bool* b) {
     return std::make_pair(std::function<int()>([b] { return *b ? 1 : 0; }),
                           std::function<void(int)>([b](int v) { *b = v != 0; }));
@@ -478,6 +497,10 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En las fases especiales del juego original, las voces de los Chao de la nave no se oyen: su alcance es menor que la distancia a la que vuela. Activado: se oyen. Desactivado: como el juego original."));
     add(fixes, m.spanish_challenge_title, T("Título de Desafío en español"),
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
+    if (m.after_images != nullptr)
+      modifiers.push_back(opens_after_images(T("After-image"),
+                                             T("El personaje deja detrás siluetas de sí mismo en los movimientos que elijas, del color de su bola de salto."),
+                                             kAfterImages));
     add(modifiers, m.full_speed_moveset, T("Movimientos completos de Amy y Espio"),
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
     add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120\u00a0%)"),
@@ -549,12 +572,17 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     };
     constexpr int kSecs = static_cast<int>(sizeof(secs) / sizeof(secs[0]));
     if (g_otherSub >= 0 && g_otherSub < kSecs && !secs[g_otherSub].opts->empty()) {
-      nit.opts = std::move(*secs[g_otherSub].opts);
+      if (g_afterImages == kAfterImages)
+        nit.opts = after_image_rows(*m.after_images);
+      else if (g_afterImages != kNoAfterImages)
+        nit.opts = look_rows(m.after_images->looks[g_afterImages == kGlowPage], g_afterImages == kGlowPage);
+      else
+        nit.opts = std::move(*secs[g_otherSub].opts);
     } else {
       g_otherSub = -1;
       for (int i = 0; i < kSecs; ++i)
         if (!secs[i].opts->empty())
-          nit.opts.push_back({secs[i].name, secs[i].desc, Kind::Button, [] { return 0; }, [](int) {}, {}, 10 + i, 0, 1});
+          nit.opts.push_back({secs[i].name, secs[i].desc, Kind::Button, [] { return 0; }, [](int) {}, {}, kOtherSectionButton + i, 0, 1});
     }
     cats.push_back(std::move(nit));
   }
@@ -596,6 +624,8 @@ bool change(Opt& o, int dir) {
   case Kind::Slider:
     nv = std::clamp(v + dir * o.step, o.lo, o.hi);
     break;
+  case Kind::Move:
+    return change(o.cells[g_moveCell], dir);
   case Kind::Button:
   case Kind::Bind:
     return false;
@@ -611,7 +641,7 @@ std::string value_text(const Opt& o) {
   if (o.kind == Kind::Button || o.kind == Kind::Bind)
     return "";
   if (o.kind == Kind::Slider)  // names[0], if any: the name of its lowest value
-    return !o.names.empty() && v <= o.lo ? std::string(o.names[0]) : std::to_string(v) + " %";
+    return !o.names.empty() && v <= o.lo ? std::string(o.names[0]) : std::to_string(v) + o.unit;
   if (v >= 0 && v < static_cast<int>(o.names.size()))
     return o.names[v];
   return "?";
@@ -1207,6 +1237,7 @@ struct Layout {
   float promptR;  // right edge of the prompts
   float helpY, backY;
   float noteW;
+  ImVec2 view0{}, view1{};  // After-image pages: the live view; empty: no room for it
 };
 
 Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
@@ -1244,6 +1275,12 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.sbX0 = 1528.f, L.sbX1 = 1580.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
     L.promptR = 1872.f, L.helpY = 931.f, L.backY = 1016.f;
     L.noteW = 1180.f;
+    if (g_afterImages != 0) {  // the live view of the character goes at their right
+      for (float* x : {&L.shL, &L.shR, &L.tabCX, &L.nameX, &L.arrowL, &L.arrowR, &L.valueCX, &L.sliderX0, &L.sliderX1, &L.sbX0,
+                       &L.sbX1})
+        *x -= 270.f;
+      L.view0 = ImVec2(1396.f, 251.f), L.view1 = ImVec2(1872.f, 914.f);
+    }
   } else {
     // 4:3 mockup (x 1.25): the band and title as there; tabs and rows across the width.
     L.bandW = 890.f, L.bandH = 104.f, L.bandY = 87.f;
@@ -1257,8 +1294,63 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.sbX0 = 1336.f, L.sbX1 = 1384.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
     L.promptR = 1392.f, L.helpY = 1007.f, L.backY = 1007.f;
     L.noteW = 980.f;
+    if (g_afterImages != 0) {  // tighter, to leave a column for the live view
+      L.shL = 100.f, L.shR = 960.f;
+      L.tabCX = 530.f, L.tabW0 = 420.f, L.tabW1 = 300.f, L.tabOff = 190.f;
+      L.nameX = 60.f, L.nameW = 400.f;
+      L.arrowL = 500.f, L.arrowR = 930.f, L.valueCX = 715.f;
+      L.sliderX0 = 490.f, L.sliderX1 = 960.f;
+      L.sbX0 = 996.f, L.sbX1 = 1036.f;
+      L.view0 = ImVec2(1066.f, 251.f), L.view1 = ImVec2(1392.f, 914.f);
+    }
   }
   return L;
+}
+
+// ---- The live view of the After-image pages (runtime afterimage_viewer.cpp) ----
+// The game draws the character in that part of its own picture; here only the frame, and what the menu covers.
+struct LiveView {
+  bool wanted = false, shown = false;
+  ImVec2 a, b;  // on screen, in whole pixels
+};
+LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Category& page, double now) {
+  LiveView v;
+  if (L.view1.x <= L.view0.x || g_closing || now - g_openTime < 0.3)
+    return v;
+  v.wanted = true;
+  const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
+  v.a = pixel(L.view0), v.b = pixel(L.view1);
+  int character = -1, move = -1, look = -1;  // the first of the stage, running
+  if (g_afterImages >= kFirstTeam) {
+    character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
+    for (int i = 0; i <= g_row; ++i)
+      move += page.opts[i].kind == Kind::Move;
+  } else if (g_afterImages != kAfterImages)
+    look = g_afterImages == kGlowPage;
+  const ImVec2 size(L.pic1.x - L.pic0.x, L.pic1.y - L.pic0.y);
+  v.shown = m.after_images->view(character, move, look, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
+                                 (v.b.x - L.pic0.x) / size.x, (v.b.y - L.pic0.y) / size.y,
+                                 (v.b.x - v.a.x) / (v.b.y - v.a.y)) != 0;
+  return v;
+}
+
+void draw_view_frame(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
+  if (!v.wanted)
+    return;
+  const float s = L.s;
+  if (!v.shown) {
+    dl->AddRectFilled(v.a, v.b, rgba(8, 14, 44, 0.75f * a));
+    const float k = 2.1f * s;
+    const std::vector<std::string> lines =
+        wrap(T("Aquí se ven en vivo los personajes de la fase en la que estás."), k, v.b.x - v.a.x - 40.f * s);
+    float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
+    for (const std::string& line : lines) {
+      text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
+      y += line_h(k);
+    }
+  }
+  dl->AddRect(v.a + ImVec2(3.f * s, 3.f * s), v.b + ImVec2(3.f * s, 3.f * s), rgba(0, 0, 10, 0.6f * a), 0.f, 0, 5.f * s);
+  dl->AddRect(v.a, v.b, rgba(255, 255, 255, a), 0.f, 0, 5.f * s);
 }
 
 // ---- Button prompts: the last device used, in the button_style setting's look ----
@@ -1561,6 +1653,13 @@ int ctl_pad_style(const AuroraRecompMenu& m) {
     return PADCount() > 0 ? 1 : 2;
   }
 }
+// Kind::Move: the left and right ends of a cell, in the layout's units.
+std::pair<float, float> move_cell(const Layout& L, int cell) {
+  constexpr float kWide[][2] = {{630.f, 500.f}, {485.f, 250.f}, {235.f, 0.f}}, kNarrow[][2] = {{486.f, 386.f}, {378.f, 193.f}, {185.f, 0.f}};
+  const float* from_the_right = (L.narrow ? kNarrow : kWide)[cell];
+  return {L.sliderX1 - from_the_right[0], L.sliderX1 - from_the_right[1]};
+}
+
 float ctl_cell_x(const Layout& L, int col) {
   const float mid = (L.arrowL + L.arrowR) * 0.5f, half = (L.arrowR - L.arrowL) * 0.5f;
   return col == 0 ? mid - half * 0.52f : mid + half * 0.52f;
@@ -1575,6 +1674,10 @@ void open_menu(const AuroraRecompMenu* m) {
   g_openTime = ImGui::GetTime();
   g_snap = true;
   g_otherSub = -1;
+  g_afterImages = kNoAfterImages;
+  if (!g_backTo.empty())  // closed in one of them
+    g_catTarget = g_backTo.front().cat;
+  g_backTo.clear();
   g_catPos = g_catFrom = static_cast<float>(g_catTarget);
   g_catTime = -10.0;
   g_scrollTarget = 0.f;
@@ -1818,12 +1921,23 @@ void draw(const AuroraRecompMenu* mp) {
   // Last device used: its buttons are the ones shown (track_last_device, at the top of draw).
 
   std::vector<Category> cats = build(m);
-  const int builtSub = g_otherSub;  // Otros section the rows were built for
-  const int ncat = static_cast<int>(cats.size());
+  auto page = [] { return std::make_pair(g_otherSub, g_afterImages); };
+  const auto builtPage = page();  // the one the rows were built for
+  int ncat = static_cast<int>(cats.size());
   auto wrap_cat = [&](int i) { return ((i % ncat) + ncat) % ncat; };
   g_cat = wrap_cat(g_catTarget);
   g_row = std::clamp(g_row, 0, static_cast<int>(cats[g_cat].opts.size()) - 1);
   bool changed = false;
+  auto show_page = [&](const Page& p) {
+    g_otherSub = p.otherSub;
+    g_afterImages = p.afterImages;
+    if (g_catTarget != p.cat || g_afterImages >= kFirstTeam) {  // other tabs
+      g_catTarget = p.cat;
+      g_catFrom = g_catPos = static_cast<float>(p.cat);
+    }
+    g_row = p.row;
+    g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
+  };
   // Controles: a Button resets the remap (lo 1 controller, 2 keyboard).
   auto open_button = [&](const Opt& o) {
     if (o.lo < 0)  // an information row
@@ -1834,11 +1948,11 @@ void draw(const AuroraRecompMenu* mp) {
       snd(2);
       return;
     }
-    if (o.lo >= 10) {  // Otros: open a section
-      g_otherRow = g_row;
-      g_otherSub = o.lo - 10;
-      g_row = 0;
-      g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
+    if (o.lo >= kOtherSectionButton) {
+      g_backTo.push_back({g_otherSub, g_afterImages, g_catTarget, g_row});
+      const int page = o.lo - kAfterImagesButton;
+      show_page({page < 0 ? o.lo - kOtherSectionButton : g_otherSub, std::max(page, kNoAfterImages),
+                 page >= kFirstTeam ? 0 : g_catTarget, 0});
       snd(2);
       return;
     }
@@ -1892,7 +2006,11 @@ void draw(const AuroraRecompMenu* mp) {
     snd(1);
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
-    g_otherSub = -1;
+    if (g_afterImages < kFirstTeam) {  // else the tabs are a team's characters
+      g_otherSub = -1;
+      g_afterImages = kNoAfterImages;
+      g_backTo.clear();
+    }
     g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
   };
   auto change_row = [&](Opt& o, int dir) {
@@ -1907,6 +2025,14 @@ void draw(const AuroraRecompMenu* mp) {
   auto start_close = [&] {
     snd(4);
     set_open(mp, false);
+  };
+  auto go_back = [&] {  // to the page that opened this one
+    if (g_backTo.empty())
+      return start_close();
+    const Page p = g_backTo.back();
+    g_backTo.pop_back();
+    show_page(p);
+    snd(4);
   };
 
   // Input: pad, keyboard. Back: pad_back_key() (west as in the game's menus, east with "Back with
@@ -1925,13 +2051,7 @@ void draw(const AuroraRecompMenu* mp) {
     if (pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace, ImGuiKey_F1,
                  ImGuiKey_GamepadBack},
                 false)) {
-      if (g_otherSub >= 0 && std::strcmp(cats[g_cat].id, "sec_other") == 0) {
-        g_otherSub = -1;  // back to the Otros sections
-        g_row = g_otherRow;
-        g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
-        snd(4);
-      } else
-        start_close();
+      go_back();
     } else if (pressed({menu_north(), ImGuiKey_I}, false)) {
       if (pv_key(cats[g_cat].opts[g_row]) != nullptr) {
         pv_begin(cats[g_cat].opts[g_row], now);
@@ -1954,7 +2074,15 @@ void draw(const AuroraRecompMenu* mp) {
       if (g_row != rowBefore)
         snd(1);
       Opt& o = c.opts[g_row];
-      if (o.kind == Kind::Bind) {  // left / right pick the controller or the keyboard cell
+      if (o.kind == Kind::Move) {  // left / right pick the cell
+        const int cells = static_cast<int>(o.cells.size()), before = g_moveCell;
+        if (pressed({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}))
+          g_moveCell = std::max(g_moveCell - 1, 0);
+        if (pressed({ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow, ImGuiKey_D}))
+          g_moveCell = std::min(g_moveCell + 1, cells - 1);
+        if (g_moveCell != before)
+          snd(1);
+      } else if (o.kind == Kind::Bind) {  // left / right pick the controller or the keyboard cell
         if (pressed({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}, false) &&
             ctl::g_col != 0) {
           ctl::g_col = 0;
@@ -2023,9 +2151,12 @@ void draw(const AuroraRecompMenu* mp) {
   const bool moved = io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f;
   auto hover = [&](ImVec2 a, ImVec2 b) { return mouse.x >= a.x && mouse.x < b.x && mouse.y >= a.y && mouse.y < b.y; };
 
-  if (g_otherSub != builtSub)  // a section opened / closed by the input above: its rows this frame
+  if (page() != builtPage) {  // opened / closed by the input above: its rows this frame
     cats = build(m);
-  const int builtSub2 = g_otherSub;  // a click on a section below opens it next frame: no text flash
+    ncat = static_cast<int>(cats.size());
+    g_cat = wrap_cat(g_catTarget);
+  }
+  const auto shownPage = page();  // a click below opens another next frame: no text flash
   Category& cur = cats[g_cat];
   const int nrows = static_cast<int>(cur.opts.size());
   g_row = std::clamp(g_row, 0, nrows - 1);
@@ -2050,6 +2181,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- 1. Backdrop: the blurred game frame (or black) ----
+  const auto backdrop = [&] {
   if ((g_cap == Cap::Done || g_capRedo) && g_capTex != 0) {
     const float capA = clamp01(static_cast<float>(now - g_capT) / 0.15f);
     const float bar = (L.pic1.x - L.pic0.x) * g_capSide;
@@ -2077,6 +2209,19 @@ void draw(const AuroraRecompMenu* mp) {
       dl->AddRectFilled(ImVec2(b.x, 0), ImVec2(ds.x, ds.y), rgba(0, 0, 0, bgA));
     }
   }
+  };
+  const LiveView view = after_image_view(m, L, cur, now);
+  if (view.shown) {  // the game shows through it
+    const ImVec2 v0 = view.a, v1 = view.b;
+    const ImVec4 around[] = {{0, 0, ds.x, v0.y}, {0, v1.y, ds.x, ds.y}, {0, v0.y, v0.x, v1.y}, {v1.x, v0.y, ds.x, v1.y}};
+    for (const ImVec4& r : around) {
+      dl->PushClipRect(ImVec2(r.x, r.y), ImVec2(r.z, r.w));
+      backdrop();
+      dl->PopClipRect();
+    }
+  } else
+    backdrop();
+  draw_view_frame(dl, view, L, cA);
   // ---- 3. Yellow band, sliding in from the left ----
   {
     const float left = L.narrow ? L.o.x : 0.f;  // 16:9: from the window's left edge
@@ -2183,6 +2328,13 @@ void draw(const AuroraRecompMenu* mp) {
         text(dl, ImVec2((ta.x + tb.x - tw) * 0.5f, (ta.y + tb.y) * 0.5f - mid_off(k)), k, rgba(tint, tint, tint, a),
              cats[it.i].name);
       }
+      if (!cats[it.i].face.empty()) {
+        const bool right = it.d > 0.5f;  // at the end that the tab in the centre does not cover
+        const float size = sl.h * (std::fabs(it.d) < 0.5f ? 1.75f : 1.3f) * s;
+        const ImVec2 f(right ? tb.x - size * 1.35f : ta.x + size * 0.35f, (ta.y + tb.y - size) * 0.5f);
+        if (const Tex& face = image(cats[it.i].face.c_str()); face.state == 2)
+          dl->AddImage(face.id, f, f + ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), rgba(tint, tint, tint, a));
+      }
     }
     // L1 / R1 (Q / E ...) at the sides.
     for (int side = 0; side < 2; ++side) {
@@ -2224,6 +2376,15 @@ void draw(const AuroraRecompMenu* mp) {
         text(dl, ImVec2(x, P(0, L.listY0 - 20.f).y - mid_off(kh)), kh, rgba(205, 220, 255, 0.95f * rowsA), names[col]);
       }
     }
+    if (g_afterImages >= kFirstTeam) {
+      const float k = 1.05f * s;
+      const char* names[] = {T("Activa"), T("Tipo"), T("Brillo")};
+      for (int cell = 0; cell < 3; ++cell) {
+        const auto [x0, x1] = move_cell(L, cell);
+        text(dl, ImVec2(P((x0 + x1) * 0.5f + slide, 0).x - text_w(names[cell], k) * 0.5f, P(0, L.listY0 - 20.f).y - mid_off(k)), k,
+             rgba(205, 220, 255, 0.95f * rowsA), names[cell]);
+      }
+    }
     dl->PushClipRect(ca, cb, true);
     // Selection: a light blue translucent bar that breathes, as in the game's pause menu.
     {
@@ -2233,6 +2394,22 @@ void draw(const AuroraRecompMenu* mp) {
       dl->AddRectFilled(a, b, rgba(70, 135, 255, (0.08f + 0.04f * pulse) * rowsA), 12.f * s);
     }
     const float kName = 1.65f * s, kValue = 1.65f * s;  // option text a bit smaller than the mockup (user)
+    // Name: up to two lines; longer (mod folder names) gets smaller.
+    auto name_of = [&](const Opt& opt, float width, float cy, float a, bool sel) {
+      float k = kName;
+      std::vector<std::string> lines = rich_wrap(opt.label, k, width);
+      while (lines.size() > 2 && k > kName * 0.66f) {
+        k *= 0.92f;
+        lines = rich_wrap(opt.label, k, width);
+      }
+      const float lh = line_h(k);
+      const int nl = std::min<int>(2, static_cast<int>(lines.size()));
+      float y = P(0, cy).y - lh * (nl - 1) * 0.5f - mid_off(k);
+      for (int l = 0; l < nl; ++l, y += lh) {
+        const ImVec2 tp(P(L.nameX + slide, 0).x, y);
+        rich_line(dl, tp, k, rgba(255, 255, 255, a), lines[l], false, sel ? rgba(255, 205, 40, a) : 0u);
+      }
+    };
     for (int i = 0; i < nrows; ++i) {
       Opt& opt = cur.opts[i];
       const float top = L.listY0 + L.pitch * (static_cast<float>(i) - g_scroll);
@@ -2259,7 +2436,13 @@ void draw(const AuroraRecompMenu* mp) {
             open_button(opt);
           else if (opt.kind == Kind::Bind)
             bind_press(opt, mouse.x < P(L.valueCX, 0).x ? 0 : 1);
-          else if (opt.kind == Kind::Toggle)
+          else if (opt.kind == Kind::Move) {
+            for (int cell = 0; cell < static_cast<int>(opt.cells.size()); ++cell)
+              if (const auto [x0, x1] = move_cell(L, cell); mouse.x >= P(x0, 0).x && mouse.x < P(x1, 0).x) {
+                g_moveCell = cell;
+                change_row(opt, 1);
+              }
+          } else if (opt.kind == Kind::Toggle)
             change_row(opt, 1);
           else
             change_row(opt, mouse.x < P(L.valueCX, 0).x ? -1 : 1);
@@ -2324,7 +2507,42 @@ void draw(const AuroraRecompMenu* mp) {
         }
         continue;
       }
+      if (opt.kind == Kind::Move) {
+        const auto [first, last] = move_cell(L, 0);
+        name_of(opt, (first - L.nameX - 20.f) * s, cy, a, sel);
+        const bool on = opt.cells[0].get() != 0;
+        for (int cell = 0; cell < static_cast<int>(opt.cells.size()); ++cell) {
+          const Opt& value = opt.cells[cell];
+          const auto [x0, x1] = move_cell(L, cell);
+          const float middle = P((x0 + x1) * 0.5f + slide, 0).x;
+          const bool here = sel && g_moveCell == cell;
+          // "As above" also says, smaller, what that is now.
+          const bool above = cell > 0 && value.get() == 0;
+          const std::string now_is = !above ? "" : cell == 1 ? T(*m.after_images->type != 0 ? "Estática" : "Sigue")
+                                                             : T(*m.after_images->glow != 0 ? "Sí" : "No");
+          const std::string lines[] = {value_text(value), now_is};
+          const float shown = a * (on || here ? 1.f : 0.45f);
+          for (int line = 0; line < (above ? 2 : 1); ++line) {
+            float k = (line == 1 ? 1.f : above ? 1.15f : 1.45f) * s;
+            const float room = (x1 - x0 - 10.f) * s, w = text_w(lines[line].c_str(), k);
+            if (w > room)
+              k *= room / w;
+            const float y = cy + (!above ? 0.f : line == 0 ? -13.f : 15.f);
+            const ImVec2 at(middle - text_w(lines[line].c_str(), k) * 0.5f, P(0, y).y - mid_off(k));
+            if (here && line == 0)
+              text_ol(dl, at, k, rgba(255, 255, 255, a), lines[line].c_str(), rgba(255, 205, 40, a));
+            else
+              text(dl, at, k, line == 1 ? rgba(175, 200, 255, shown) : rgba(255, 255, 255, shown), lines[line].c_str());
+          }
+        }
+        continue;
+      }
       if (opt.kind == Kind::Button) {  // its label centred across the row, no value
+        for (int member = 0; opt.team >= 0 && member < 3; ++member) {
+          const float x = L.nameX + 50.f + 88.f * member + slide;
+          if (const Tex& face = image(face_name(opt.team, member).c_str()); face.state == 2)
+            dl->AddImage(face.id, P(x - 41.f, cy - 41.f), P(x + 41.f, cy + 41.f), ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, a));
+        }
         const float k = kName, tw = text_w(opt.label, k);
         const ImVec2 tp((P(L.nameX - 34.f + slide, 0).x + P(L.sbX0 - 22.f + slide, 0).x - tw) * 0.5f,
                         P(0, cy).y - mid_off(k));
@@ -2334,38 +2552,24 @@ void draw(const AuroraRecompMenu* mp) {
           text(dl, tp, k, rgba(255, 255, 255, a), opt.label);
         continue;
       }
-      // Name: up to two lines; longer (mod folder names) gets smaller.
-      {
-        float k = kName;
-        std::vector<std::string> lines = rich_wrap(opt.label, k, L.nameW * s);
-        while (lines.size() > 2 && k > kName * 0.66f) {
-          k *= 0.92f;
-          lines = rich_wrap(opt.label, k, L.nameW * s);
-        }
-        const float lh = line_h(k);
-        const int nl = std::min<int>(2, static_cast<int>(lines.size()));
-        float y = P(0, cy).y - lh * (nl - 1) * 0.5f - mid_off(k);
-        for (int l = 0; l < nl; ++l, y += lh) {
-          const ImVec2 tp(P(L.nameX + slide, 0).x, y);
-          rich_line(dl, tp, k, rgba(255, 255, 255, a), lines[l], false, sel ? rgba(255, 205, 40, a) : 0u);
-        }
-      }
+      name_of(opt, L.nameW * s, cy, a, sel);
       // Value.
       const float kick = sel && now - g_kickTime < 0.15 ? 1.f - static_cast<float>(now - g_kickTime) / 0.15f : 0.f;
       if (opt.kind == Kind::Slider) {
         const float f = static_cast<float>(opt.get() - opt.lo) / static_cast<float>(std::max(1, opt.hi - opt.lo));
         // The mockup's slider (shadow, thin rest of the line, thick filled part, handle), shortened
         // to leave room for the value in % at its right end.
-        float pct_w = 120.f;  // room for "100 %" (or the name of its lowest value)
-        if (!opt.names.empty())
+        float pct_w = std::max(120.f, text_w((std::to_string(opt.hi) + opt.unit).c_str(), kValue * 0.9f) / s + 24.f);
+        if (!opt.names.empty())  // the name of its lowest value
           pct_w = std::max(pct_w, text_w(opt.names[0], kValue * 0.9f) / s + 24.f);
         const float x0 = L.sliderX0 + slide, x1 = L.sliderX1 - pct_w + slide, xv = x0 + (x1 - x0) * f;
         const ImU32 white = rgba(255, 255, 255, a), shadow = rgba(0, 0, 10, 0.6f * a);
         const float so = 3.f * s;
+        const auto tint = [a](ImU32 c) { return rgba(c & 255, c >> 8 & 255, c >> 16 & 255, a); };
         dl->AddRectFilled(P(x0, cy - 7.f) + ImVec2(so, so), P(xv, cy + 7.f) + ImVec2(so, so), shadow, 3.f * s);
         dl->AddLine(P(xv, cy) + ImVec2(so, so), P(x1, cy) + ImVec2(so, so), shadow, 3.f * s);
         dl->AddLine(P(xv, cy), P(x1, cy), rgba(255, 255, 255, 0.85f * a), 3.f * s);
-        dl->AddRectFilled(P(x0, cy - 7.f), P(xv, cy + 7.f), white, 3.f * s);
+        dl->AddRectFilled(P(x0, cy - 7.f), P(xv, cy + 7.f), opt.tint != 0 ? tint(opt.tint) : white, 3.f * s);
         dl->AddRectFilled(P(x1 - 2.f, cy - 9.f), P(x1 + 1.f, cy + 9.f), rgba(255, 255, 255, 0.85f * a));
         const ImVec2 ha = P(xv - 7.f, cy - 22.f), hb = P(xv + 7.f, cy + 22.f);
         dl->AddRectFilled(ha + ImVec2(so, so), hb + ImVec2(so, so), shadow, 4.f * s);
@@ -2402,6 +2606,10 @@ void draw(const AuroraRecompMenu* mp) {
           k *= room / tw0;
         const float tw = text_w(vt.c_str(), k);
         const ImVec2 vp(P(L.valueCX + slide, 0).x - tw * 0.5f, P(0, cy).y - mid_off(k));
+        if (opt.tint != 0) {
+          const ImVec2 q0(vp.x + tw + 16.f * s, P(0, cy - 17.f).y), q1(q0.x + 34.f * s, q0.y + 34.f * s);
+          dl->AddRectFilled(q0, q1, rgba(opt.tint & 255, opt.tint >> 8 & 255, opt.tint >> 16 & 255, a));
+        }
         if (sel)
           text_ol(dl, vp, k, rgba(255, 255, 255, a), vt.c_str(), rgba(255, 205, 40, a));
         else
@@ -2427,6 +2635,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- 8. Button prompt: Back, in a pill ----
+  bool backClicked = false;
   {
     const ImU32 white = rgba(255, 255, 255, cA), shadow = rgba(0, 0, 10, 0.6f * cA);
     // ~0.7x of the first design (user 2026-11-30: prompts too big).
@@ -2459,7 +2668,7 @@ void draw(const AuroraRecompMenu* mp) {
       if (pv_open())
         pv_end();
       else
-        start_close();
+        backClicked = true;  // after all is drawn: it changes the rows
     }
     // Left of it: Triangle, on a setting with pictures; with them open, the whole screen.
     if (!g_coop && !g_achMode && (pv_open() || pv_key(cur.opts[g_row]) != nullptr)) {
@@ -2505,7 +2714,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- Description of the selected option, always, under the rows (left of the Back prompt) ----
-  if (list && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
+  if (list && page() == shownPage && g_row >= 0 && g_row < (int)cur.opts.size() &&
       cur.opts[g_row].box == nullptr && cur.opts[g_row].desc != nullptr && cur.opts[g_row].desc[0] != '\0') {
     const float x0 = L.nameX, x1 = L.narrow || pv_key(cur.opts[g_row]) != nullptr ? L.promptR - 400.f : L.sbX1;
     const float y0 = L.listY0 + L.rows * L.pitch + 6.f;
@@ -2519,6 +2728,8 @@ void draw(const AuroraRecompMenu* mp) {
     }
   }
 
+  if (backClicked)
+    go_back();
   if (pv_open() && g_pvFull)
     pv_full(dl, L, ds, cur.opts[g_row], now, click && wasFull);
 

@@ -374,13 +374,47 @@ constexpr Value<BlastPhase> team_blast_phase(uint32_t player) { return {0x80303D
 constexpr Value<uint32_t> team_blast_gauge(uint32_t player) { return {0x80303D94u + player * 4u}; }
 constexpr uint32_t kFullGauge = std::bit_cast<uint32_t>(100.0f);
 
+// The colour of the ribbon a character trails behind, RGBA, by CharacterId: half as bright as its ball.
+constexpr Value<uint32_t> ribbon_colour(uint32_t character) { return {0x8025AA48u + character * 4u}; }
+
 // ---- A character ----
 
-enum class CharacterId : uint8_t { Amy = 6, Espio = 9 };
+enum class CharacterId : uint8_t {
+    Sonic, Knuckles, Tails, Shadow, Omega, Rouge, Amy, Big, Cream, Espio, Vector, Charmy
+};
 enum class CharacterType : uint32_t { Speed = 0, Fly = 1, Power = 2 };
 
 // What a character is doing (Character::move).
+// What a character does. Some numbers mean something else for each type.
 enum class Move : uint16_t {
+    Ball = 0x01,  // on the ground
+    Jump = 0x02,  // and what comes after some attacks, in the air
+    Running = 0x0E,
+    HomingAttack = 0x0F,
+    TriangleDive = 0x43,
+    // Speed.
+    LightDash = 0x3D,
+    Tornado = 0x42,        // Sonic and Shadow
+    LeafSwirl = 0x47,      // Espio's
+    TornadoHammer = 0x48,  // Amy's
+    OnTheWall = 0x44,
+    AmyFloating = 0x4D,  // with the hammer
+    // Power. The first hit of Big and Vector is ComboStart.
+    FirstHit = 0x38,
+    SecondHit = 0x39,
+    ThirdHit = 0x3A,
+    ComboStart = 0x46,
+    ThirdHitRunning = 0x56,
+    BellyFlop = 0x4E,
+    BellyFlopLanding = 0x4F,
+    HoldingTeammates = 0x3F,  // in the air, before it shoots them (Fire Dunk)
+    AfterFireDunk = 0x40,
+    // Fly.
+    ThunderShoot = 0x3C,
+    CreamAttack = 0x49,
+    CreamAttackEnd = 0x4A,
+    TailsAttack = 0x4B,  // and Rouge's
+    CharmyAttack = 0x50,
     TakingOff = 0x29,
     Flying = 0x34,
     TiredOfFlying = 0x35,
@@ -414,6 +448,12 @@ struct Character {
     uint32_t second_animation_player() const { return address + 0x91Cu; }
     Value<CharacterType> type() const { return {address + 0x9B4u}; }
     Value<uint32_t> team() const { return {address + 0x9B8u}; }
+    bool on_the_ground() const { return (Read16(address + 0x6F6u) & 3u) != 0u; }
+    Value<float> forward_speed() const { return {address + 0x7C0u}; }  // units a frame
+    Value<float> upward_speed() const { return {address + 0x7C4u}; }
+    Value<uint8_t> invisible() const { return {address + 0x6A0u}; }         // Espio
+    Value<uint8_t> third_hit_level() const { return {address + 0xA48u}; }  // Power: that of the team when it started
+    Value<uint32_t> ball_colour() const { return {address + 0xA2Cu}; }  // RGBA: the glow around it when it is a ball
     Value<uint16_t> move_time() const { return {address + 0xA4Au}; }  // frames in this move
     // Of flying: grows with the distance, 180 is the most.
     Value<float> tiredness() const { return {address + 0xA5Cu}; }

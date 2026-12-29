@@ -125,7 +125,35 @@ bool CheatFreecamPad(uint16_t buttons, int sx, int sy, int cx, int cy, int tl, i
 void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camera's frame, before its update
 extern std::atomic<bool> g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
 bool MovesetEnabled();  // moveset.cpp: the option as applied this game frame
-void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset
+// How after-images look: `glows` like the ball a character becomes (its light is added to what is behind), or is flat.
+struct AfterImageLook {
+    bool glows = false;
+    int copies = 4;        // how many follow the character
+    int frames_apart = 4;  // game frames from one to the next
+    int newest = 86;       // how opaque it is, percent
+    int oldest = 35;       // the last of those that follow
+    int whole_at = 4;      // the closer to the character than this, the more transparent; 0: never
+    int fade_ms = 300;     // how long one that stays takes to fade out
+    int own_colour = 0;    // 0: that of the ball of each character; 1: rgb
+    int rgb[3] = {0, 170, 255};
+};
+// afterimages.cpp: `who`, any of the twelve characters, leaves see-through copies of itself behind. They follow it, or
+// each one `stays` where it was left. To be called in every game frame while they are wanted; then they go out by
+// themselves.
+void AfterImages(game::Character who, const AfterImageLook& look, bool stays);
+extern uint32_t g_afterimage;  // the copy being drawn, from 1; 0: none
+// afterimage_viewer.cpp: the character of the After-image pages, in the frame that is about to be shown, where the menu
+// leaves room for it.
+void AfterImageViewerFrame(PPCContext& ctx, uint8_t* base);
+int AfterImageView(int character, int move, int look, float left, float top, float right, float bottom, float shape);
+void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset and jump_tricks
+bool InJumpTrick(game::Character who);  // moveset.cpp: in one of the tricks of jump_tricks
+// afterimage_moves.cpp: the after-images chosen in Others > Modifiers, by character (game::CharacterId).
+void AfterImageMovesFrame();  // per game frame
+const struct AuroraAfterImages* AfterImagesMenu();
+std::string AfterImageMovesText(uint32_t character);  // for the ini
+void AfterImageMovesParse(uint32_t character, const std::string& text);
+const char* AfterImageCharacter(uint32_t character);  // its name in the ini; null: there are no more
 bool DrawComboNumber(PPCContext& ctx, uint8_t* base);  // uncapped_combo.cpp: draws the HUD text if it is one of its numbers
 uint32_t RetracesSkipped();  // devices.cpp: retraces dropped because the game was late (game thread)
 inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)
@@ -267,6 +295,9 @@ struct Settings {
     bool uncapped_combo = false;  // chains of more than 5 enemies are worth more than 2000 (uncapped_combo.cpp)
     bool jump_tricks = false;     // jumping out of the ground action does a trick (moveset.cpp)
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
+    int after_image_type = 1;  // 0 they follow the character, 1 each one stays where it was left (afterimage_moves.cpp)
+    int after_image_glow = 1;  // which of the two looks: 0 flat, 1 glowing
+    AfterImageLook after_image_looks[2] = {{.glows = false}, {.glows = true, .newest = 100, .oldest = 60}};
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion

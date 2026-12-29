@@ -196,6 +196,9 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/gameplay/cheats.cpp
         runtime/src/gameplay/moveset.cpp
         runtime/src/gameplay/uncapped_combo.cpp
+        runtime/src/gameplay/afterimages.cpp
+        runtime/src/gameplay/afterimage_moves.cpp
+        runtime/src/gameplay/afterimage_viewer.cpp
         runtime/src/gameplay/anim_retarget.cpp
         runtime/src/gameplay/stage_language.cpp
         runtime/src/gameplay/japanese.cpp

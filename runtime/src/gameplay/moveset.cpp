@@ -37,19 +37,26 @@ namespace sh {
             }
         }
     
+        bool g_in_trick[game::kMaxCharacters] = {};
+    
         // A jump out of the action shows a trick. Nothing else of the jump changes.
         void JumpTricksFrame() {
             static bool s_in_action[game::kMaxCharacters] = {};  // in the frame before
             for (uint32_t slot = 0; slot < game::kMaxCharacters; ++slot) {
                 const game::Character who = game::character(slot);
                 const bool speed = who.address != 0u && who.type() == game::CharacterType::Speed;
-                if (speed && g_settings.jump_tricks && who.animation() == kJump && s_in_action[slot])
+                if (speed && g_settings.jump_tricks && who.animation() == kJump && s_in_action[slot]) {
                     who.animation() = uint16_t(kFirstTrick + game::retrace_count() % kNumTricks);
+                    g_in_trick[slot] = true;
+                } else if (!speed || who.animation() < kFirstTrick || who.animation() >= kFirstTrick + kNumTricks) {
+                    g_in_trick[slot] = false;
+                }
                 s_in_action[slot] = speed && InGroundAction(who);
             }
         }
     }  // namespace
     
+    bool InJumpTrick(game::Character who) { return g_in_trick[who.slot() % game::kMaxCharacters]; }
     bool MovesetEnabled() { return g_ppc_patch_on[game::kPatchLightDashForAll]; }
     
     // Once per game frame (hle.cpp): follows the options. While the moveset is on, the table is checked every frame (a
@@ -57,8 +64,7 @@ namespace sh {
     void MovesetFrame() {
         JumpTricksFrame();
         const bool on = g_settings.full_speed_moveset;
-        if (!on && !MovesetEnabled())
-            return;
+        if (!on && !MovesetEnabled()) return;
         g_ppc_patch_on[game::kPatchLightDashForAll] = g_ppc_patch_on[game::kPatchTriangleJumpForAmy] = on;
         const uint32_t before = on ? kMovesOfAmyAndEspio : kMovesOfShadow;
         const uint32_t after = on ? kMovesOfShadow : kMovesOfAmyAndEspio;

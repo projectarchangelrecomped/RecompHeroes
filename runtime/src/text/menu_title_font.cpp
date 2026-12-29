@@ -643,6 +643,30 @@ bool MakeY(const Alphabet& A, Glyph& y) {
     return true;
 }
 
+// A letter from how much of each pixel is inside (0 to 16): white, with the outline of the others.
+void Paint(Glyph& g, const std::vector<int>& cov, const Alphabet& A) {
+    const int w = g.w, h = g.h;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const int c = cov[size_t(y) * w + x];
+            if (c > 0) {
+                const int k = c * 255 / 16;
+                g.px[size_t(y) * w + x] = Snap(Pack(k, k, 255, 255), A.pal);
+                continue;
+            }
+            int m = kInf;
+            for (int yy = std::max(0, y - 5); yy < std::min(h, y + 6); yy++)
+                for (int xx = std::max(0, x - 5); xx < std::min(w, x + 6); xx++)
+                    if (cov[size_t(yy) * w + xx] >= 8)
+                        m = std::min(m, (xx - x) * (xx - x) + (yy - y) * (yy - y));
+            if (m <= kR2)
+                g.px[size_t(y) * w + x] = A.prof[size_t(m)];
+        }
+    int x0, y0, x1, y1;
+    FillBox(g, x0, y0, x1, y1);
+    g.fx0 = x0, g.fx1 = x1;
+}
+
 // '/': a slanted bar as thick as the l's stem, cap height, its outline from the profile.
 Glyph MakeSlash(const Alphabet& A) {
     int sw = 5;
@@ -673,24 +697,29 @@ Glyph MakeSlash(const Alphabet& A) {
             }
             cov[size_t(y) * w + x] = c;
         }
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            const int c = cov[size_t(y) * w + x];
-            if (c > 0) {
-                const int k = c * 255 / 16;
-                g.px[size_t(y) * w + x] = Snap(Pack(k, k, 255, 255), A.pal);
-                continue;
-            }
-            int m = kInf;
-            for (int yy = std::max(0, y - 5); yy < std::min(h, y + 6); yy++)
-                for (int xx = std::max(0, x - 5); xx < std::min(w, x + 6); xx++)
-                    if (cov[size_t(yy) * w + xx] >= 8)
-                        m = std::min(m, (xx - x) * (xx - x) + (yy - y) * (yy - y));
-            if (m <= kR2)
-                g.px[size_t(y) * w + x] = A.prof[size_t(m)];
+    Paint(g, cov, A);
+    return g;
+}
+
+// V: the v, as tall as the capitals.
+Glyph MakeV(const Alphabet& A, const Glyph& v) {
+    constexpr int M = 5;
+    constexpr float kWider = 1.15f, kTaller = float(kCapH + 1) / float(kXH + 1);
+    int x0, y0, x1, y1;
+    FillBox(v, x0, y0, x1, y1);
+    const auto fill = [&](int x, int y) { return x < 0 || x >= v.w || y < 0 || y >= v.h || !IsFillLayer(v.px[size_t(y) * v.w + x]) ? 0.0f : float(CR(v.px[size_t(y) * v.w + x])); };
+    Glyph g(int(float(x1 - x0 + 1) * kWider) + 2 * M + 1, kCapH + 1 + 2 * M);
+    g.base = M + kCapH;
+    std::vector<int> cov(size_t(g.w) * g.h, 0);
+    for (int y = 0; y < g.h; y++)
+        for (int x = 0; x < g.w; x++) {
+            const float fx = float(x - M) / kWider + float(x0), fy = float(y1) - float(g.base - y) / kTaller;
+            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+            const float px = fx - float(ix), py = fy - float(iy);
+            const float here = (fill(ix, iy) * (1 - px) + fill(ix + 1, iy) * px) * (1 - py) + (fill(ix, iy + 1) * (1 - px) + fill(ix + 1, iy + 1) * px) * py;
+            cov[size_t(y) * g.w + x] = int(here * 16.0f / 255.0f + 0.5f);
         }
-    FillBox(g, x0, y0, x1, y1);
-    g.fx0 = x0, g.fx1 = x1;
+    Paint(g, cov, A);
     return g;
 }
 
@@ -700,6 +729,13 @@ void Complete(Alphabet& A) {
         if (MakeY(A, y))
             A.g['y'] = std::move(y), A.made += " y(u stems + g under its counter)";
     }
+    if (const auto v = A.g.find('v'); !A.g.count('w') && v != A.g.end()) {  // two v that share the stroke in the middle
+        constexpr int kStroke = 5;
+        const int next = v->second.fx1 - v->second.fx0 + 1 - kStroke;
+        A.g['w'] = Merged({{&v->second, 0, 0}, {&v->second, next, 0}}, v->second.base), A.made += " w(v + v)";
+    }
+    if (const auto v = A.g.find('v'); !A.g.count('V') && v != A.g.end())
+        A.g['V'] = MakeV(A, v->second), A.made += " V(v)";
     if (!A.g.count('/'))
         A.g['/'] = MakeSlash(A), A.made += " /";
     for (const Acc& a : kAcc) {
