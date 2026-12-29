@@ -121,7 +121,7 @@ constexpr MoveOfCharacter kMoves[] = {
      "Triangle Jump", {0x5C, 7, 1}},
     {"triangle_dive", kSpeed | kFly | kPower, DoesAny<Move::TriangleDive>, "Triangle Dive", {0x3F, 6, -1}, "Los tres planean cogidos de las manos."},
     {"ground_trick", kSpeed, InJumpTrick, "Truco desde el suelo", {0x5D, 4, 1.66f, true},
-     "Los trucos de la opción Trucos de salto de Adventure\u00a02.", false, true},
+     "Los trucos de la opción Trucos desde el suelo.", false, true},
     {"rainbow_ring", kSpeed,
      [](Character who) {
          return DoesATrick(who) && !InJumpTrick(who) && !MemoryOf(who).after_homing && !MemoryOf(who).after_wall;

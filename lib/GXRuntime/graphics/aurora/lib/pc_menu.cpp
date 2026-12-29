@@ -507,7 +507,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
     add(modifiers, m.uncapped_combo, T("Combo sin límite (1J)"),
         T("En el juego original, una cadena de 5 enemigos o más vale siempre 2000 puntos. Activado: cada enemigo a partir del sexto suma 250 más, y el total se ve transparente hasta que acaba la cadena, en los colores del arcoíris. Los enemigos que destruye un Team Blast no cuentan. Desactivado: como el juego original."));
-    add(modifiers, m.jump_tricks, T("Trucos de salto de Adventure\u00a02"),
+    add(modifiers, m.jump_tricks, T("Trucos desde el suelo"),
         T("Un salto desde el ataque en el suelo del botón de acción hace una de las tres acrobacias que salen al destruir a un enemigo con el Homing Attack, al azar. El salto es el mismo de siempre: solo cambia la animación. Para los personajes de Velocidad."));
     if (m.team_blast_audio != nullptr) {
       auto [g, s] = integer(m.team_blast_audio);

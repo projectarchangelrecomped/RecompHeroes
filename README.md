@@ -91,7 +91,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 ### Other tab
 - **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, endless boost and time in special stages, and keeping the special stage key after a hit or a lost life.
-- **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %), uncapped combo (1 player), Adventure 2 jump tricks, and what plays during a Team Blast (its song, the stage music or both).
+- **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %), uncapped combo (1 player), ground tricks, and what plays during a Team Blast (its song, the stage music or both).
 - **Fixes** for quirks of the original game, each one optional.
 - **JP Disc settings** (off by default): mouths, title logo and short voices of the Japanese version, all of them already on the disc.
 
