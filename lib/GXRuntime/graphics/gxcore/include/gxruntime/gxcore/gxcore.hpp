@@ -62,6 +62,8 @@ extern bool g_stage_active;
 extern bool g_hud_force_4x3;
 // Stage HUD sprites (tagged XF 0x104B by the runtime) keep the HUD layout, force_4x3 or not (#49).
 extern bool g_hud_sprite_wide;
+// Split screen, in a stage: each half shows a wider view of its own, with its player's HUD at its edges.
+extern bool g_split_screen;
 // PC options menu open in a stage: the game's 2D draws (pause box, HUD) are dropped, so the
 // frame the menu reads back for its blurred backdrop shows only the scene (set by the runtime).
 extern bool g_hide_ui_2d;

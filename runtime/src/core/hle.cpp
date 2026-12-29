@@ -146,6 +146,10 @@ struct CameraView {
     static constexpr uint32_t kBoundingBox = 0x10Cu;  // of all the view, from the camera's address
     uint32_t camera;
 
+    bool half_the_screen() const {  // of one of two players: taller than it is wide
+        const game::rw::Camera view{camera};
+        return game::mode_switch().two_players() != 0 && view.view_height() > view.view_width();
+    }
     uint32_t plane(uint32_t i) const { return camera + 0x94u + i * 0x14u; }  // normal (3 floats) and distance
     uint32_t closest_corner(uint32_t i) const { return plane(i) + 0x10u; }   // of a box: a byte per axis, 0 or 1
     uint32_t corner(uint32_t i) const { return camera + 0x124u + i * 12u; }  // 3 floats
@@ -183,7 +187,8 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
             n[i][c] = ldf(view.plane(i) + c * 4u);
     auto dot3 = [](const double* a, const double* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
     // Near/far: the antiparallel pair. The other four pair up so that each pair's normal sum
-    // lies along the view axis; the horizontal pair is the wider (less antiparallel) one.
+    // lies along the view axis; the horizontal pair is the wider (less antiparallel) one, or the narrower one in half
+    // the screen.
     int nearp = -1;
     for (int i = 0; i < 6 && nearp < 0; ++i)
         for (int j = i + 1; j < 6; ++j)
@@ -219,7 +224,8 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
     }
     int a0 = side[pairing[bp][0]], b0 = side[pairing[bp][1]];
     int a1 = side[pairing[bp][2]], b1 = side[pairing[bp][3]];
-    if (dot3(n[a1], n[b1]) > dot3(n[a0], n[b0])) {
+    const bool second_pair_wider = dot3(n[a1], n[b1]) > dot3(n[a0], n[b0]);
+    if (second_pair_wider != view.half_the_screen()) {
         std::swap(a0, a1);
         std::swap(b0, b1);
     }
@@ -664,7 +670,35 @@ void wrap_fn_800C731C(PPCContext& ctx, uint8_t* base) {
     sh::StageHudLoaded();  // the language the HUD is now in
 }
 
-constexpr uint32_t kTagNone = 0u, kTagStageHud = 1u, kTagLoadingScreen = 2u;  // sh::GxTagHud
+// sh::GxTagHud; gxcore.cpp has the same list. From kTagPlayerHud on: of one of two players.
+constexpr uint32_t kTagNone = 0u, kTagStageHud = 1u, kTagLoadingScreen = 2u;
+constexpr uint32_t kTagPlayerHud = 3u, kTagBobsledTime = 4u, kTagBobsledLaps = 5u;
+constexpr uint32_t kTagPowerGauge = 6u, kTagWins = 7u;
+
+// Two players: the tag of what `caller` (a return address) draws, if it is of one of them. The pause menu and the
+// messages, which the stage HUD's function also calls, are for the whole screen.
+static uint32_t PlayerHudTag(uint32_t caller) {
+    constexpr uint32_t kStageHud = 0x800C4C18u, kStageHudEnd = 0x800C59C4u;
+    constexpr uint32_t kBobsledCrown = 0x8011519Cu, kBobsledTime = 0x801154BCu;
+    constexpr uint32_t kBobsledLaps = 0x80115A38u, kBobsledEnd = 0x80115BB4u;
+    constexpr uint32_t kWins = 0x801212C8u, kWinsEnd = 0x801213CCu;  // after the bar of the race
+    uint32_t tag = kTagNone;
+    if (caller >= kStageHud && caller < kStageHudEnd)
+        tag = kTagPlayerHud;
+    else if (caller >= kBobsledCrown && caller < kBobsledEnd)
+        tag = caller >= kBobsledTime && caller < kBobsledLaps ? kTagBobsledTime : kTagBobsledLaps;
+    else if (caller >= kWins && caller < kWinsEnd)
+        tag = kTagWins;
+    return tag != kTagNone && game::mode_switch().two_players() != 0 ? tag : kTagNone;
+}
+
+static void DrawTagged(uint32_t tag, void (*draw)(PPCContext&, uint8_t*), PPCContext& ctx, uint8_t* base) {
+    if (tag != kTagNone)
+        sh::GxTagHud(tag);
+    draw(ctx, base);
+    if (tag != kTagNone)
+        sh::GxTagHud(kTagNone);
+}
 
 // Stage HUD sprite draw (fn_8016E840, config/recomp.ini [wrap]): the game's routine for every piece of
 // the stage HUD (counters, team icons, the chain score popups). Its draws are tagged, so the goal /
@@ -672,13 +706,76 @@ constexpr uint32_t kTagNone = 0u, kTagStageHud = 1u, kTagLoadingScreen = 2u;  //
 PPC_EXTERN_FUNC(sub_8016E840_orig);
 void wrap_fn_8016E840(PPCContext& ctx, uint8_t* base) {
     static int s_depth = 0;
-    if (s_depth++ == 0)
-        sh::GxTagHud(kTagStageHud);
+    if (s_depth++ == 0) {
+        const uint32_t tag = PlayerHudTag(uint32_t(ctx.lr));
+        sh::GxTagHud(tag != kTagNone ? tag : kTagStageHud);
+    }
     if (!sh::DrawComboNumber(ctx, base))
         sub_8016E840_orig(ctx, base);
     if (--s_depth == 0)
         sh::GxTagHud(kTagNone);
 }
+
+// The HUD's models of each member of a team: tables of three for player 1, then three for player 2.
+constexpr uint32_t kLevelLights = 0x80253DB8u, kNoChangeMarks = 0x80253DD0u;
+static bool IsOfPlayer(uint32_t player, uint32_t table, uint32_t model) {
+    for (uint32_t member = 0; member < 3; ++member)
+        if (model == sh::Read32(table + (player * 3u + member) * 4u))
+            return true;
+    return false;
+}
+
+PPC_EXTERN_FUNC(sub_8016F488);  // the game's 2D matrix: push
+PPC_EXTERN_FUNC(sub_8016EAB4);  // set to none
+PPC_EXTERN_FUNC(sub_8016F894);  // scale by f1, f2
+PPC_EXTERN_FUNC(sub_8016F8FC);  // then move by f1, f2, before that scale
+PPC_EXTERN_FUNC(sub_8016F860);  // pop
+static void PushTextScale(PPCContext& ctx, uint8_t* base, float move_right) {
+    constexpr float kTextWidth = 1.23115f;  // the game narrows player 1's models by as much
+    const PPCContext saved = ctx;
+    sub_8016F488(ctx, base);
+    sub_8016EAB4(ctx, base);
+    ctx.f[1] = kTextWidth;
+    ctx.f[2] = 1.f;
+    sub_8016F894(ctx, base);
+    ctx.f[1] = move_right;
+    ctx.f[2] = 0.f;
+    sub_8016F8FC(ctx, base);
+    ctx = saved;
+}
+
+// A 2D model (config/recomp.ini [wrap]): in the stage HUD, the team wheels, the Team Blast gauge and the ring.
+//
+// Two players: the game places player 1's level lights and no-change marks for the scale that the HUD's texts leave set
+// for the next frame. A model stays where it was first drawn, so lights that are on in the HUD's first frame, before any
+// text, ended up beside the team. They are always drawn with that scale. In special stages the game (fn_800C420C) places
+// player 2's marks like player 1's, on player 1's team: they are moved back to player 2's.
+PPC_EXTERN_FUNC(sub_802048CC_orig);
+void wrap_fn_802048CC(PPCContext& ctx, uint8_t* base) {
+    constexpr float kFromPlayer1To2 = 288.f / 640.f;  // of the width of the screen
+    const uint32_t tag = PlayerHudTag(uint32_t(ctx.lr)), model = uint32_t(ctx.r[3]);
+    const bool of_player_1 =
+        tag == kTagPlayerHud && (IsOfPlayer(0, kLevelLights, model) || IsOfPlayer(0, kNoChangeMarks, model));
+    const bool misplaced = tag == kTagPlayerHud && IsOfPlayer(1, kNoChangeMarks, model) && game::InSpecialStage();
+    if (of_player_1 || misplaced)
+        PushTextScale(ctx, base, misplaced ? kFromPlayer1To2 : 0.f);
+    DrawTagged(tag, sub_802048CC_orig, ctx, base);
+    if (of_player_1 || misplaced)
+        sub_8016F860(ctx, base);
+}
+
+// 2D vertices (config/recomp.ini [wrap]): in the stage HUD, the crown of a bobsled race and the wins of each player.
+PPC_EXTERN_FUNC(sub_801942C0_orig);
+void wrap_fn_801942C0(PPCContext& ctx, uint8_t* base) {
+    DrawTagged(PlayerHudTag(uint32_t(ctx.lr)), sub_801942C0_orig, ctx, base);
+}
+
+// The power gauge of a special stage, and its message when full (config/recomp.ini [wrap]).
+static uint32_t PowerGaugeTag() { return game::mode_switch().two_players() != 0 ? kTagPowerGauge : kTagNone; }
+PPC_EXTERN_FUNC(sub_9225FFB0_orig);
+void wrap_fn_16_5FEB4(PPCContext& ctx, uint8_t* base) { DrawTagged(PowerGaugeTag(), sub_9225FFB0_orig, ctx, base); }
+PPC_EXTERN_FUNC(sub_92260F34_orig);
+void wrap_fn_16_60E38(PPCContext& ctx, uint8_t* base) { DrawTagged(PowerGaugeTag(), sub_92260F34_orig, ctx, base); }
 
 // Stage loading screen (TObjStageTitle::Disp, fn_8012DAD8, config/recomp.ini [wrap]): its draws are
 // tagged, so gxcore lays them out as that screen (4:3, centred) from the first to the last one.

@@ -3,7 +3,7 @@
 #include "runtime.h"
 
 #include "ppc_symbols.h"
-namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern float g_hud_area; extern bool g_stage_active; extern bool g_hud_force_4x3; extern bool g_hud_sprite_wide; }
+namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern float g_hud_area; extern bool g_stage_active; extern bool g_hud_force_4x3; extern bool g_hud_sprite_wide, g_split_screen; }
 
 #include "platform.h"
 
@@ -309,12 +309,14 @@ void ApplyHudMode() {
     static const bool s_frozen = std::getenv("SH_DBG_FREEZE") != nullptr;  // cheats.cpp: ResultsEnd is the stage there
     results &= !s_frozen;
 #endif
-    // Split screen: each viewport's HUD is built for its 4:3 half and
-    // falls apart when anchored to the window edges: plain 4:3 there whatever the HUD mode.
+    // Two players: the HUD is built for two halves and falls apart when anchored to the window edges. Each player's
+    // follows the HUD mode inside its half (kTagPlayerHud); the rest stays plain 4:3, except the loading screen.
     const bool split = sh::IsGuestRam(settings.address, 0x20u) && settings.two_players() != 0u;
+    gxruntime::gxcore::g_split_screen = split && gxruntime::gxcore::g_stage_active;
     gxruntime::gxcore::g_hud_widescreen =
         g_settings.hud_layout != 0 && gxruntime::gxcore::g_stage_active && !results && !split;
-    gxruntime::gxcore::g_hud_area = g_settings.hud_layout == 1 ? 1.6f : 0.f;  // 16:10 area, or the window
+    constexpr float kHudAreas[] = {4.f / 3.f, 1.6f, 0.f};  // by HUD layout: 4:3, 16:10, the whole window
+    gxruntime::gxcore::g_hud_area = kHudAreas[g_settings.hud_layout];
     gxruntime::gxcore::g_hud_force_4x3 = results || (split && gxruntime::gxcore::g_stage_active);
     // The HUD's own sprites (tagged, wrap_fn_8016E840: chain score popups still up or ending during
     // the goal sequence) keep the window-edge layout there; only split screen takes it from them.

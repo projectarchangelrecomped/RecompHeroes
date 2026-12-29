@@ -252,6 +252,8 @@ struct Camera {
 
     Value<uint32_t> frame() const { return {address + 0x4u}; }
     Value<uint32_t> frame_buffer() const { return {address + 0x60u}; }  // Raster
+    Value<float> view_width() const { return {address + 0x68u}; }       // half of it, at distance 1
+    Value<float> view_height() const { return {address + 0x6Cu}; }
 };
 
 }  // namespace rw
@@ -286,6 +288,10 @@ struct Action {
 };
 constexpr Action action() { return {0x8029C310u}; }
 inline Value<uint32_t> stage_entry_id(uint32_t entry) { return {entry + 4u}; }
+inline bool InSpecialStage() {
+    const uint32_t entry = action().stage_entry();
+    return IsGuestRam(entry) && IsSpecialStage(int32_t(stage_entry_id(entry)));
+}
 
 // The stage's clock: minutes, seconds and frames, a byte each.
 constexpr uint32_t kStageClock = 0x8042C2FBu;

@@ -28,6 +28,7 @@ int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x
 bool g_stage_active = false;
 bool g_hud_force_4x3 = false;
 bool g_hud_sprite_wide = false;  // stage HUD sprites (XF 0x104B tag) keep the HUD layout under force_4x3
+bool g_split_screen = false;
 bool g_hide_ui_2d = false;
 bool g_interp_no_merge_3d = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
@@ -108,7 +109,7 @@ void set_opt_texture_exact(unsigned slot, std::uint32_t w, std::uint32_t h, cons
 float g_perspective_min_width = 600.f;
 bool g_hud_widescreen = false;
 // Aspect (width / height) of the area the widescreen HUD is anchored to; 0 = the whole window.
-// 1.6 (HUD 16:10): on a wider window the HUD stays a little closer to the centre.
+// 1.6 (HUD 16:10): on a wider window the HUD stays a little closer to the centre. 4 / 3: the game's own places.
 float g_hud_area = 0.f;
 std::uint32_t g_world_draw_count = 0;
 std::uint32_t g_movie_draw_count = 0;
@@ -1626,8 +1627,47 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   // through the game's own copies, so no screen-space layout applies to them (#49).
   const std::uint32_t xf_rtt_reg = 0x104Au - 0x1018u;
   const bool to_texture = (draw.xf_reg_mask & (1ull << xf_rtt_reg)) != 0u && draw.xf_regs[xf_rtt_reg] != 0u;
-  const bool full_viewport = !to_texture && ((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-                                             draw.viewport[0] * 2.f >= g_perspective_min_width);
+  const bool viewport_valid = (draw.transform_flags & ar::kDrawTransformViewportValid) != 0u;
+  const float viewport_width = draw.viewport[0] * 2.f;
+  // Split screen: a player's view is half the screen, and gets the same treatment as a whole one.
+  const bool half_screen = g_split_screen && !to_texture && viewport_valid &&
+                           viewport_width < g_perspective_min_width &&
+                           viewport_width >= g_perspective_min_width * 0.5f;
+  const bool full_viewport =
+      half_screen || (!to_texture && (!viewport_valid || viewport_width >= g_perspective_min_width));
+  // What the game is drawing, as the runtime tags it (XF 0x104B; the values of hle.cpp). From kTagPlayerHud on: of one
+  // of two players.
+  enum : std::uint32_t {
+    kTagNone, kTagStageHud, kTagLoadingScreen,
+    kTagPlayerHud, kTagBobsledTime, kTagBobsledLaps, kTagPowerGauge, kTagWins  // the laps: and the crown
+  };
+  const std::uint32_t xf_hud_reg = 0x104Bu - 0x1018u;
+  const std::uint32_t hud_tag =
+      (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u ? draw.xf_regs[xf_hud_reg] : kTagNone;
+  const auto player_hud = [&](float ndc_min, float ndc_max) {
+    // Of both: what is wide, in the middle or across it (START, the pause menu, the time of a ring race).
+    const bool of_both = ndc_max - ndc_min > 1.f || std::fabs(ndc_min + ndc_max) < 0.1f ||
+                         (ndc_min < -0.05f && ndc_max > 0.05f);
+    return hud_tag >= kTagPlayerHud && !of_both;
+  };
+  // Two players: how far a piece of the HUD of one of them goes from its 4:3 place, for each to have theirs in the same
+  // place of their half of the screen.
+  const auto player_hud_shift = [&](float ndc_x, float ndc_y) {
+    // By tag, from kTagPlayerHud: the game places player 2's this many of its 640 pixels to the right of player 1's.
+    // Half the screen is 320. The wins are the only ones it mirrors.
+    constexpr float kApart[] = {288.f, 308.f, 312.f, 290.f, 320.f};
+    const float apart = kApart[hud_tag - kTagPlayerHud];
+    // -1: to the left edge of the half. 0: to its middle. 1: to its right edge.
+    float side = hud_tag == kTagWins && ndc_x < 0.f ? -1.f : hud_tag >= kTagBobsledLaps ? 1.f : 0.f;
+    if (hud_tag == kTagPlayerHud && ndc_y > 0.2f) {
+      // Along the top. Player 2's rings end at 0.33; the Team Blast gauge and the team start at 0.43.
+      const float player_2_x = ndc_x < 0.f ? ndc_x + apart / 320.f : ndc_x;
+      side = player_2_x < 0.38f ? -1.f : 1.f;
+    }
+    const float xs = g_perspective_x_scale;
+    const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
+    return (ndc_x < 0.f ? -0.5f : 0.5f) * (1.f - xs * apart / 320.f) + side * 0.5f * (edge - xs);
+  };
   // Widescreen 2D (menus, HUD, loading screens): the game lays 2D out for a 4:3 screen. Each 2D
   // draw is mapped linearly so that whatever touches the left/right edge of the 4:3 area reaches
   // the window edge (backgrounds, bars, panels extend) while everything else keeps its 4:3
@@ -1869,6 +1909,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         }
       } else if (g_menu_4x3) {
         oa = g_perspective_x_scale, ob = 0.f;  // menus in 4:3: uniform, centred
+      } else if (player_hud(ndc_min, ndc_max)) {
+        const float center = 0.5f * (ndc_min + ndc_max);
+        oa = g_perspective_x_scale;
+        // The crown of a bobsled race is the only one centred in its player's half.
+        ob = hud_tag == kTagBobsledLaps ? (center < 0.f ? -0.5f : 0.5f) - oa * center : player_hud_shift(center, 0.f);
       } else if (g_hud_widescreen && ndc_min <= ndc_max) {
         // Levels: 2D drawn with an orthographic projection (special stages: power gauge, sphere
         // counter, the "Links!" text flying to it) goes to the window sides like the flat-plane HUD.
@@ -2041,16 +2086,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                               std::fabs((ndc_max - ndc_min) * 640.f / 642.f - 2.f) < 0.01f;
         bool band_fill = false;
         const float center = 0.5f * (ndc_min + ndc_max);
-        // The stage HUD's own sprites (XF 0x104B, the runtime's wrap of the game's HUD sprite routine):
-        // laid out as the HUD even during the goal / results screen's plain 4:3 (chain score popups
-        // still up or ending there, #49).
-        const std::uint32_t xf_hud_reg = 0x104Bu - 0x1018u;
-        const std::uint32_t hud_tag =
-            (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u ? draw.xf_regs[xf_hud_reg] : 0u;
-        const bool hud_sprite = g_hud_sprite_wide && hud_tag == 1u;
-        const bool stage_card = hud_tag == 2u;  // the stage loading screen (TObjStageTitle)
+        // The stage HUD's own sprites (the runtime's wrap of the game's HUD sprite routine): laid out as
+        // the HUD even during the goal / results screen's plain 4:3 (chain score popups still up or
+        // ending there, #49).
+        const bool hud_sprite = g_hud_sprite_wide && hud_tag == kTagStageHud;
+        const bool stage_card = hud_tag == kTagLoadingScreen;
         const bool hud_ws = g_hud_widescreen || hud_sprite;
-        const bool force_4x3 = g_hud_force_4x3 && !hud_sprite;
+        const bool force_4x3 = g_hud_force_4x3 && !hud_sprite && !half_screen && !(g_split_screen && stage_card);
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
         // Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
         static std::uint32_t s_world_seen = 0;
@@ -2182,7 +2224,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                          hud_ws ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
         }
-        if (force_4x3) {
+        if (player_hud(ndc_min, ndc_max)) {
+          x_shift = player_hud_shift(center, center_y);
+        } else if (force_4x3) {
           // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
           // grows from a thin bar whose halves would otherwise drift apart)
         } else if (movie_box) {

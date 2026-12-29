@@ -148,7 +148,7 @@ void VideoRetraceTick();
 void GxDepthBias(float ndc);  // depth bias toward the camera for the following draws (0 = none)
 void GxTagPlayer(bool on);    // following draws are playable characters (model shine)
 void GxTagRenderTexture(bool on);  // following draws go to a texture, not the screen
-void GxTagHud(uint32_t kind);  // following draws: 1 stage HUD sprites (goal / results layout, #49), 2 stage loading screen
+void GxTagHud(uint32_t kind);  // following draws are of the stage's HUD or loading screen (kTagStageHud... in hle.cpp)
 void GxTagObject(uint32_t atomic, uint32_t instance);  // following draws: this atomic / instance (interp pairing)
 
 // ---- dvd.cpp ----
@@ -271,7 +271,6 @@ struct Settings {
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
-    bool nitpick_2p_level_lights = false;    // 2P: player 1's level lights on their circles (ini only, not in the menu)
     // Otros > Opciones JP del disco (japanese.cpp)
     bool jp_mouths = false;  // mouths of the scenes drawn by the game
     bool jp_logo = false;    // title logo

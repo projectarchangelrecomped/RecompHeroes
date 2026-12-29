@@ -1067,14 +1067,6 @@ static int RunGameImpl() {
     ThreadsInit();
     if (!LoadDol(dol))
         Fatal("main.dol is malformed");
-    // Two players: the HUD places player 1's lit level lights (fn_800C420C) with player 1's shift, right,
-    // and then the narrowing (0.81225 across) of the small rival team HUD in team battles, which the
-    // circles under them don't get: the lights ended up beside the circles. Only those lights read it.
-    // Ini only (nitpick_2p_level_lights, off: as the original game).
-    constexpr game::Value<uint32_t> level_lights_width{0x8025400Cu};  // a float, as bits
-    constexpr uint32_t kNarrowed = 0x3F4FEF9Du;
-    if (g_settings.nitpick_2p_level_lights && level_lights_width == kNarrowed)
-        level_lights_width = std::bit_cast<uint32_t>(1.0f);
     if (!DvdPrepare(game, exe_dir / "mods", g_settings.mods))
         Fatal("Can't read game/sys/fst.bin");
     if (!SetupBoot(game))

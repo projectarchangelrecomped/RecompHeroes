@@ -450,12 +450,7 @@ bool FindTextures(uint32_t& head, uint32_t& quit) {
 bool SkipRestart() {
     if (int8_t(uint8_t(game::mode_switch().two_players())) != 0)
         return false;
-    if (int32_t(game::lives_of_player_1()) <= 0)
-        return true;
-    const uint32_t entry = game::action().stage_entry();
-    if (entry == 0)
-        return false;
-    return game::IsSpecialStage(int32_t(game::stage_entry_id(entry)));
+    return int32_t(game::lives_of_player_1()) <= 0 || game::InSpecialStage();
 }
 
 // The lines of the menu. The game's own cursor has no Options: its Quit is 2.

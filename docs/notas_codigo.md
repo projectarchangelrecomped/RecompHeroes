@@ -590,6 +590,7 @@ box of its 8 corners). In widescreen the renderer widens the horizontal field of
 1 / g_perspective_x_scale, so objects culled against the 4:3 frustum vanish at the sides:
 widen the left/right planes (camera+0x94, 6 x {normal, dist, closest-corner bytes}) and
 the corners (camera+0x124) by the same factor before the box is computed.
+The horizontal pair of planes is the wider one, except in split screen, whose halves are taller than wide.
 ```
 
 ## hle PE finish and frame trace
@@ -1399,6 +1400,14 @@ an edge are anchored to the window edges instead of the 4:3 area.
 Text sheet glyphs (C4/C8 square 256/512) on one flat plane close to the camera: the subtitles
 of the in-engine cutscenes and the hints use z LEQUAL (the HUD path below needs ALWAYS) and were
 blended as 3D by frame interpolation, their letters jumbled in the in-between images (#96).
+Split screen (g_split_screen): each half widens its own 3D view, as a whole screen does. The game draws both
+players' HUD in one go over the whole screen. hle.cpp tags those draws (XF 0x104B, from kTagPlayerHud on) and each one
+goes to its own half: rings at the left edge; Team Blast gauge, team, laps and the power gauge of special stages at the
+right one; time and crown in the middle; wins at the outer edge of the screen. Player 2's are not half a screen (320 of
+the game's 640 pixels) to the right of player 1's but 288, 290, 308 or 312; both halves share the difference, so both
+HUDs are in the same place of their half. What crosses the middle (START, the pause menu, the time of a ring race) is of
+both players: with the rest (messages, the race's bar) it stays 4:3, centred. Team Battle shows one view for both
+players, with the same HUD.
 ```
 
 ## gxcore loading screen layout
@@ -1416,6 +1425,7 @@ Its draws are tagged by the game's own object (TObjStageTitle::Disp fn_8012DAD8,
 hle.cpp, XF 0x104B = 2). It used to be guessed (a stage module is loaded and no 3D world for
 300 ms): the screen is up before the module is read, and a menu's 3D team can be drawn less
 than 300 ms before, so its first frames now and then sent an emblem to the window edge.
+Split screen: the same, although the rest of what is not a player's HUD is kept in plain 4:3 there.
 ```
 
 ## gxcore cached normals

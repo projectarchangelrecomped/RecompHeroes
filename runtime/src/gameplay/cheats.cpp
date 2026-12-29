@@ -375,13 +375,11 @@ uint32_t StageTime() {
 
 // Special stages, only while their clock runs: not on the results tally.
 void SpecialStageCheats() {
-    const uint32_t entry = game::action().stage_entry();
-    const int stage = IsGuestRam(entry) ? int32_t(game::stage_entry_id(entry)) : -1;
     const uint32_t now = StageTime();
     static uint32_t s_last = ~0u;
     const bool running = now != s_last;
     s_last = now;
-    if (!running || !game::IsSpecialStage(stage))
+    if (!running || !game::InSpecialStage())
         return;
     if (g_settings.cheat_sptime)  // an extension equal to the elapsed time keeps the clock at the limit
         special_time_extension() = now;

@@ -1228,7 +1228,7 @@ void GxTagRenderTexture(bool on) {
 
 
 // XF 0x104B = 1: stage HUD sprite draws (the game's HUD sprite routine); 2: the stage loading screen's
-// (TObjStageTitle). Live FIFO only.
+// (TObjStageTitle); from 3 on: with two players, the HUD of one of them (hle.cpp). Live FIFO only.
 void GxTagHud(uint32_t kind) {
     if (!FifoLinked())
         return;
