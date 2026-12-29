@@ -96,10 +96,10 @@ public:
             ++s_last_label;
         label() = label_ = s_last_label;
     }
-    // Puts them back, if the game has not used their room (of `size` bytes) for something else.
+    // Puts them back, if the game has not used their room (of `size` bytes; 0, not known) for something else.
     void Give(uint32_t geometry, uint32_t size) const {
         const uint32_t place = PlaceInGame(geometry);
-        if (place == 0u || Read32(place) != 0u || !kept() || this->size() != size)
+        if (place == 0u || Read32(place) != 0u || !kept() || (size != 0u && this->size() != size))
             return;
         owner() = place;
         Write32(place, address_);

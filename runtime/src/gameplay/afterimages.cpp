@@ -19,6 +19,7 @@ namespace {
 constexpr uint32_t kMostFollowing = 15, kMostStaying = 32;  // of a character, at once
 constexpr uint32_t kMostCopies = kMostFollowing + kMostStaying;
 constexpr uint32_t kMostApart = 30, kLongestFade = 180;  // frames
+constexpr int kFramesPerSecond = 60;
 
 using namespace afterimages;
 
@@ -53,7 +54,6 @@ struct Trail {
 Trail g_trails[game::kMaxCharacters];  // by Character::slot
 
 uint32_t FadeFrames(const AfterImageLook& look) {
-    constexpr int kFramesPerSecond = 60;
     return uint32_t(std::clamp(look.fade_ms * kFramesPerSecond / 1000, 1, int(kLongestFade)));
 }
 }  // namespace
@@ -74,6 +74,9 @@ Skeleton SkeletonOf(game::Character who, uint32_t model) {
 AfterImageLook WithinLimits(AfterImageLook look) {
     look.copies = std::clamp(look.copies, 1, int(kMostFollowing));
     look.frames_apart = std::clamp(look.frames_apart, 1, int(kMostApart));
+    look.fade_ms = std::clamp(look.fade_ms, 0, int(kLongestFade) * 1000 / kFramesPerSecond);
+    for (int& channel : look.rgb)
+        channel = std::clamp(channel, 0, 255);
     return look;
 }
 

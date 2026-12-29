@@ -384,8 +384,7 @@ enum class CharacterId : uint8_t {
 };
 enum class CharacterType : uint32_t { Speed = 0, Fly = 1, Power = 2 };
 
-// What a character is doing (Character::move).
-// What a character does. Some numbers mean something else for each type.
+// What a character is doing (Character::move). Some numbers mean something else for each type.
 enum class Move : uint16_t {
     Ball = 0x01,  // on the ground
     Jump = 0x02,  // and what comes after some attacks, in the air

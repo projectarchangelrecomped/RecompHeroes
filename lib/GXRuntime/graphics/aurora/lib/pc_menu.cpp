@@ -2309,13 +2309,17 @@ void draw(const AuroraRecompMenu* mp) {
         switch_cat(it.d < 0.f ? -1 : 1);
       const Tex& w = word(cats[it.i].id, cats[it.i].name);
       const int tint = static_cast<int>(255.f * sl.tint);
+      const bool has_face = !cats[it.i].face.empty(), right = it.d > 0.5f;  // at the end that the centre tab does not cover
+      const float size = sl.h * (std::fabs(it.d) < 0.5f ? 1.75f : 1.3f) * s;
+      const ImVec2 f(right ? tb.x - size * 1.35f : ta.x + size * 0.35f, (ta.y + tb.y - size) * 0.5f);
+      const float from = has_face && !right ? f.x + size + 4.f * s : ta.x + 15.f * s;  // where the name can start
       if (w.state == 2) {
         float h = sl.wordH * s, ww = h * w.w / w.h;
-        if (std::fabs(it.d) < 0.5f && ww > (sl.w - 30.f) * s) {  // long names fit the centre tab
-          ww = (sl.w - 30.f) * s;
+        if (const float room = tb.x - 15.f * s - from; std::fabs(it.d) < 0.5f && ww > room) {  // long names fit the centre tab
+          ww = room;
           h = ww * w.h / w.w;
         }
-        const ImVec2 c((ta.x + tb.x) * 0.5f, (ta.y + tb.y) * 0.5f);
+        const ImVec2 c(std::max((ta.x + tb.x) * 0.5f, has_face ? from + ww * 0.5f : 0.f), (ta.y + tb.y) * 0.5f);
         // Side tabs keep long names (e.g. "Interface / HUD") inside their own red box, as in the
         // mockup where the side words are cut off.
         dl->PushClipRect(ta, tb, true);
@@ -2328,13 +2332,9 @@ void draw(const AuroraRecompMenu* mp) {
         text(dl, ImVec2((ta.x + tb.x - tw) * 0.5f, (ta.y + tb.y) * 0.5f - mid_off(k)), k, rgba(tint, tint, tint, a),
              cats[it.i].name);
       }
-      if (!cats[it.i].face.empty()) {
-        const bool right = it.d > 0.5f;  // at the end that the tab in the centre does not cover
-        const float size = sl.h * (std::fabs(it.d) < 0.5f ? 1.75f : 1.3f) * s;
-        const ImVec2 f(right ? tb.x - size * 1.35f : ta.x + size * 0.35f, (ta.y + tb.y - size) * 0.5f);
+      if (has_face)
         if (const Tex& face = image(cats[it.i].face.c_str()); face.state == 2)
           dl->AddImage(face.id, f, f + ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), rgba(tint, tint, tint, a));
-      }
     }
     // L1 / R1 (Q / E ...) at the sides.
     for (int side = 0; side < 2; ++side) {
