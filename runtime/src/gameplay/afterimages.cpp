@@ -87,7 +87,8 @@ std::optional<Copy> CopyOf(const Pose& pose, uint32_t age) {
         const uint32_t fade = FadeFrames(pose.look), gap = std::max(apart, fade / (kMostStaying - 1u) + 1u);
         if (age > fade || pose.frame % gap != 0u)
             return std::nullopt;
-        return Copy{uint32_t(kMostFollowing + 1u + pose.frame / gap % kMostStaying), float(age) / float(fade)};
+        const uint32_t at_once = fade / gap + 1u;  // and one more, so that none takes the vertices of one still seen
+        return Copy{uint32_t(kMostFollowing + 1u + pose.frame / gap % (at_once + 1u)), float(age) / float(fade)};
     }
     const uint32_t copies = uint32_t(pose.look.copies), number = age / apart;
     if (age % apart != 0u || number > copies)
@@ -166,6 +167,18 @@ sh::afterimages::DrawingState::States StatesFor(bool glows) {
     return states;
 }
 
+std::vector<sh::afterimages::MovedVertices> g_vertices[sh::afterimages::kViewer + 1u][sh::afterimages::kModels];
+
+// How much of the game's memory for models the silhouettes have.
+uint32_t RoomTaken() {
+    uint32_t bytes = 0;
+    for (const auto& of_character : g_vertices)
+        for (const auto& of_model : of_character)
+            for (const sh::afterimages::MovedVertices& piece : of_model)
+                bytes += piece.kept() ? piece.size() : 0u;
+    return bytes;
+}
+
 // A light model in one flat colour, and wherever it is put, while this exists. Then it is as it was: the game casts the
 // shadow with it.
 class LightModel {
@@ -219,7 +232,7 @@ public:
 
     // The game keeps the vertices as small whole numbers from the model's place: it has to be where its bones are.
     void Draw(uint32_t copy, uint32_t rgba, sh::game::Vec3 at) {
-        if (!geometries_.empty() && !Of(copy, 0).kept() && RoomLeft() < kSpare)
+        if (!geometries_.empty() && !Of(copy, 0).kept() && RoomTaken() > kMostRoom)
             return;
         for (const uint32_t colour : colours_)
             sh::Write32(colour, rgba);
@@ -241,7 +254,7 @@ public:
 private:
     static constexpr uint32_t kLit = 0x20u, kInMaterialColour = 0x40u;  // RpGeometryFlag
     static constexpr uint32_t kDrawn = 0x0400u;                         // rpATOMICRENDER, in the first word of a piece
-    static constexpr uint32_t kSpare = 0x20000u;                        // of the game's memory for models, for the game
+    static constexpr uint32_t kMostRoom = 0x40000u;                     // a quarter of that memory: some 85 silhouettes
     PPCContext ctx_;
     uint8_t* base_;
     uint32_t model_;
@@ -261,18 +274,12 @@ private:
         function(c, base_);
         return uint32_t(c.r[3]);
     }
-    static uint32_t RoomLeft() {  // rwResourcesGlobals: the size of that memory, and how much is taken
-        const uint32_t models = sh::Read32(0x8042C9A4u) + sh::Read32(0x8042C970u);
-        return sh::Read32(models) - sh::Read32(models + 4u);
-    }
     sh::afterimages::MovedVertices& Of(uint32_t copy, uint32_t piece) { return vertices_[copy * geometries_.size() + piece]; }
     void GiveVertices(uint32_t copy) {
         for (uint32_t piece = 0; piece < geometries_.size(); ++piece)
             Of(copy, piece).Give(geometries_[piece], sizes_[piece]);
     }
 };
-
-std::vector<sh::afterimages::MovedVertices> g_vertices[sh::afterimages::kViewer + 1u][sh::afterimages::kModels];
 
 // 0 to 1: a copy that is almost where the character is would hide it, and where the camera is would fill the picture.
 // `whole_at`: from how far it is seen whole.
