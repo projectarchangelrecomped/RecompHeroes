@@ -1,4 +1,4 @@
-// The panel at the right of the After-image pages and the colour picker. Included by pc_menu.cpp, after Layout.
+// The live view of the After-image pages and the colour picker. Included by pc_menu.cpp, after Layout.
 
 // ---- The live view, in debugHeroes (runtime afterimage_viewer.cpp) ----
 // The game draws the character in that part of its own picture; here only the frame, and what the menu covers.
@@ -13,8 +13,6 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   v.wanted = true;
   const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
   v.a = pixel(L.view0), v.b = pixel(L.view1);
-  if (m.after_images->view == nullptr)
-    return v;
   int character = -1, move = -1;  // the first of the stage, running
   if (g_afterImages >= kFirstTeam) {
     character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
@@ -28,60 +26,19 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   return v;
 }
 
-// ---- What each setting does: a ball that leaves silhouettes, one for each type ----
-void draw_trail_demo(ImDrawList* dl, const LiveView& v, const AuroraAfterImages& a, float s, float alpha, double now) {
-  constexpr int kSonic[] = {0, 180, 255};  // that of his ball
-  const int* rgb = *a.own_colour != 0 || g_afterImages == kColourPage ? a.rgb : kSonic;
-  const bool glows = *a.glow != 0;
-  const float newest = a.newest[glows] / 100.f, oldest = a.oldest[glows] / 100.f, radius = 28.f * s;
-  const ImVec2 size(v.b.x - v.a.x, (v.b.y - v.a.y) * 0.5f);
-  const int64_t frame = static_cast<int64_t>(now * 60.0);
-  for (int stays = 0; stays < 2; ++stays) {
-    const ImVec2 corner(v.a.x, v.a.y + size.y * stays);
-    const auto place = [&](int64_t f) {  // an eight lying down
-      const float t = static_cast<float>(f % 150) / 150.f * 6.2831853f;
-      return ImVec2(corner.x + size.x * (0.5f + 0.36f * std::sin(t)), corner.y + size.y * (0.56f + 0.2f * std::sin(2.f * t)));
-    };
-    const ImVec2 ball = place(frame);
-    const auto silhouette = [&](int64_t age, float strength) {
-      const ImVec2 p = place(frame - age);
-      if (*a.whole_at > 0)
-        strength *= clamp01(std::hypot(p.x - ball.x, p.y - ball.y) / (*a.whole_at * 6.f * s));
-      if (glows)
-        dl->AddCircleFilled(p, radius * 1.3f, rgba(rgb[0], rgb[1], rgb[2], 0.35f * strength * alpha), 32);
-      dl->AddCircleFilled(p, radius, rgba(rgb[0], rgb[1], rgb[2], strength * alpha), 32);
-    };
-    const int apart = std::max(*a.frames_apart, 1);
-    if (stays) {
-      const int lasts = std::max(*a.fade_ms * 60 / 1000, 1);
-      for (int age = lasts; age-- > 0;)
-        if ((frame - age) % apart == 0)
-          silhouette(age, newest * (1.f - static_cast<float>(age) / lasts));
-    } else
-      for (int i = *a.copies; i > 0; --i)
-        silhouette(i * apart, newest + (oldest - newest) * (i - 1) / std::max(*a.copies - 1, 1));
-    dl->AddCircleFilled(ball, radius, rgba(30, 60, 215, alpha), 32);
-    text(dl, corner + ImVec2(22.f * s, 18.f * s), 1.5f * s, rgba(255, 255, 255, alpha), T(stays ? "Estática" : "Sigue"));
-  }
-}
-
-void draw_view_frame(ImDrawList* dl, const LiveView& v, const AuroraRecompMenu& m, const Layout& L, float a, double now) {
+void draw_view_frame(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
   if (!v.wanted)
     return;
   const float s = L.s;
   if (!v.shown) {
     dl->AddRectFilled(v.a, v.b, rgba(8, 14, 44, 0.75f * a));
-    if (g_afterImages == kLookPage || g_afterImages == kColourPage)
-      draw_trail_demo(dl, v, *m.after_images, s, a, now);
-    else {
-      const float k = 2.1f * s;
-      const std::vector<std::string> lines =
-          wrap(T("La vista en directo funciona en las fases, con el equipo con el que juegas."), k, v.b.x - v.a.x - 40.f * s);
-      float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
-      for (const std::string& line : lines) {
-        text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
-        y += line_h(k);
-      }
+    const float k = 2.1f * s;
+    const std::vector<std::string> lines =
+        wrap(T("La vista en directo funciona en las fases, con el equipo con el que juegas."), k, v.b.x - v.a.x - 40.f * s);
+    float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
+    for (const std::string& line : lines) {
+      text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
+      y += line_h(k);
     }
   }
   dl->AddRect(v.a + ImVec2(3.f * s, 3.f * s), v.b + ImVec2(3.f * s, 3.f * s), rgba(0, 0, 10, 0.6f * a), 0.f, 0, 5.f * s);

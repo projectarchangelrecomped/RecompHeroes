@@ -1246,8 +1246,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
   Layout L;
   L.four3 = m.aspect != nullptr && *m.aspect == 0;
   L.narrow = L.four3 || ds.x / ds.y < 1.5f;
-  const bool live_view = g_afterImages == kLookPage || g_afterImages == kColourPage ||
-                         (g_afterImages != kNoAfterImages && m.after_images->view != nullptr);
+  const bool live_view = g_afterImages != kNoAfterImages && m.after_images->view != nullptr;
   L.bw = L.narrow ? 1440.f : 1920.f;
   L.s = std::min(ds.x / L.bw, ds.y / 1080.f);
   L.o = ImVec2((ds.x - L.bw * L.s) * 0.5f, (ds.y - 1080.f * L.s) * 0.5f);
@@ -2185,7 +2184,7 @@ void draw(const AuroraRecompMenu* mp) {
     }
   } else
     backdrop();
-  draw_view_frame(dl, view, m, L, cA, now);
+  draw_view_frame(dl, view, L, cA);
   // ---- 3. Yellow band, sliding in from the left ----
   {
     const float left = L.narrow ? L.o.x : 0.f;  // 16:9: from the window's left edge
