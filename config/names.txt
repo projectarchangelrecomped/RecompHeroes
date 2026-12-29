@@ -1,0 +1,105 @@
+# Names given by this project to functions and variables of the game that have none in docs/re/funcs.txt.
+# The recompiler writes them in the comments of the generated C++. Only what has been checked goes here.
+#
+#   ADDRESS Name  what it does            a function or a variable
+#   ADDRESS+SIZE Name  what it is         an object: the comments also say how far into it (Action + 0xC)
+
+# The whole game
+8042C180 pModeSwitch  the game's settings object (game::ModeSwitch)
+80303EC8 EasySelect  the menus' host object
+8042C148 pHeap  the game's heap
+8042C124 TaskCount  objects (TObject) alive
+80012994 GameAlloc  allocates from the game's heap: size
+800126C8 GameFree  gives back what GameAlloc gave
+800125F0 RwMalloc  RenderWare's allocator
+8020C2D8 RwFree
+8029BBD0+130 PadState  the four controllers, 0x4C bytes each
+
+# A stage
+8029C310+270 Action  the stage being played (game::Action)
+80240B10 StageModules  the module (.rel) of each stage
+8001D3F0 Action_Init
+8001B120 Action_Loop  each frame, by the state in Action + 0xC
+8001D32C Action_End
+8001AB48 Action_Play  the frames of a stage: advances the game and starts its events
+8001938C Action_InitStageAndTeams
+8001936C Action_SetStageConnect  Action, position in the queue, stage
+8001934C Action_SetTeam  Action, player, team
+800191F8 Action_SetPlayMode
+80019898 Action_SetGoal  Action, team: ends the stage as won
+80019BFC PauseMenuCursor  moves the cursor of the pause menu
+8001C484 Action_CreateTeams
+8001CE7C Action_CreateEvents  the scenes inside a stage, in Story mode only
+8042C6E4 pEventManager
+8012DAD8 StageTitleDisp  the loading screen of a stage
+800C731C LoadStageHud  game_disp<team>.one
+8016E840 DrawHudSprite  score, time, rings and the pop-ups of a chain
+
+# Teams and characters
+80303DC8+10 Teams  the team of each player, 0 if there is none (game::team)
+8009DFE0 Team_Create
+80098730 EnterNextTeamState  every frame: enters the state asked for in + 0x150
+80091830 RequestFormation  team, 0 speed, 1 fly, 2 power
+802AD070+10 PlayerSlots
+802AD280 PlayerAnimations  the animations loaded, with who uses each
+8003EE58 Player_RegisterSlot
+8003EDA8 Player_ReleaseSlot
+80081B88 Player_Destroy
+8003F308 ReleasePlayerAnimations
+8003F678 Player_ReleaseModels
+8003C7F0 Player_DrawModel
+8006B908 SpeedPlayerDisp
+80076560 FlyPlayerDisp
+800813F4 PowerPlayerDisp
+800F2224 AnimPlayer_Update
+800F1618 AnimPlayer_Destroy
+800F1970 AnimCache_Load
+800F1084 AnimCache_Free
+8020C72C RtAnimInterpolatorSetCurrentAnim
+
+# Camera
+8019CAA4 CameraBeginUpdate
+8019CA40 CameraEndUpdate
+8013568C PlaceFollowCamera
+
+# Hints
+8042C610 pDispMessageTask
+80110C38 DispMessage_CreateTask
+80111C24 DispMessage_Load  the texts of a stage (font\hint*.bin)
+8011137C DispMessage_Show  task, character, number: 0 if it is busy or there is no such text
+80111578 DispMessage_ShowAny  the same, whoever says it
+
+# Menus
+800A9ED4 EasySelect_Init
+800A99F8 EasySelect_Loop
+800A9D20 EasySelect_End
+8012CC20 MenuMovie_Draw
+8012CEF0 MenuMovie_Apply  puts the pieces of a menu's animation where they go at a frame
+90005F78 MenuPlayerExec
+90005DA8 MenuPlayerDisp
+900081F8 StoryMenuOnExec
+900048C4 MainMenuCursor
+90004E3C MainMenuOnExec
+
+# Others this project changes (config/recomp.ini)
+8003F3D8 LoadPlayerAnimations
+80044FA4 CanStartWallAction
+8007D750 StartWallCling
+8007DFA8 StartLightDash
+80093290 TeamBlastExec
+800CA52C SetSoundMode
+80140E04 DrawEnvMapMesh
+8014F1B0 DefaultAtomicRender
+80199E98 BuildCameraBoundingBox
+8019EB94 RwFrameTranslate
+801A491C RwTextureDestroy
+801A4B3C RwTexDictionaryAddTexture
+801AD5E0 SetRetracesPerFrame
+801B2894 DrawSyncReached
+90003800 FileSelectCtor
+9000444C ExtraMenuCursor
+9000C06C OptionsCursor
+90010140 Adv2pExec
+9001183C SetMenuBackground
+90400318 MovieTick
+904005E8 MovieCreate

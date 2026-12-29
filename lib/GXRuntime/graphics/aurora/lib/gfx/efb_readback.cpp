@@ -159,8 +159,8 @@ void after_submit() noexcept {
   }
   if (mapBuffer) {
     mapBuffer.MapAsync(wgpu::MapMode::Read, 0, mapSize, wgpu::CallbackMode::AllowSpontaneous,
-                       [](wgpu::MapAsyncStatus status, wgpu::StringView message) {
-                         after_callback([status, text = std::string(std::string_view(message))] {
+                       [generation = webgpu::device_generation()](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+                         after_callback(generation, [status, text = std::string(std::string_view(message))] {
                            complete_map(status, text);
                          });
                        });

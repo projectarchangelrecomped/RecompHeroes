@@ -15,6 +15,7 @@ constexpr PvKey kPvKeys[] = {
     {"Contador de FPS", "show_fps"},
     {"Resolución interna", "internal_resolution"},
     {"Filtrado anisotrópico", "anisotropy"},
+    {"Antialiasing", "antialiasing"},
     {"Brillo de los modelos", "model_shine"},
     {"Modo HUD", "hud"},
     {"Fuente HD", "hd_font"},

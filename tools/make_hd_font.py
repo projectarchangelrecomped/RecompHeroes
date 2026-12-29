@@ -7,7 +7,7 @@
 # The game draws each dialog's letters into a 512x512 C8 atlas (palette 6cdbb1c20b948e8b), one
 # letter per 24x24 cell, left-aligned, 21x21 cells; the pack has 4x versions (96x96 cells).
 # Reads only the player's own installed pack; writes a file for the player's custom/ folder
-# (never shipped). Runtime side: runtime/src/hd_text.cpp.
+# (never shipped). Runtime side: runtime/src/text/hd_text.cpp.
 # Accented letters are saved by the game itself as it builds them: custom/hd_font_accents.png.
 import glob
 import os

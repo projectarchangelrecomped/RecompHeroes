@@ -53,7 +53,7 @@ gxruntime::aurora_recomp::RetailGxFrontend g_shadow_frontend;
 gxruntime::aurora_recomp::ConsumingAuroraRenderSink g_shadow_packet_sink;
 bool g_shadow_frontend_enabled = false;
 bool g_shadow_frontend_failed = false;
-std::atomic<unsigned long long> g_frames_drawn{0};
+std::atomic<unsigned long long> g_frames_drawn{0}, g_draws{0};
 gxruntime::gxcore::GxCoreSink g_core_sink;
 unsigned long long g_core_submitted = 0;
 unsigned long long g_core_rejected = 0;

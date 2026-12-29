@@ -131,6 +131,7 @@ extern gxruntime::gxcore::GxCoreSink g_core_sink;
 extern unsigned long long g_core_submitted;
 extern unsigned long long g_core_rejected;
 extern std::atomic<unsigned long long> g_frames_drawn;  // game frames with at least one draw
+extern std::atomic<unsigned long long> g_draws;         // the draws in them
 
 
 
@@ -215,7 +216,7 @@ void present_wake();  // a game frame is ready for the present thread
 
 // Threaded GX (aurora_gx_thread.cpp).
 bool gx_thread_active();
-int gx_game_blocked_kind();  // 1: present/sync wait, 2: fences pending, 4: game FIFO not parsed yet (SH_INTERP_BLOCK)
+int gx_game_blocked_kind();  // 1: present/sync wait, 2: fences pending, 4: game FIFO not parsed yet (SH_INTERP_HOLD)
 bool gx_game_blocked();  // the game thread waits on the render thread (sync, frame in flight, fence)
 bool gx_backlog();       // game FIFO not parsed yet (chunks queued / being parsed): the game comes first
 void gx_thread_write(u64 value, u8 size);

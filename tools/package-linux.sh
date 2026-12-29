@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${SH_BUILD_DIR:-$HOME/shbuild}"
 OUT="$ROOT/dist-linux/SonicHeroes"
 mkdir -p "$OUT"
-# Refresh only our files; game/, saves/, mods/, custom/ in an existing folder are the player's.
+# Refresh only our files; game/, saves/, mods/, customreplacements/ in an existing folder are the player's.
 rm -f "$OUT/SonicHeroes" "$OUT/SonicHeroes.pak" "$OUT/Launcher.pak" "$OUT"/HDMenus_*.pak "$OUT/initial_pipeline_cache.db" "$OUT"/*.txt \
     "$OUT/recomplauncher.json"
 cp "$BUILD/bin/SonicHeroes" "$OUT/"
@@ -52,6 +52,9 @@ Dos jugadores: con dos mandos, cada uno es un jugador. Teclado + mando también 
 de entrar en 2 jugadores es el jugador 1. Para elegirlo, Opciones Co-op en el menú de 2 jugadores.
 Mods: carpeta mods/ en la carpeta del juego, una subcarpeta por mod. Valen los packs de texturas de Dolphin, los
 archivos del disco y los mods de la versión de PC (sus voces, música y vídeos). Se activan en Opciones PC > Mods.
+Para cambiar una imagen del recomp por la tuya: customreplacements/, al lado del ejecutable, con la misma carpeta y
+nombre que la nuestra, en PNG. Lista de imágenes y normas:
+https://github.com/projectarchangelrecomped/RecompHeroes/blob/main/docs/customreplacements.md
 EOF
 # The CPU this build needs (CMake option SH_COMPAT_ISA).
 grep -q "^SH_COMPAT_ISA:BOOL=ON" "$BUILD/CMakeCache.txt" && CPU="CPU de 64 bits" || CPU="CPU con AVX2"

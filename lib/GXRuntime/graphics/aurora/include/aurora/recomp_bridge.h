@@ -5,7 +5,7 @@
 // Structs shared by the game runtime (runtime/src) and the PC menu (lib/pc_menu.cpp): one definition,
 // both sides include this header (they used to keep copies of each layout).
 
-// Recomp options bridge (filled by the game runtime; layout shared with runtime/src/settings.cpp).
+// Recomp options bridge (filled by the game runtime; layout shared with runtime/src/core/settings.cpp).
 extern "C" struct AuroraRecompMenu {
   int* aspect;            // 0 4:3, 1 16:9, 2 auto
   float* internal_scale;  // 0 native, < 0 fraction of native, else multiple of 640x480
@@ -20,11 +20,12 @@ extern "C" struct AuroraRecompMenu {
   int* vsync;  // 0 on, 1 off, 2 fast
   int* volume;        // 0..100
   int* language;      // game language 0 en, 1 de, 2 fr, 3 es, 4 it (applies on restart)
-  int* button_style;  // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation
+  int* button_style;  // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch
   int* music_volume;  // 0..100 per category (multiplied by the master volume)
   int* sfx_volume;
   int* voice_volume;
   int* video_volume;  // videos: one track with music and voices
+  bool* mute_unfocused;  // no sound at all while the window does not have the focus
   int* hud_filter;  // 0 original, 1 bilinear, 2 scale2x
   void (*apply)();
   void (*save)();
@@ -62,10 +63,11 @@ extern "C" struct AuroraRecompMenu {
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
   bool* skip_ending_credits;   // Otros: START skips the ending videos and credits
   bool* nitpick_team_blast_homing;  // Otros: Homing Attack can target Team Blast capsules
-  bool* keep_bgm_team_blast;  // Otros: Team Blasts do not cut the music with their song (runtime japanese.cpp)
+  int* team_blast_audio;  // Otros: what sounds in a Team Blast: 0 its song, 1 its song and the stage's music, 2 the stage's music
   bool* menu_keep_bgm;  // Otros: music in Options and Save Files, as the PC release (runtime menu_bgm.cpp)
   bool* nitpick_team_blast_gate;  // Otros: formation gates do nothing during a Team Blast (no softlock)
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible
+  bool* spanish_challenge_title;  // Otros: Challenge's title is seen in Spanish (runtime challenge_title.cpp)
   bool* jp_mouths;  // Otros > JP Disc settings (runtime japanese.cpp): mouths of the scenes drawn by the game
   bool* jp_logo;    // title logo
   bool* jp_voices;  // short voices
@@ -75,6 +77,8 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_f10;  // F10 hide HUD
   int* metal_shine;   // Otros > Arreglos: metal and glass reflections, 0 off, 1 full, 2 half (runtime metal_shine.cpp)
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
+  bool* uncapped_combo;  // Otros > Modificadores: chains of more than 5 enemies are worth more (runtime uncapped_combo.cpp)
+  bool* jump_tricks;  // Otros > Modificadores: a trick when jumping out of the ground action (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
   bool* cheat_rings999;  // Otros > Trucos: always 999 rings
@@ -90,7 +94,7 @@ extern "C" struct AuroraRecompMenu {
   int* ach_volume;          // Logros: the popup's sounds, percent
 };
 
-// Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with
+// Art of the PC menu, provided by the game runtime (runtime/src/menus/menu_assets.cpp; layout shared with
 // it). The menu asks once per image and uploads it at once; pixels are RGBA8, straight alpha.
 extern "C" struct AuroraMenuImage {
   const uint8_t* rgba;
@@ -118,7 +122,7 @@ extern "C" struct AuroraMenuMask {
   float pen_x, cap_top, adv;
 };
 extern "C" struct AuroraMenuAssets {
-  // By name: "title_card", "background_standard", "background_standard_4_3", "options_background".
+  // By name: "title_card", "background_standard", "background_standard_4_3".
   bool (*image)(const char* name, AuroraMenuImage* out);
   // A word in the game's title font (white, blue border): lang 0 en .. 4 it, id ("title",
   // "sec_display", ...), text UTF-8. Words of one size share one line height (cropped sideways only).
@@ -133,7 +137,7 @@ extern "C" struct AuroraMenuAssets {
   bool (*hd_line)(const char* utf8, float cap, float track, AuroraMenuMask* out);
 };
 
-// 2P panel / Co-op menu: the devices, published every frame by the game runtime (runtime/src/coop.cpp;
+// 2P panel / Co-op menu: the devices, published every frame by the game runtime (runtime/src/controls/coop.cpp;
 // layout shared with it). Controllers by connection order.
 extern "C" struct AuroraCoopState {
   bool panel;            // the game's 2P mode list is on screen
@@ -146,7 +150,7 @@ extern "C" struct AuroraCoopState {
 };
 
 // Achievements screen (EXTRA > Achievements): RetroAchievements, casual only, from the game runtime
-// (runtime/src/retroachievements.cpp; layout shared with it). Strings UTF-8. Any thread.
+// (runtime/src/achievements/retroachievements.cpp; layout shared with it). Strings UTF-8. Any thread.
 extern "C" struct AuroraAchStatus {
   int32_t state;  // 0 signed out, 1 signing in, 2 loading the set, 3 ready, 4 error, 5 game not on RA, 6 RA off (PC Settings)
   int32_t count;  // achievements in the list

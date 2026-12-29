@@ -1,6 +1,6 @@
 # Builds SonicHeroes.pak from assets/pak/ (PC Settings logo and title, button icons) or Launcher.pak
 # from assets/launcher/ (launcher art), shipped next to the exe. Only our own drawings go here, never game data.
-# Format (read by runtime/src/pak.cpp): "SHPK", u32 version 2, u32 count, then per file:
+# Format (read by runtime/src/files/pak.cpp): "SHPK", u32 version 2, u32 count, then per file:
 # u16 name length, name (UTF-8, '/' separators), u32 stored size, u32 original size, bytes (a zstd frame
 # when stored != original, else the file as is) XOR-ed with a xorshift32 keystream seeded from the name
 # (FNV-1a | 1). All little-endian. zstd comes from the system libzstd (Linux) or Git for Windows'
@@ -9,7 +9,7 @@
 #   --only SUB: just the files under SUB (relative to the source dir); --skip SUB: all but those.
 #   Launcher.pak: python tools/make_pak.py Launcher.pak assets/launcher
 #   SonicHeroes.pak: python tools/make_pak.py SonicHeroes.pak assets/pak --skip menu_words
-#   HD menu words, one pak per language (read on demand, runtime/src/custom_assets.cpp):
+#   HD menu words, one pak per language (read on demand, runtime/src/files/custom_assets.cpp):
 #     python tools/make_pak.py HDMenus_es.pak assets/pak --only menu_words/es
 import ctypes
 import ctypes.util

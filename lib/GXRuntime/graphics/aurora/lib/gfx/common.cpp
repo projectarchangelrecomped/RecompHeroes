@@ -34,6 +34,7 @@ bool aurora_gpu_time_force = false;
 #include <cstdlib>
 #include <deque>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
@@ -390,17 +391,21 @@ static void prune_present_times(PresentClock::time_point now) {
 // Never destroyed: Dawn may still call back while the process ends.
 struct AfterCallbacks {
   std::mutex mutex;
-  std::vector<std::function<void()>> work;
+  struct Work {
+    uint32_t generation;
+    std::function<void()> run;
+  };
+  std::vector<Work> work;
 };
 static AfterCallbacks& after_callbacks() {
   static auto* s = new AfterCallbacks;
   return *s;
 }
 
-void after_callback(std::function<void()> work) {
+void after_callback(uint32_t generation, std::function<void()> work) {
   auto& a = after_callbacks();
   std::lock_guard lock{a.mutex};
-  a.work.push_back(std::move(work));
+  a.work.push_back({generation, std::move(work)});
 }
 
 static void process_events() {
@@ -408,14 +413,15 @@ static void process_events() {
   if (g_instance) {
     g_instance.ProcessEvents();
   }
-  std::vector<std::function<void()>> work;
+  std::vector<AfterCallbacks::Work> work;
   {
     auto& a = after_callbacks();
     std::lock_guard lock{a.mutex};
     work.swap(a.work);
   }
   for (const auto& w : work)
-    w();
+    if (w.generation == webgpu::device_generation() && !webgpu::device_lost())
+      w.run();
 }
 
 static void enqueue_process_events() {
@@ -2315,14 +2321,11 @@ struct GpuTime {
   uint64_t n = 0;
   std::chrono::steady_clock::time_point t0{};
 };
-GpuTime* g_gpuTime = nullptr;
+std::shared_ptr<GpuTime> g_gpuTime;  // shared with the read-backs on their way: a new device drops this one
 std::atomic<float> g_gpuLastMs{-1.f};  // last frame measured (read back a few presents later)
 }  // namespace
 
-static void drop_gpu_time() {
-  delete g_gpuTime;
-  g_gpuTime = nullptr;
-}
+static void drop_gpu_time() { g_gpuTime.reset(); }
 
 double gpu_time_last_ms() { return g_gpuLastMs.load(std::memory_order_relaxed); }
 
@@ -2331,7 +2334,7 @@ void gpu_time_begin(const wgpu::CommandEncoder&) {
   if (!want)
     return;
   if (g_gpuTime == nullptr) {
-    g_gpuTime = new GpuTime();
+    g_gpuTime = std::make_shared<GpuTime>();
     auto& g = *g_gpuTime;
     g.init = true;
     g.on = g_device.HasFeature(wgpu::FeatureName::TimestampQuery);
@@ -2409,7 +2412,7 @@ void gpu_time_after_submit(int slot) {
     auto& s = g.slots[size_t(slot)];
     s.state.store(2, std::memory_order_release);
     s.readback.MapAsync(wgpu::MapMode::Read, 0, uint64_t(s.count) * 8, wgpu::CallbackMode::AllowSpontaneous,
-                        [&s](wgpu::MapAsyncStatus st, wgpu::StringView) {
+                        [alive = g_gpuTime, &s](wgpu::MapAsyncStatus st, wgpu::StringView) {
                           s.state.store(st == wgpu::MapAsyncStatus::Success ? 3 : 4, std::memory_order_release);
                         });
   }

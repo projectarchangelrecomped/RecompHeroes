@@ -20,13 +20,13 @@ Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binar
   Linux `Threads` + `dl`, rpath `$ORIGIN`, sin `app.rc`.
 - GXRuntime/aurora compilan en Linux (arreglos: `gx_fseek` en dvd.c, `<cmath>` en gxcore.cpp; hilo del
   juego con pila 16 MB por pthread en `aurora_gx_thread.cpp`).
-- Capa `runtime/src/platform.h` (+ `platform_win.cpp` / `platform_posix.cpp`): espacio guest (mmap),
+- Capa `runtime/src/core/platform.h` (+ `platform_win.cpp` / `platform_posix.cpp`): espacio guest (mmap),
   fibras (ucontext sobre pila mmap con guarda), reloj (`CLOCK_MONOTONIC`), espera ociosa (condvar,
   `WakeIdle`), hilos con nombre, rutas (`/proc/self/exe`, `~/.local/share/HeroesRecomp`, antes `Sonic Heroes`, se mueve sola),
   `Fopen` UTF-8, nombres Shift-JIS del disco (iconv CP932), argumentos, caja de error (SDL), salida.
   memory/threads/machine/main/dvd/devices/pc_previews/settings usan la capa; Windows sigue igual.
 - Crash en Linux: SIGSEGV/SIGBUS/SIGILL/SIGFPE -> log con dirección guest + `backtrace()`.
-- PNG de `custom/` y del `.pak`: stb_image (copia de SDL) + `SDL_SavePNG`. Icono PC Settings:
+- PNG de `customreplacements/` y del `.pak`: stb_image (copia de SDL) + `SDL_SavePNG`. Icono PC Settings:
   rasterizador mínimo propio (`raster.h`).
 - Instalador Linux (`installer_posix.cpp`, dibujo en `ui_posix.cpp`): calco del launcher de Windows; diálogo SDL (sin diálogo: `SH_DISC` o imagen junto al binario);
   exporta con nod, comprueba SHA-1 (propio) de main.dol y RELs, precompila shaders (`--precompile`).

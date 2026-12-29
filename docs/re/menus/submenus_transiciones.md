@@ -43,12 +43,12 @@ anfitrión, no de la pantalla.
 | +0x68 | **raíz TObject**: de ella cuelgan TAdvBg (fondo) y el contenedor +0x28 | [V] |
 | `*0x8042C34C` | callback "¿fondo activo?" = fn_1_11000 (TAdvBg.mode != 0) | [V] |
 
-Init `sub_800A9ED4` (ppc_recomp.2.cpp:59477) [V]: pone a 0 MODESWITCH 0x18/0x1E/0x27/0x28, ids = 15, enlaza
+Init `sub_800A9ED4` [V]: pone a 0 MODESWITCH 0x18/0x1E/0x27/0x28, ids = 15, enlaza
 advertiseD (`sub_80042310`, corre el prolog → rellena +0x40/+0x44/+0x48), y elige la primera pantalla: si
 +0x1C == 0, tabla A con id = MODESWITCH+0x38 (0 escaneo progresivo, 1 título, 4 créditos); si no, tabla B con
 id = +0x20 (vuelta del juego a Historia/Desafío/2P...).
 
-Loop `sub_800A99F8` (ppc_recomp.2.cpp:59016) [V]:
+Loop `sub_800A99F8` [V]:
 - **estado 4**: ejecuta el árbol `+0x68` (`sub_80018368`), `MODESWITCH+0x30 += 1`, dibuja (`fn_800A96D4`).
   Si el contenedor `+0x28` se queda **sin hijos** (`[+0x28]+0x14 == 0`) → estado 3.
 - **estado 3**: `entrada.Release()` (+0x14); si +0x0C == 15 → estado 5 (al juego). Si no, busca en `+0x44` la
@@ -84,7 +84,7 @@ Ojo: el id 4 de la tabla A NO es el menú; las tablas son independientes.
 
 ### Prolog/epilog del REL (recursos compartidos) [V]
 
-- `fn_1_8740` (sub_9000882C, ppc_recomp.9.cpp:73137), llamado por `_prolog` y por `fn_1_DD10`: escena/cámara del
+- `fn_1_8740` (sub_9000882C), llamado por `_prolog` y por `fn_1_DD10`: escena/cámara del
   anfitrión (`sub_800A9584`, `sub_800A94E8`), fuente "adv_num24", **carga adv_bg.one** (fn_1_11994),
   **crea TAdvBg con padre host+0x68** (fn_1_118E4), carga adv_help.one (fn_1_10FD8), Omochao
   (sub_8013BC78), ventanas (fn_1_15294), sub_801262DC, fn_1_6A0C (12 bancos de sonido bss+0x140);
@@ -363,10 +363,7 @@ Viable con la lógica del juego, pero **siempre con wrapper**: el modo 5 decide 
 
 ## 8. Direcciones en ppc/ (para leer el código)
 
-ppc_recomp.2.cpp: sub_800A8174 :56806, sub_800A8290 :56913, sub_800A9398 :58401, sub_800A99F8 :59016,
-sub_800A9ED4 :59477. ppc_recomp.5.cpp: sub_8013BA88 :35212. ppc_recomp.9.cpp: sub_90004028 :66495,
-sub_900040C8 :66550, sub_90004204 :66660, sub_90004258 :66692, sub_900042EC :66753, sub_90004328 :66773,
-sub_90004380 :66804, sub_9000444C_orig :66876, sub_90004690 :67091, sub_900048C4_orig :67311,
-sub_90004B70 :67553, sub_90004E3C_orig :67788, sub_90004F88 :67923, sub_900087B4 :73092,
-sub_9000882C :73137, sub_9000D724 :80136, sub_9000D844 :80246, sub_9000ECD4 :82093.
-ppc_recomp.10.cpp: sub_9001183C :1157, sub_90011A2C :1347, sub_90011D78 :1688, sub_900120E8 :2010.
+sub_800A8174, sub_800A8290, sub_800A9398, sub_800A99F8, sub_800A9ED4, sub_8013BA88, sub_90004028,
+sub_900040C8, sub_90004204, sub_90004258, sub_900042EC, sub_90004328, sub_90004380, sub_9000444C_orig,
+sub_90004690, sub_900048C4_orig, sub_90004B70, sub_90004E3C_orig, sub_90004F88, sub_900087B4, sub_9000882C,
+sub_9000D724, sub_9000D844, sub_9000ECD4, sub_9001183C, sub_90011A2C, sub_90011D78, sub_900120E8.

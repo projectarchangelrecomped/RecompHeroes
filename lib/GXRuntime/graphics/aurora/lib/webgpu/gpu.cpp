@@ -778,10 +778,18 @@ bool device_lost() noexcept {
   return g_lostGeneration.load(std::memory_order_acquire) == g_deviceGeneration.load(std::memory_order_acquire);
 }
 
+uint32_t device_generation() noexcept { return g_deviceGeneration.load(std::memory_order_acquire); }
+
+// The last one lost only goes up: news of an old device, however late, never hides that a newer one is lost too.
 static void lose_device(uint32_t generation, std::string_view why) noexcept {
-  if (generation == g_deviceGeneration.load(std::memory_order_acquire) &&  // not one already replaced
-      g_lostGeneration.exchange(generation, std::memory_order_acq_rel) != generation)
-    Log.error("Graphics device lost: {}", why);
+  uint32_t lost = g_lostGeneration.load(std::memory_order_acquire);
+  while (lost < generation) {
+    if (g_lostGeneration.compare_exchange_weak(lost, generation, std::memory_order_acq_rel, std::memory_order_acquire)) {
+      if (generation == device_generation())  // not one already replaced
+        Log.error("Graphics device lost: {}", why);
+      return;
+    }
+  }
 }
 
 void lose_device(std::string_view why) noexcept {
@@ -789,8 +797,8 @@ void lose_device(std::string_view why) noexcept {
 }
 
 // One pace for every reason to make the device again, so that none can do it in a loop (each time the game stops for
-// 0.1-0.4 s and its textures are decoded again): at once the first time, then no sooner than 2, 10, 30, 60 and 300 s after
-// the one before, until 3 minutes go by with nothing wrong. With the device dead nothing is seen meanwhile: 60 s at most.
+// 0.1-0.4 s and its textures are decoded again): at once the first time, then no sooner than 2, 10, 30 and 60 s after the
+// one before, until 3 minutes go by with nothing wrong.
 // That is 4 times in 60 s: a draw that hangs the GPU each time must not reach the 5 resets at which Windows stops the PC.
 // A device that does not start is tried again after 1, 2, 4... 30 s.
 namespace {
@@ -809,7 +817,7 @@ struct RestorePace {
     trouble = now;
   }
   seconds wait() const {
-    constexpr std::array kWaits{seconds(0), seconds(2), seconds(10), seconds(30), seconds(60), seconds(300)};
+    constexpr std::array kWaits{seconds(0), seconds(2), seconds(10), seconds(30), seconds(60)};
     return kWaits[std::min<size_t>(repeats, kWaits.size() - 1)];
   }
 };
@@ -838,7 +846,7 @@ uint32_t begin_restore() noexcept {
     return 0;
   if (g_pace.failed == 0) {
     g_pace.note_trouble(now);
-    const auto next = g_pace.last + std::min(g_pace.wait(), RestorePace::seconds(60));
+    const auto next = g_pace.last + g_pace.wait();
     if (now < next) {
       if (!std::exchange(g_pace.told, true))
         Log.warn("Graphics device lost again: made anew in {} s",

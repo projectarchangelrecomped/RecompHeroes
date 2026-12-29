@@ -1441,7 +1441,7 @@ bool get_pipeline(PipelineRef ref, wgpu::RenderPipeline& pipeline) {
 
 } // namespace aurora::gfx
 
-// Perf log (runtime/src/perf.cpp): pipelines finished since the last call, total and worst ms
+// Perf log (runtime/src/core/perf.cpp): pipelines finished since the last call, total and worst ms
 // from leaving the queue to ready (async compiles overlap, so total can exceed wall time).
 extern "C" void sh_pipeline_perf_take(unsigned* count, double* totalMs, double* maxMs) {
   *count = aurora::gfx::g_pipePerfCount.exchange(0, std::memory_order_relaxed);
@@ -1449,6 +1449,6 @@ extern "C" void sh_pipeline_perf_take(unsigned* count, double* totalMs, double* 
   *maxMs = static_cast<double>(aurora::gfx::g_pipePerfMaxUs.exchange(0, std::memory_order_relaxed)) / 1000.0;
 }
 
-// --precompile (runtime/src/main.cpp): no frames run, so Dawn's async-pipeline callbacks are
+// --precompile (runtime/src/core/main.cpp): no frames run, so Dawn's async-pipeline callbacks are
 // delivered by polling here (the game's render thread does this every frame).
 extern "C" void sh_gpu_process_events() { aurora::webgpu::g_instance.ProcessEvents(); }

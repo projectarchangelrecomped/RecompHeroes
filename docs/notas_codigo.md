@@ -2,9 +2,26 @@
 
 Detalle de diseño e ingeniería inversa sacado de los comentarios del código (`runtime/src`). En el código queda un resumen y la referencia `notas_codigo.md#ancla`.
 
+## Dónde está cada cosa
+
+| Carpeta | Qué hay |
+|---|---|
+| `runtime/src/core` | Arranque, memoria, procesador, hilos, disco, sonido, ajustes y registros. `game_memory.h`: las variables del juego original, por su nombre |
+| `runtime/src/menus` | Lo añadido a los menús del juego y a la pausa |
+| `runtime/src/gameplay` | Opciones que cambian la partida, trucos y ajustes japoneses |
+| `runtime/src/controls` | Ratón, sticks, luz del mando y dos jugadores |
+| `runtime/src/text` | Letras, palabras e iconos en alta resolución |
+| `runtime/src/files` | Mods, `.pak` y partidas |
+| `runtime/src/movies` | Vídeos |
+| `runtime/src/achievements` | RetroAchievements |
+| `runtime/src/launcher` | Primer arranque y actualizador |
+| `lib/GXRuntime` | Gráficos |
+| `recomp` | El recompilador: lee el código del disco y escribe `build/ppc` |
+| `config` | Qué funciones del juego se cambian (`recomp.ini`) y cómo se llaman (`names.txt`) |
+
 ## hle steady speed
 
-`runtime/src/hle.cpp` SteadySpeedTick
+`runtime/src/core/hle.cpp` SteadySpeedTick
 
 ```
 The game runs one world tick per VI retrace it sees (1P tick table 1,1,1,1,1; PAL60 1,1,1,1,2).
@@ -39,7 +56,7 @@ twice (plat::ReserveGuest), PPC_HOST is base + ea: no 0xBFFFFFFF mask on every a
 
 ## memory extra ram
 
-`runtime/src/memory.cpp`
+`runtime/src/core/memory.cpp`
 
 ```
 Late stages leave the game heap little room (Lost Jungle: 2 MB free, biggest block 1.8 MB). At the
@@ -53,28 +70,33 @@ is free when +0 or +4 is set; allocations are cut from a free block's end, frees
 address neighbours. A fence block (allocated, never freed) at 0x81800000 keeps the top of the 24 MB
 from merging across the FST gap; the free block above it goes last in the free list (small
 mallocs search from the head, so the game's own memory is used first; big RwMallocs from the tail).
+The last 0x40 bytes stay out of the heap: the game's realloc (fn_8001247C) copies the header's size, 0x20
+bytes past the old block, and a block that ended at 0x82000000 closed the game (language changed twice in the menus).
 ```
 
 ## button_icons
 
-`runtime/src/button_icons.cpp`
+`runtime/src/text/button_icons.cpp`
 
 ```
-Controller button icons: the game's GameCube button art (identified by texture content hash)
-can be swapped for Xbox- or PlayStation-style prompts. Icons are drawn procedurally here (plain
-circles, letters and geometric symbols) at 4x the texture size, so they stay sharp.
+The game's button prompts: its GameCube button art (identified by texture content hash) is swapped
+for the button or key the player has. Every button has one image, menu/buttons/btn_*.png in
+SonicHeroes.pak, for the menus and the stages alike: replacing it changes every place.
 
 The pad mapping is positional (aurora pad.cpp): south = A, west = B, east = X, north = Y. A prompt
-for a GameCube button therefore shows the face button the player actually presses.
+for a GameCube button therefore shows the button the player actually presses (pad_prompt::pad_art).
 
-Windows draws with GDI+ (Segoe UI letters); Linux with a small anti-aliased rasterizer here
-(signed distances per pixel) and Liberation Sans Bold from SonicHeroes.pak through ImGui's
-stb_truetype (compiled static in this file, as hd_font.cpp does).
+The image goes in pixel by pixel on a canvas of the prompt's shape. In the menus' blue capsule it is
+painted over the game's own, where the GameCube button was.
+
+Keys without an image are written on a blank key: GDI+ (Segoe UI) on Windows; Linux uses Liberation
+Sans Bold from SonicHeroes.pak through ImGui's stb_truetype (compiled static in this file, as
+hd_font.cpp does).
 ```
 
 ## coop
 
-`runtime/src/coop.cpp`
+`runtime/src/controls/coop.cpp`
 
 ```
 2P mode: who is who. On the game's 2P menu (advertiseD ADV_2P, its mode list) a panel at the
@@ -109,7 +131,7 @@ The old ini keyboard_player is gone (SettingsSave drops its line).
 
 ## extra_achievements
 
-`runtime/src/extra_achievements.cpp`
+`runtime/src/achievements/extra_achievements.cpp`
 
 ```
 Achievements as a native card of the game's EXTRA menu, built like EXIT.
@@ -122,7 +144,7 @@ moved one column right (dx 298), with its own segment ach..achented. The wrap he
 that segment (right from CG Theater, up from Audio Room), and A plays its decide segment (back to mode
 8) and then opens the achievements screen. The game draws, animates and lights it as its own. Art: CG
 Theater's cards (main_081 / main_084) with their words erased and ours written in their place with
-letters cut from the game's own labels (custom\achievements_button.png / _on.png win if present).
+letters cut from the game's own labels.
 With HD menu words, AchievementsReplace swaps that art for CG Theater's 4x card (its word's box cleaned)
 with our 4x word layer on top (menu_words/<lang>/ach_plain.png / ach_lit.png).
 ```
@@ -130,7 +152,7 @@ with our 4x word layer on top (menu_words/<lang>/ach_plain.png / ach_lit.png).
 
 ## hd_font
 
-`runtime/src/hd_font.cpp`
+`runtime/src/text/hd_font.cpp`
 
 ```
 HD font: the game's text atlases redrawn at 4x with Nunito (SIL OFL, fonts/Nunito.ttf in
@@ -148,7 +170,7 @@ baseline and cap height. Cells that are not recognised keep the smoothed origina
 
 ## hd_text
 
-`runtime/src/hd_text.cpp`
+`runtime/src/text/hd_text.cpp`
 
 ```
 HD dialog letters for atlases the texture pack lacks.
@@ -159,12 +181,12 @@ language the atlas holds other letters in another order, so the pack misses it. 
 of such an atlas is matched against the pack's HD letters (custom/hd_font_glyphs.png, built from
 the player's own pack by tools/make_hd_font.py) and its HD version pasted into the smoothed 4x
 atlas. Accented letters reuse the HD base letter under a sharp redraw of the game's accent, and
-are saved to custom/hd_font_accents.png as they appear (loaded back next time).
+are saved to cache/hd_font_accents.png as they appear (loaded back next time).
 ```
 
 ## installer
 
-`runtime/src/installer.cpp`
+`runtime/src/launcher/installer.cpp`
 
 ```
 First-run launcher: an animated menu where the player picks the game language and their own
@@ -181,7 +203,7 @@ While background.png is still the untouched default the animated background is d
 
 ## menu_title_font
 
-`runtime/src/menu_title_font.cpp`
+`runtime/src/text/menu_title_font.cpp`
 
 ```
 Words in the game's title font (white fill, blue outline) for the PC options menu: its title and
@@ -199,7 +221,7 @@ Prototype with the same algorithm (pixel for pixel): the A1 phase scripts (tfont
 
 ## menu_words
 
-`runtime/src/menu_words.cpp`
+`runtime/src/text/menu_words.cpp`
 
 ```
 HD menu words. The disc's menu labels are pre-rendered word textures (main menu buttons, option
@@ -235,7 +257,7 @@ HUD digits). A texture asked before its turn is built there and then, as before.
 
 ## options_hex
 
-`runtime/src/options_hex.cpp`
+`runtime/src/menus/options_hex.cpp`
 
 ```
 PC options as a native entry of the game's Options screen.
@@ -260,7 +282,7 @@ Options object (r3): +0x2C state, +0x44/+0x48/+0x60..+0x6C submenu request, +0x9
 
 ## pad_led
 
-`runtime/src/pad_led.cpp`
+`runtime/src/controls/pad_led.cpp`
 
 ```
 Controller light bar in the team's colours (setting pad_led, on by default; PS4 / PS5 and any
@@ -276,7 +298,7 @@ The colour reaches the controller through aurora's PADSetColor (applied on the n
 
 ## pause_options
 
-`runtime/src/pause_options.cpp`
+`runtime/src/menus/pause_options.cpp`
 
 ```
 In-stage pause menu with an Options line: Continue / Restart / Options / Quit.
@@ -313,11 +335,11 @@ on the same line chooses it. PADBlockInput stills the mouse too, and it needs th
 
 ## platform paths
 
-`runtime/src/platform.h`
+`runtime/src/core/platform.h`
 
 ```
 Files and environment. Paths are std::filesystem; strings are UTF-8.
-ExeDir: where the game keeps its files (game/, saves/, mods/, custom/, the ini, logs): next to the
+ExeDir: where the game keeps its files (game/, saves/, mods/, customreplacements/, the ini, logs): next to the
 executable, or next to the .AppImage file when run from an AppImage (its own folder is read-only).
 Started by RecompLauncher: the game's folder ({install}, the parent of RECOMPLAUNCHER_DATA =
 {install}/recompdata), laid out as a manual install; updates unpack over it and keep what the game
@@ -328,7 +350,7 @@ initial_pipeline_cache.db): the executable's folder (inside the AppImage when ru
 
 ## retroachievements
 
-`runtime/src/retroachievements.cpp`
+`runtime/src/achievements/retroachievements.cpp`
 
 ```
 RetroAchievements through rcheevos' rc_client (lib/rcheevos), casual (softcore) only: hardcore is
@@ -340,16 +362,16 @@ never enabled. RA rules and the RE: docs/achievements.md.
    on the game thread (RaFrame, every GXCopyDisp).
  - Login: user + token in retroachievements.ini next to the exe; the password is never stored.
    Nothing goes to the server until the player signs in.
- - Game: rcheevos' GameCube disc hash, over the disc rebuilt from game/sys/ (boot.bin, bi2.bin,
-   apploader.img, main.dol at their disc offsets; the gap before main.dol reads as zero, as on the
-   disc). main.dol is checked at start, so this is always the RA-known USA disc.
+ - Game: the original USA disc's hash, always the same, while game/sys/main.dol is the original. rcheevos' hash also
+   covers the disc's header, where images of the same game differ (nkit.iso writes its mark there): computed from
+   the player's files, as up to 0.9.9, RetroAchievements answered "Unknown game" to those.
  - The PC menu's achievements screen (EXTRA > Achievements) reads snapshots through AuroraAchApi.
 ```
 
 
 ## save_import
 
-`runtime/src/save_import.cpp`
+`runtime/src/files/save_import.cpp`
 
 ```
 Import Sonic Heroes saves (G9SE/8P) from Dolphin into our slot A memory card image, before the
@@ -360,7 +382,7 @@ Sources:
     exported saves: 0x40-byte DEntry + blocks) and every raw card image *.raw (any size 512 KB..16 MB,
     e.g. Dolphin's MemoryCardA.USA.raw). A source is renamed to <name>.importado once used (
     .importado-parcial when some of its saves did not fit); if it can't be renamed it is listed in
-    import/importados.txt (name, size, time) and skipped from then on: never imported twice.
+    saves/importados.txt (name, size, time) and skipped from then on: never imported twice.
     Same-named files already on our card are replaced; between sources, the newest save wins.
  2. Automatic, once (marker saves/dolphin_importado.txt), only when our card has no G9SE/8P file yet
     (and only for the default card, not SH_CARD;
@@ -375,7 +397,7 @@ our SRAM reports, so the game's VerifyID accepts it).
 
 ## pc_controls
 
-`lib/GXRuntime/graphics/aurora/lib/dolphin/pad/pc_controls.cpp`, `lib/.../pc_menu_controls.inc`, `runtime/src/pc_controls.cpp`
+`lib/GXRuntime/graphics/aurora/lib/dolphin/pad/pc_controls.cpp`, `lib/.../pc_menu_controls.inc`, `runtime/src/controls/pc_controls.cpp`
 
 ```
 Controles in the stages, on the port with the keyboard. Every action (ctl::kActions) has a key and a mouse input,
@@ -419,7 +441,7 @@ SH_PADMOUSE: scripted mouse (add_test_mouse).
 
 ## metal_shine
 
-`runtime/src/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos): `off` (default), `full` (PC/Xbox), `half`
+`runtime/src/gameplay/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos): `off` (default), `full` (PC/Xbox), `half`
 
 ```
 A material with an environment map (RenderWare MatFX) has a reflection texture and a strength. The GameCube code
@@ -438,7 +460,7 @@ Seen in the game with it off and on: both bosses, spike balls, weights, the spec
 
 ## debug_start
 
-`runtime/src/debug_start.cpp` (debugHeroes only)
+`runtime/src/core/debug_start.cpp` (debugHeroes only)
 
 ```
 debugHeroes.exe               a window asks for the team and the stage; "Juego normal" is the title and the saves
@@ -450,7 +472,7 @@ No save is loaded, so nothing of the player's is written. Spot of the stage: SH_
 
 ## setting_previews
 
-`runtime/src/setting_previews.cpp`, `lib/GXRuntime/graphics/aurora/lib/pc_menu_preview.inc`
+`runtime/src/menus/setting_previews.cpp`, `lib/GXRuntime/graphics/aurora/lib/pc_menu_preview.inc`
 
 ```
 PC settings, Triangle / Y / I on a setting: a picture or clip of each value and the setting's text. Left / right change
@@ -480,7 +502,7 @@ The same frame for every value (test aids):
 
 ## jp_version
 
-`runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Opciones JP del disco), all off by default
+`runtime/src/gameplay/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Opciones JP del disco), all off by default
 
 ```
 What the USA disc has of the Japanese release:
@@ -508,7 +530,7 @@ Only while no voice of the slot sounds (AxPlaying): its decoder keeps the old co
 
 ## stick_options
 
-`runtime/src/stick_options.cpp`
+`runtime/src/controls/stick_options.cpp`
 
 ```
 Controles: stick dead zones (deadzone_left / deadzone_right) and camera inversion (invert_camera_x / _y).
@@ -527,21 +549,21 @@ Controles: stick dead zones (deadzone_left / deadzone_right) and camera inversio
 
 ## updater
 
-`runtime/src/updater.cpp`
+`runtime/src/launcher/updater.cpp`
 
 ```
 Update check at startup: asks GitHub for the latest release
 (3 s at most, silent when offline). Newer than SH_VERSION: a modal Yes / No / Don't ask again.
 Yes: the package for this platform is downloaded next to the exe, checked against the release's
 SHA-256, and a small script applies it once this process has closed (extracts over the folder,
-only the program files: game/, saves/, mods/, custom/ and the ini are not in the package), then
+only the program files: game/, saves/, mods/, customreplacements/ and the ini are not in the package), then
 starts the new version. Don't ask again: update_check = false in SonicHeroes.ini.
 The modal is a placeholder (SDL message box) until the designed window exists.
 ```
 
 ## hle object tags
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 Which object each draw is, for the frame interpolation (aurora_interp identity). Every
@@ -560,7 +582,7 @@ gxcore copies the XF window 0x1018-0x1057 per draw.
 
 ## hle widescreen frustum
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 RenderWare camera frustum (fn_8019C9DC builds it, then calls fn_80199E98 for the bounding
@@ -572,7 +594,7 @@ the corners (camera+0x124) by the same factor before the box is computed.
 
 ## hle PE finish and frame trace
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 The GP finishes instantly: raise PE "finish" (delivered once GXDrawDone re-enables interrupts).
@@ -585,7 +607,7 @@ where the game spends the time between the retrace and its GXCopyDisp (present).
 
 ## hle 2P at 60 FPS
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 2P at 60 FPS (two_player_60, Otros; off = the console game). Split screen: the game manager
@@ -597,7 +619,7 @@ same game speed. fn_800215A8 is called right after the loop's remaining count (+
 
 ## PAL60 speed (PAL EUR at 60 Hz)
 
-`runtime/src/hle.cpp` (`Pal60ModeFrame`, `hook_fn_800215A8`)
+`runtime/src/core/hle.cpp` (`Pal60ModeFrame`, `hook_fn_800215A8`)
 
 ```
 PAL EUR's main.dol uses the same fn_8001AB48 and tick table as NTSC-U; its default MODESWITCH
@@ -614,7 +636,7 @@ of cancelling it back to 60 ticks/s.
 
 ## hle draw-sync wait
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 RenderWare draw-sync check (fn_801B2894(token) -> 1 once GXReadDrawSync has passed the token): its
@@ -628,7 +650,7 @@ animated model per viewport: in 2P with both teams in view the game frame went p
 
 ## hle team select first frames
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 Team select characters (advertiseD adv_player): Disp (fn_1_5CBC) only draws the extra clumps
@@ -641,7 +663,7 @@ Exec (fn_1_5E8C) runs three times, so its first drawn frame is already the settl
 
 ## hle load pacing
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 Loading without a picture: menu loads advance one step per game frame, and the game's
@@ -654,7 +676,7 @@ adxm_fs_proc, measured worse.) SH_REAL_LOAD_PACING=1 keeps the console pacing.
 
 ## hle CRI file server pacing
 
-`runtime/src/hle.cpp`
+`runtime/src/core/hle.cpp`
 
 ```
 CRI's file server (adxm_fs_proc: `while (act) { VIWaitForRetrace(); SVM_ExecSvrFs(); }`) streams the
@@ -667,7 +689,7 @@ moves on at the next vsync. Left at console pacing (2026-11-29, see PENDIENTES 3
 
 ## hd_font Liberation as Arial
 
-`runtime/src/hd_font.cpp`
+`runtime/src/text/hd_font.cpp`
 
 ```
 Liberation Sans as Arial vertically (font units, both 2048 per em): Arial's capitals and digits
@@ -679,7 +701,7 @@ against the cap height than Arial's 1409, came out as f or not at all.
 
 ## hd_font atlas classification
 
-`runtime/src/hd_font.cpp`
+`runtime/src/text/hd_font.cpp`
 
 ```
 gxcore asks twice per new atlas (test with hd4x null, then draw): the cell classification of
@@ -693,7 +715,7 @@ as it is, at 4x, without the smoothing.
 
 ## hd_font leading letters
 
-`runtime/src/hd_font.cpp`
+`runtime/src/text/hd_font.cpp`
 
 ```
 Otherwise the atlas must start with a run of letters at the first cell, where the game puts
@@ -705,7 +727,7 @@ copied 4x.
 
 ## hd_font disc digits
 
-`runtime/src/hd_font.cpp` (BuildDiscDigits), `runtime/src/menu_assets.cpp` (HdLetterGlyph)
+`runtime/src/text/hd_font.cpp` (BuildDiscDigits), `runtime/src/menus/menu_assets.cpp` (HdLetterGlyph)
 
 ```
 advertise/sonic_e.prs is the disc's second text font (blocky letters), loaded only by autosaveD:
@@ -722,7 +744,7 @@ stage's stale memory.
 
 ## hd_font stroke
 
-`runtime/src/hd_font.cpp` (FitOutline, FillNotch)
+`runtime/src/text/hd_font.cpp` (FitOutline, FillNotch)
 
 ```
 A letter takes the width the game gives it, and scaling its outline also scaled its stroke: W, w,
@@ -734,7 +756,7 @@ kept against its stem. FillNotch raises the notch between the stem and the arm o
 
 ## hd_font subtitle rows
 
-`runtime/src/hd_font.cpp` (Sheet::tall), `gxcore_draw.cpp` (grow_subtitle_quads)
+`runtime/src/text/hd_font.cpp` (Sheet::tall), `gxcore_draw.cpp` (grow_subtitle_quads)
 
 ```
 A cell of the disc's subtitle sheets is 26 rows: row 0 holds the red markers, accents take rows
@@ -747,7 +769,7 @@ from the game's own quads. With the HD font off the quads are not touched.
 
 ## options_hex game language
 
-`runtime/src/options_hex.cpp`
+`runtime/src/menus/options_hex.cpp`
 
 ```
 Game language: byte +0x13 of the DOL settings block at *(r13 - 0x6BE0), in the game's order
@@ -790,7 +812,7 @@ own title (Opciones PC, PC-Einstellungen...) drawn with MakeTitle (Windows; Linu
 
 ## main stack sampler
 
-`runtime/src/main.cpp`
+`runtime/src/core/main.cpp`
 
 ```
 Walks a suspended thread's stack with the OS unwind tables (no dbghelp, no allocation: StackWalk64
@@ -802,7 +824,7 @@ when the render thread was sampled in a level).
 
 ## main precompile and launcher paths
 
-`runtime/src/main.cpp`
+`runtime/src/core/main.cpp`
 
 ```
 --precompile (started hidden by the launcher after installing): opens the renderer only, lets
@@ -815,7 +837,7 @@ with everything else the game writes (plat::ExeDir). Otherwise aurora's own plac
 
 ## devices SI latch
 
-`runtime/src/devices.cpp`
+`runtime/src/core/devices.cpp`
 
 ```
 Ports whose SI input buffer holds this retrace's latch. The real SI polls twice per field
@@ -828,7 +850,7 @@ latched port whose data the game already took (same data, as a poll in between w
 
 ## devices XF tags
 
-`runtime/src/devices.cpp`
+`runtime/src/core/devices.cpp`
 
 ```
 Tags the following draws as playable-character ones: XF 0x104F (reserved, unused by GX, inside the
@@ -850,7 +872,7 @@ at the goal, #49) keep the window-edge layout. fn_800C4C18 draws, in that state,
 
 ## perf drop profiler
 
-`runtime/src/perf.cpp`
+`runtime/src/core/perf.cpp`
 
 ```
 ---- perf_bajones.log: drop profiler -------------------------------------------------------------
@@ -863,7 +885,7 @@ the target rate gets a summary line.
 
 ## mods gecko codes
 
-`runtime/src/mods.cpp`
+`runtime/src/files/mods.cpp`
 
 ```
 ---- Gecko codes ----
@@ -881,7 +903,7 @@ Checked against a model of that handler with 60000 random codes: a counter in it
 
 ## mods disc files
 
-`runtime/src/dvd.cpp` (ApplyFileMods, PlaceMods), `runtime/src/mods.cpp` (ListFiles), `runtime/src/platform_*.cpp` (Utf8)
+`runtime/src/core/dvd.cpp` (ApplyFileMods, PlaceMods), `runtime/src/files/mods.cpp` (ListFiles), `runtime/src/core/platform_*.cpp` (Utf8)
 
 ```
 The game finds a file by its position on the disc, 32 bits of bytes in the FST: 4 GB. Mod files go past the end of the disc,
@@ -898,7 +920,7 @@ The same for a link that goes round (ListFiles): it is skipped; is_directory() a
 
 ## dvd-drive
 
-`runtime/src/dvd.cpp` (DvdStartRead, DriveThread), `runtime/src/devices.cpp` (DiExecute, UpdateDi)
+`runtime/src/core/dvd.cpp` (DvdStartRead, DriveThread), `runtime/src/core/devices.cpp` (DiExecute, UpdateDi)
 
 ```
 The console's drive reads on its own and interrupts at the end; the game goes on meanwhile. Reading inside the DI register
@@ -928,7 +950,7 @@ Mod folders are gone over once (ModRead): file replacements, the menu's list, Ge
 
 ## pc_mods
 
-`runtime/src/pc_mods.cpp`, `runtime/src/dvd.cpp` (ApplyFileMods)
+`runtime/src/files/pc_mods.cpp`, `runtime/src/core/dvd.cpp` (ApplyFileMods)
 
 ```
 Mods of the PC release (Reloaded-II): recognized by ModConfig.json or a dvdroot folder. Of them only .adx, .afs and .sfd

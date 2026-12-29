@@ -933,9 +933,9 @@ void ach_form(ImDrawList* dl, const Layout& L, const AuroraAchStatus& st, double
   // No account yet: the sign-up page.
   ra_paragraph(dl, T("¿No tienes cuenta? [0|Regístrate]"), RaFont{false, 0.95f * s}, P(x0, 0).x, P(x1, 0).x,
                P(0, 684.f).y, true, a, hot, &hits);
-  // Sign-in button: the word in capitals on the PC Settings centre tab's red box and shadow. Until
-  // both fields are filled it looks like a side tab (darker red, word at half brightness); under the
-  // mouse its red lightens.
+  // Sign-in button: the word in capitals on the PC Settings centre tab's box and shadow. Until both
+  // fields are filled it looks like a side tab (darker box, word at half brightness); under the mouse
+  // it lightens.
   {
     const char* t = T("ENTRAR");
     const float k = 1.9f * s;
@@ -945,11 +945,11 @@ void ach_form(ImDrawList* dl, const Layout& L, const AuroraAchStatus& st, double
     const bool over = in_box(ba, bb);
     if (over && ready)
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    Rgb box = ready ? kTabRed : kTabRedSide;
+    const Rgb tone = ready ? kTabCentre : kTabSide;
+    stretched(dl, "tab_box", ba + ImVec2(4.f * s, 5.f * s), bb + ImVec2(4.f * s, 5.f * s), rgba(0, 0, 0, 0.35f * a));
+    stretched(dl, "tab_box", ba, bb, rgba(tone.r, tone.g, tone.b, a));
     if (ready && over)
-      box = {box.r + (255 - box.r) / 5, box.g + (255 - box.g) / 5, box.b + (255 - box.b) / 5};
-    dl->AddRectFilled(ba + ImVec2(4.f * s, 5.f * s), bb + ImVec2(4.f * s, 5.f * s), rgba(0, 0, 0, 0.35f * a));
-    dl->AddRectFilled(ba, bb, rgba(box.r, box.g, box.b, a));
+      dl->AddRectFilled(ba, bb, rgba(255, 255, 255, 0.2f * a));
     const int tint = ready ? 255 : 128;
     text(dl, ImVec2((ba.x + bb.x) * 0.5f - text_w(t, k) * 0.5f, (ba.y + bb.y) * 0.5f - mid_off(k)), k,
          rgba(tint, tint, tint, a), t);
@@ -1396,13 +1396,13 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
   // ---- Scroll bar (as the options list's) ----
   {
     const ImVec2 ta = P(L.sbX0, listY0), tb = P(L.sbX1, listY1);
-    dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * a));
+    stretched(dl, "scroll_bar", ta, tb, rgba(255, 255, 255, a));
     const float vis = static_cast<float>(kAchRows) / static_cast<float>(std::max(kAchRows, n));
     const float maxFirst = static_cast<float>(std::max(0, n - kAchRows));
     const float pos = maxFirst > 0.f ? std::clamp(g_achScroll / maxFirst, 0.f, 1.f) : 0.f;
     const float inset = 4.f * s, th = std::max((tb.y - ta.y - inset * 2.f) * vis, 60.f * s);
     const float y0 = ta.y + inset + (tb.y - ta.y - inset * 2.f - th) * pos;
-    dl->AddRectFilled(ImVec2(ta.x + inset, y0), ImVec2(tb.x - inset, y0 + th), rgba(55, 73, 204, a));
+    stretched(dl, "scroll_handle", ImVec2(ta.x + inset, y0), ImVec2(tb.x - inset, y0 + th), rgba(255, 255, 255, a));
   }
   // ---- The account, under the list (description and photo only in the detail view): its RA
   // picture in the badges' column, the name in the titles' column with how to sign out after it,

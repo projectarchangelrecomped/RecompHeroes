@@ -1,8 +1,8 @@
-// sfdtest: decodes .sfd files with the native movie source (runtime/src/movie_source.cpp) and reports
+// sfdtest: decodes .sfd files with the native movie source (runtime/src/movies/movie_source.cpp) and reports
 // size, frame rate, frames, video and audio length and decode time per frame. Optional: --ppm <frame> <dir>
 // writes that frame of each file as PPM, --wav <dir> writes the audio.
 //   sfdtest [--ppm N dir] [--wav dir] file.sfd ...
-#include "../runtime/src/movie_source.h"
+#include "../runtime/src/movies/movie_source.h"
 
 #include <algorithm>
 #include <chrono>

@@ -131,7 +131,8 @@ add_executable(heroesrecomp
     recomp/main.cpp
     recomp/dol.cpp
     recomp/analysis.cpp
-    recomp/emitter.cpp)
+    recomp/emitter.cpp
+    recomp/names.cpp)
 target_include_directories(heroesrecomp PRIVATE recomp runtime/include)
 
 # ---- The game ----
@@ -150,62 +151,73 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
 
 
 endif()
-if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
+if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/core/main.cpp")
+    # runtime/src: one folder per subject.
+    set(SH_RUNTIME_DIRS core launcher menus text controls gameplay achievements files movies)
+    list(TRANSFORM SH_RUNTIME_DIRS PREPEND runtime/src/)
     set(SH_RUNTIME_SOURCES
-        runtime/src/main.cpp
-        runtime/src/memory.cpp
-        runtime/src/machine.cpp
-        runtime/src/threads.cpp
-        runtime/src/devices.cpp
-        runtime/src/dvd.cpp
-        runtime/src/dsp.cpp
-        runtime/src/hle.cpp
-        runtime/src/movie_player.cpp
-        runtime/src/movie_source.cpp
-        runtime/src/settings.cpp
-        runtime/src/perf.cpp
-        runtime/src/hd_font.cpp
-        runtime/src/button_icons.cpp
-        runtime/src/pad_led.cpp
-        runtime/src/stick_options.cpp
-        runtime/src/pc_controls.cpp
-        runtime/src/metal_shine.cpp
-        runtime/src/coop.cpp
-        runtime/src/skip_intro.cpp
-        runtime/src/save_import.cpp
-        runtime/src/updater.cpp
-        runtime/src/pc_previews.cpp
-        runtime/src/hd_text.cpp
-        runtime/src/options_hex.cpp
-        runtime/src/extra_achievements.cpp runtime/src/retroachievements.cpp runtime/src/jpeg_write.cpp
-        runtime/src/pause_options.cpp
-        runtime/src/main_menu_exit.cpp
-        runtime/src/main_menu_cards.cpp
-        runtime/src/cutscene_skip.cpp
-        runtime/src/team_blast_homing.cpp
-        runtime/src/cheats.cpp
-        runtime/src/moveset.cpp
-        runtime/src/anim_retarget.cpp
-        runtime/src/stage_language.cpp
-        runtime/src/menu_bgm.cpp
-        runtime/src/maestro_card.cpp
-        runtime/src/native_menu.cpp
-        runtime/src/mods.cpp
-        runtime/src/pc_mods.cpp
-        runtime/src/japanese.cpp
-        runtime/src/setting_previews.cpp
-        runtime/src/custom_assets.cpp
-        runtime/src/pak.cpp
-        runtime/src/menu_assets.cpp
-        runtime/src/disc_font.cpp
-        runtime/src/menu_title_font.cpp
-        runtime/src/menu_words.cpp
-        runtime/src/profiler.cpp)
+        runtime/src/core/main.cpp
+        runtime/src/core/memory.cpp
+        runtime/src/core/machine.cpp
+        runtime/src/core/threads.cpp
+        runtime/src/core/devices.cpp
+        runtime/src/core/dvd.cpp
+        runtime/src/core/dsp.cpp
+        runtime/src/core/hle.cpp
+        runtime/src/core/settings.cpp
+        runtime/src/core/perf.cpp
+        runtime/src/core/profiler.cpp
+        runtime/src/launcher/updater.cpp
+        runtime/src/menus/skip_intro.cpp
+        runtime/src/menus/pc_previews.cpp
+        runtime/src/menus/options_hex.cpp
+        runtime/src/menus/pause_options.cpp
+        runtime/src/menus/main_menu_exit.cpp
+        runtime/src/menus/main_menu_cards.cpp
+        runtime/src/menus/challenge_title.cpp
+        runtime/src/menus/menu_bgm.cpp
+        runtime/src/menus/maestro_card.cpp
+        runtime/src/menus/native_menu.cpp
+        runtime/src/menus/setting_previews.cpp
+        runtime/src/menus/menu_assets.cpp
+        runtime/src/text/hd_font.cpp
+        runtime/src/text/button_icons.cpp
+        runtime/src/text/hd_text.cpp
+        runtime/src/text/disc_font.cpp
+        runtime/src/text/menu_title_font.cpp
+        runtime/src/text/menu_words.cpp
+        runtime/src/controls/pad_led.cpp
+        runtime/src/controls/stick_options.cpp
+        runtime/src/controls/pc_controls.cpp
+        runtime/src/controls/coop.cpp
+        runtime/src/gameplay/metal_shine.cpp
+        runtime/src/gameplay/cutscene_skip.cpp
+        runtime/src/gameplay/team_blast_homing.cpp
+        runtime/src/gameplay/cheats.cpp
+        runtime/src/gameplay/moveset.cpp
+        runtime/src/gameplay/uncapped_combo.cpp
+        runtime/src/gameplay/anim_retarget.cpp
+        runtime/src/gameplay/stage_language.cpp
+        runtime/src/gameplay/japanese.cpp
+        runtime/src/achievements/extra_achievements.cpp
+        runtime/src/achievements/retroachievements.cpp
+        runtime/src/achievements/jpeg_write.cpp
+        runtime/src/files/save_import.cpp
+        runtime/src/files/card_file.cpp
+        runtime/src/files/disc_assets.cpp
+        runtime/src/files/save_warning.cpp
+        runtime/src/files/mods.cpp
+        runtime/src/files/pc_mods.cpp
+        runtime/src/files/custom_assets.cpp
+        runtime/src/files/custom_replacements.cpp
+        runtime/src/files/pak.cpp
+        runtime/src/movies/movie_player.cpp
+        runtime/src/movies/movie_source.cpp)
     if(WIN32)
-        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_win.cpp runtime/src/installer.cpp runtime/src/update_window.cpp runtime/res/app.rc runtime/res/app.manifest)
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/core/platform_win.cpp runtime/src/launcher/installer.cpp runtime/src/launcher/update_window.cpp runtime/res/app.rc runtime/res/app.manifest)
     else()
-        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_posix.cpp runtime/src/installer_posix.cpp
-             runtime/src/update_window_posix.cpp runtime/src/ui_posix.cpp)
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/core/platform_posix.cpp runtime/src/launcher/installer_posix.cpp
+             runtime/src/launcher/update_window_posix.cpp runtime/src/launcher/ui_posix.cpp)
         find_package(Threads REQUIRED)
     endif()
     function(sh_game_exe name)
@@ -214,7 +226,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         else()
             add_executable(${name} ${SH_RUNTIME_SOURCES} ${ARGN})
         endif()
-        target_include_directories(${name} PRIVATE runtime/include runtime/src runtime/src/third_party/ffmpeg/include)
+        target_include_directories(${name} PRIVATE runtime/include ${SH_RUNTIME_DIRS} runtime/src/third_party/ffmpeg/include)
         # Release version (updater.cpp compares it with the latest GitHub release): bump per release.
         target_compile_definitions(${name} PRIVATE SH_VERSION="0.9.91")
         target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora zstd::libzstd rcheevos xxhash)
@@ -245,7 +257,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
     # achievements' made-up list and unlock, SH_RA_FAKE*). Never packaged.
     option(SH_DEBUG_TOOLS "Also build debugHeroes (test aids)" ON)
     if(SH_DEBUG_TOOLS)
-        sh_game_exe(debugHeroes runtime/src/debug_start.cpp)
+        sh_game_exe(debugHeroes runtime/src/core/debug_start.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
 endif()

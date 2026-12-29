@@ -142,12 +142,14 @@ def main():
             open(os.path.join(OUT, 'rels', mod + '.txt'), 'w', encoding='utf-8', newline='\n').write(''.join(rb))
     # The runtime's own sources: first comment line of each file.
     w('# runtime sources (SonicHeroesNative)\n')
-    for d in ('runtime/src', 'lib/GXRuntime/graphics/aurora/lib', 'recomp'):
+    src = os.path.join(ROOT, 'runtime', 'src')
+    dirs = ['runtime/src/' + d for d in sorted(os.listdir(src)) if d != 'third_party'] if os.path.isdir(src) else []
+    for d in dirs + ['lib/GXRuntime/graphics/aurora/lib', 'recomp']:
         full = os.path.join(ROOT, d)
         if not os.path.isdir(full):
             continue
         for f in sorted(os.listdir(full)):
-            if not f.endswith(('.cpp', '.h', '.c')):
+            if not f.endswith(('.cpp', '.h', '.hpp', '.c')):
                 continue
             head = ''
             for line in open(os.path.join(full, f), encoding='utf-8', errors='replace'):

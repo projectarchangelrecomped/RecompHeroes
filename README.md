@@ -81,17 +81,17 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 ### PC Settings menu
 - Built into the game's own **Options** screen and the in-stage pause menu (1 and 2 players).
 - **Display:** aspect ratio, full screen, V-Sync, video format, 4:3 menus, frame rate and FPS counter.
-- **Graphics:** internal resolution (native or a multiple of 640×480), texture and anisotropic filtering, model shine and renderer.
+- **Graphics:** internal resolution (native or a multiple of 640×480), antialiasing (FXAA or SMAA), texture and anisotropic filtering, model shine and renderer.
 - **Interface:** HUD mode, HD font, subtitle background and size, HUD filtering.
-- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
-- **Sound:** per-category volumes (music, effects, voices and videos).
+- **Controls:** button icon style (GameCube / Xbox / PlayStation / Switch), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
+- **Sound:** per-category volumes (music, effects, voices and videos), and an option to mute the game while its window is in the background.
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
 - **Achievements:** RetroAchievements on or off, popup style and volume.
 
 ### Other tab
 - **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, endless boost and time in special stages, and keeping the special stage key after a hit or a lost life.
-- **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
+- **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %), uncapped combo (1 player), Adventure 2 jump tricks, and what plays during a Team Blast (its song, the stage music or both).
 - **Fixes** for quirks of the original game, each one optional.
 - **JP Disc settings** (off by default): mouths, title logo and short voices of the Japanese version, all of them already on the disc.
 
@@ -111,6 +111,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Mods made for the PC release:** voices, music and videos. Their other files only work on PC and are skipped.
 - **Gecko codes** from Dolphin `.ini` files. Codes that write data work. Codes that patch the game's machine code cannot apply, because that code is recompiled.
 - One folder per mod in `mods/`, extracted exactly as downloaded.
+- **This port's own images** (button icons, PC Settings logo, menu backgrounds): put your PNG in `customreplacements/`. [List of images and rules](docs/customreplacements.md).
 
 ### Other improvements
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.

@@ -136,6 +136,14 @@ void aurora_shutdown();
 const AuroraEvent* aurora_update();
 // Frames shown in the window since the start, and why the last one was not (NULL: it was). Any thread.
 void aurora_picture_status(unsigned long long* presented, const char** not_presented);
+// Since the start: frames that kept the last picture because their pipelines were compiling, frames refused by the GPU, and
+// graphics devices made. Any thread.
+typedef struct AuroraPictureCounts {
+  unsigned long long held;
+  unsigned long long refused;
+  unsigned devices;
+} AuroraPictureCounts;
+void aurora_picture_counts(AuroraPictureCounts* counts);
 // The graphics device was lost (driver restarted or updated, GPU reset). No frame begins until
 // aurora_restore_graphics, on the window's thread with no frame open, has made another one with
 // everything on it; false while it could not, or it is too soon after the last time.

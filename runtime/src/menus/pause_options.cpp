@@ -1,0 +1,739 @@
+// Pause menu with an Options line (fn_80019BFC wrap, four lines); "Options" word and taller box
+// built from the disc's pause textures.
+// Notas: docs/notas_codigo.md#pause_options
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <vector>
+
+#include <dolphin/ms.h>
+#include <dolphin/pad.h>
+
+#include "disc_assets.h"
+#include "native_menu.h"
+#include "ppc_recomp_shared.h"
+#include "runtime.h"
+
+extern "C" void aurora_pcmenu_request_open();
+extern "C" bool aurora_pcmenu_is_open();
+extern "C" uint32_t aurora_pcmenu_take_sounds();
+namespace gxruntime::gxcore {
+extern std::uint32_t g_hud_frame;
+struct PauseOpt {
+  std::uint32_t frame = 0;
+  std::uint32_t head = 0, quit = 0;
+  std::uint32_t extra_rows = 0;
+  int sel = 0;
+  bool snap = false;
+  std::uint32_t line_frame = 0;
+  float line_x = 0.f, line_w = 0.f;
+  float line_y = 0.f, line_h = 0.f;
+};
+extern PauseOpt g_pause_opt;
+void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
+}  // namespace gxruntime::gxcore
+
+namespace {
+using namespace sh::menu;
+namespace gxc = gxruntime::gxcore;
+using sh::disc::Tex;
+
+namespace game = sh::game;
+constexpr uint32_t kStart = game::button::Start, kA = game::button::A, kB = game::button::B, kX = game::button::X;
+constexpr int kExtraRows = 29;  // rows the box art gains: the game's spacing between its lines
+std::atomic<int> g_menu_latches{0};  // pad latches left with the pause menu up (PauseMenuControls)
+void EndMenuControls();
+
+// ---- The art ----
+
+constexpr int kW = 128, kH = 32;  // the game's word textures
+constexpr int kGH = 40;           // glyph canvas rows (room for the p descender)
+
+bool IsFill(const uint8_t* p) { return p[3] > 0 && std::min({p[0], p[1], p[2]}) >= 0x80; }
+
+// One letter: its white fill and its own share of the dark shading / shadow, rows in texture rows.
+struct Glyph {
+    int w = 0;
+    std::vector<uint8_t> px;  // w x kGH RGBA, alpha 0 = empty
+    uint8_t* at(int x, int y) { return &px[(size_t(y) * w + x) * 4]; }
+    const uint8_t* at(int x, int y) const { return &px[(size_t(y) * w + x) * 4]; }
+    bool has(int x, int y) const { return x >= 0 && x < w && y >= 0 && y < kGH && at(x, y)[3] > 0; }
+    // Fill bounding box.
+    bool Fb(int& x0, int& y0, int& x1, int& y1) const {
+        x0 = y0 = 1 << 20, x1 = y1 = -1;
+        for (int y = 0; y < kGH; ++y)
+            for (int x = 0; x < w; ++x)
+                if (IsFill(at(x, y)))
+                    x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        return x1 >= 0;
+    }
+    // Rows / columns: copies of a straight segment inserted, or removed, keep the pixel art exact.
+    void DupRows(int y, int n) {
+        std::vector<uint8_t> o(px.size(), 0);
+        for (int r = 0; r < kGH; ++r) {
+            const int s = r <= y ? r : r <= y + n ? y : r - n;
+            std::memcpy(&o[size_t(r) * w * 4], &px[size_t(s) * w * 4], size_t(w) * 4);
+        }
+        px.swap(o);
+    }
+    void DelRows(int y, int n) {
+        std::vector<uint8_t> o(px.size(), 0);
+        for (int r = 0; r < kGH; ++r) {
+            const int d = r < y ? r : r >= y + n ? r - n : -1;
+            if (d >= 0)
+                std::memcpy(&o[size_t(d) * w * 4], &px[size_t(r) * w * 4], size_t(w) * 4);
+        }
+        px.swap(o);
+    }
+    void Shift(int dy) {
+        std::vector<uint8_t> o(px.size(), 0);
+        for (int r = 0; r < kGH; ++r)
+            if (r + dy >= 0 && r + dy < kGH)
+                std::memcpy(&o[size_t(r + dy) * w * 4], &px[size_t(r) * w * 4], size_t(w) * 4);
+        px.swap(o);
+    }
+    void DupCols(int x, int n) {
+        const int nw = w + n;
+        std::vector<uint8_t> o(size_t(nw) * kGH * 4, 0);
+        for (int y = 0; y < kGH; ++y)
+            for (int c = 0; c < nw; ++c) {
+                const int s = c <= x ? c : c <= x + n ? x : c - n;
+                std::memcpy(&o[(size_t(y) * nw + c) * 4], at(s, y), 4);
+            }
+        px.swap(o), w = nw;
+    }
+    void DelCols(int x, int n) {
+        const int nw = w - n;
+        std::vector<uint8_t> o(size_t(nw) * kGH * 4, 0);
+        for (int y = 0; y < kGH; ++y)
+            for (int c = 0; c < nw; ++c)
+                std::memcpy(&o[(size_t(y) * nw + c) * 4], at(c < x ? c : c + n, y), 4);
+        px.swap(o), w = nw;
+    }
+};
+
+// The letters of a word texture: 4-connected white fills (fills overlapping in x make one letter,
+// e.g. i and its dot), each dark pixel given to the letter whose fill is next to it (the shadow
+// falls right / down, so left / up first).
+std::vector<Glyph> Segment(const Tex& t) {
+    std::vector<Glyph> out;
+    if (t.w != uint32_t(kW) || t.h != uint32_t(kH))
+        return out;
+    const uint8_t* px = t.rgba.data();
+    auto P = [&](int i) { return px + size_t(i) * 4; };
+    std::vector<int> comp(kW * kH, -1);
+    int n = 0;
+    for (int i = 0; i < kW * kH; ++i) {
+        if (comp[i] >= 0 || !IsFill(P(i)))
+            continue;
+        std::vector<int> st{i};
+        comp[i] = n;
+        while (!st.empty()) {
+            const int j = st.back();
+            st.pop_back();
+            const int x = j % kW, y = j / kW;
+            const int d[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (auto& v : d) {
+                const int X = x + v[0], Y = y + v[1];
+                if (X < 0 || X >= kW || Y < 0 || Y >= kH)
+                    continue;
+                const int k = Y * kW + X;
+                if (comp[k] < 0 && IsFill(P(k)))
+                    comp[k] = n, st.push_back(k);
+            }
+        }
+        ++n;
+    }
+    std::vector<int> lo(n, 1 << 20), hi(n, -1);
+    for (int i = 0; i < kW * kH; ++i)
+        if (comp[i] >= 0)
+            lo[comp[i]] = std::min(lo[comp[i]], i % kW), hi[comp[i]] = std::max(hi[comp[i]], i % kW);
+    std::vector<int> order(n), letter(n, 0);
+    for (int i = 0; i < n; ++i)
+        order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return lo[a] < lo[b]; });
+    int L = -1, right = -1;
+    for (int c : order) {
+        if (L < 0 || lo[c] > right)
+            ++L, right = hi[c];
+        else
+            right = std::max(right, hi[c]);
+        letter[c] = L;
+    }
+    std::vector<int> own(kW * kH, -1);
+    for (int i = 0; i < kW * kH; ++i)
+        if (comp[i] >= 0)
+            own[i] = letter[comp[i]];
+    for (int i = 0; i < kW * kH; ++i) {
+        if (P(i)[3] == 0 || own[i] >= 0)
+            continue;
+        const int x = i % kW, y = i / kW;
+        const int d[8][2] = {{-1, 0}, {0, -1}, {-1, -1}, {1, 0}, {0, 1}, {1, 1}, {-1, 1}, {1, -1}};
+        int best = -1;
+        for (int r = 1; r < 4 && best < 0; ++r)
+            for (auto& v : d) {
+                const int X = x + v[0] * r, Y = y + v[1] * r;
+                if (X >= 0 && X < kW && Y >= 0 && Y < kH && comp[Y * kW + X] >= 0) {
+                    best = letter[comp[Y * kW + X]];
+                    break;
+                }
+            }
+        own[i] = best;
+    }
+    for (int g = 0; g <= L; ++g) {
+        int x0 = 1 << 20, x1 = -1;
+        for (int i = 0; i < kW * kH; ++i)
+            if (own[i] == g)
+                x0 = std::min(x0, i % kW), x1 = std::max(x1, i % kW);
+        Glyph gl;
+        gl.w = x1 >= x0 ? x1 - x0 + 1 : 0;
+        gl.px.assign(size_t(gl.w) * kGH * 4, 0);
+        for (int i = 0; i < kW * kH; ++i)
+            if (own[i] == g)
+                std::memcpy(gl.at(i % kW - x0, i / kW), P(i), 4);
+        out.push_back(std::move(gl));
+    }
+    return out;
+}
+
+// Source words: [file language E F G I S][Continue, Restart, Quit].
+struct Word {
+    std::vector<Glyph> g;
+    int base = 0;  // baseline: the most common fill bottom row of its letters
+};
+Word g_words[5][3];
+
+enum { kE, kF, kG, kI, kS };
+struct Ref {
+    int lang, word, idx;
+};
+
+bool Letter(const Ref& r, Glyph& out) {
+    const Word& w = g_words[r.lang][r.word];
+    if (r.idx < 0 || r.idx >= int(w.g.size()) || w.g[r.idx].w == 0)
+        return false;
+    out = w.g[r.idx];
+    out.Shift(24 - w.base);  // every word on one baseline
+    return true;
+}
+int StrokeW(const Glyph& g, int y) {
+    int x0, y0, x1, y1;
+    g.Fb(x0, y0, x1, y1);
+    int n = 0;
+    while (x0 + n < g.w && IsFill(g.at(x0 + n, y)))
+        ++n;
+    return n;
+}
+// Capital O: the lowercase o made cap height (straight side rows repeated) and as wide as C.
+bool MakeO(const Ref& r, int width, Glyph& g) {
+    int x0, y0, x1, y1;
+    if (!Letter(r, g) || !g.Fb(x0, y0, x1, y1))
+        return false;
+    const int add = 18 - (y1 - y0 + 1);
+    if (add > 0) {
+        g.DupRows((y0 + y1) / 2, add);
+        g.Shift(-add);
+    }
+    g.Fb(x0, y0, x1, y1);
+    const int d = width - (x1 - x0 + 1);
+    if (d > 0)
+        g.DupCols((x0 + x1) / 2, d);
+    return true;
+}
+// p: the o with its left stem carried straight down below the baseline, ended like n's stems.
+bool MakeP(const Ref& r, int depth, Glyph& g) {
+    int x0, y0, x1, y1;
+    if (!Letter(r, g) || !g.Fb(x0, y0, x1, y1) || y1 + depth + 1 >= kGH)
+        return false;
+    const int ym = (y0 + y1) / 2, sw = StrokeW(g, ym) + 1;
+    if (x0 + sw + 1 > g.w)
+        return false;
+    std::vector<uint8_t> pat(size_t(sw) * 4), sh(size_t(sw + 1) * 4);
+    for (int i = 0; i < sw; ++i)
+        std::memcpy(&pat[size_t(i) * 4], g.at(x0 + i, ym), 4);
+    for (int i = 0; i <= sw; ++i)
+        std::memcpy(&sh[size_t(i) * 4], g.at(x0 + i, y1 + 1), 4);
+    for (int y = ym + 1; y <= y1 + depth; ++y)
+        for (int i = 0; i < sw; ++i)
+            std::memcpy(g.at(x0 + i, y), &pat[size_t(i) * 4], 4);
+    for (int i = 0; i <= sw; ++i)
+        std::memcpy(g.at(x0 + i, y1 + depth + 1), &sh[size_t(i) * 4], 4);
+    return true;
+}
+// c: the capital C brought down to the o's height and width (straight rows / columns removed).
+bool MakeC(const Ref& rc, const Ref& ro, Glyph& g) {
+    Glyph o;
+    int x0, y0, x1, y1, ox0, oy0, ox1, oy1;
+    if (!Letter(rc, g) || !Letter(ro, o) || !g.Fb(x0, y0, x1, y1) || !o.Fb(ox0, oy0, ox1, oy1))
+        return false;
+    const int dr = (y1 - y0) - (oy1 - oy0);
+    if (dr > 0) {
+        g.DelRows((y0 + y1) / 2 - dr / 2, dr);
+        g.Shift(dr);
+    }
+    g.Fb(x0, y0, x1, y1);
+    const int dc = (x1 - x0) - (ox1 - ox0);
+    if (dc > 0)
+        g.DelCols((x0 + x1) / 2, dc);
+    return true;
+}
+
+// Letters side by side (one column between fills), centred in a word texture; shading first, so
+// a letter's shadow never covers its neighbour's fill.
+void Compose(const std::vector<Glyph>& gl, int gap, std::vector<uint8_t>& out) {
+    out.assign(size_t(kW) * kH * 4, 0);
+    std::vector<int> bx;
+    int x = 0;
+    for (const Glyph& g : gl) {
+        int x0, y0, x1, y1;
+        g.Fb(x0, y0, x1, y1);
+        bx.push_back(x - x0);
+        x += (x1 - x0 + 1) + gap;
+    }
+    const int off = (kW - (x - gap)) / 2;
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t k = 0; k < gl.size(); ++k)
+            for (int y = 0; y < kH; ++y)
+                for (int gx = 0; gx < gl[k].w; ++gx) {
+                    const uint8_t* p = gl[k].at(gx, y);
+                    const int X = gx + bx[k] + off;
+                    if (p[3] == 0 || X < 0 || X >= kW || IsFill(p) != (pass == 1))
+                        continue;
+                    std::memcpy(&out[(size_t(y) * kW + X) * 4], p, 4);
+                }
+}
+
+// "Options" in the language (0 en, 1 de, 2 fr, 3 es, 4 it). Each word matches the game's words of
+// its language: English in the wide font of Continue / Restart / Quit, the others in the
+// condensed one (letters missing in a language come from another language's word of the same
+// width; O, p and c are made from o and C as above).
+bool BuildWord(int lang, std::vector<uint8_t>& out) {
+    std::vector<Glyph> gl;
+    bool ok = true;
+    auto L = [&](int l, int w, int i) {
+        Glyph g;
+        ok = ok && Letter({l, w, i}, g);
+        gl.push_back(std::move(g));
+    };
+    auto O = [&](int l, int w, int i, int width) {
+        Glyph g;
+        ok = ok && MakeO({l, w, i}, width, g);
+        gl.push_back(std::move(g));
+    };
+    auto Pp = [&](int l, int w, int i) {
+        Glyph g;
+        ok = ok && MakeP({l, w, i}, 3, g);
+        gl.push_back(std::move(g));
+    };
+    switch (lang) {
+    default:  // Options: o, t, i, n from Continue, s from Restart
+        O(kE, 0, 1, 16), Pp(kE, 0, 1), L(kE, 0, 3), L(kE, 0, 4), L(kE, 0, 1), L(kE, 0, 2), L(kE, 1, 1);
+        break;
+    case 1:  // Optionen: o, i from Continuer; t from Neustart; e, n from Beenden
+        O(kF, 0, 1, 12), Pp(kF, 0, 1), L(kG, 1, 4), L(kF, 0, 4), L(kF, 0, 1), L(kG, 2, 3), L(kG, 2, 1),
+            L(kG, 2, 3);
+        break;
+    case 2:  // Options: Continuer; s from Neustart
+        O(kF, 0, 1, 12), Pp(kF, 0, 1), L(kF, 0, 3), L(kF, 0, 4), L(kF, 0, 1), L(kF, 0, 2), L(kG, 1, 3);
+        break;
+    case 3: {  // Opciones: Continuar (c from its C); e from Continuer, s from Neustart
+        O(kS, 0, 1, 11), Pp(kS, 0, 1);
+        Glyph c;
+        ok = ok && MakeC({kS, 0, 0}, {kS, 0, 1}, c);
+        gl.push_back(std::move(c));
+        L(kS, 0, 4), L(kS, 0, 1), L(kS, 0, 2), L(kF, 0, 7), L(kG, 1, 3);
+        break;
+    }
+    case 4:  // Opzioni: Ricomincia; z from "Volver a empezar"
+        O(kI, 1, 3, 10), Pp(kI, 1, 3), L(kS, 1, 9), L(kI, 1, 1), L(kI, 1, 3), L(kI, 1, 6), L(kI, 1, 1);
+        break;
+    }
+    if (!ok)
+        return false;
+    Compose(gl, 1, out);
+    return true;
+}
+
+// The box art with the box one line taller: the rows across the box's straight part are stretched
+// (linear, premultiplied) by kExtraRows; everything below moves down.
+bool BuildHead(const Tex& t, std::vector<uint8_t>& out, uint32_t& h) {
+    if (t.w != 256u || t.h != 256u)
+        return false;
+    constexpr int b0 = 88, b1 = 157;  // box rows 77..166, rounded corners left alone
+    const int src_n = b1 - b0, dst_n = src_n + kExtraRows;
+    h = 256u + kExtraRows;
+    out.assign(size_t(t.w) * h * 4, 0);
+    auto row = [&](int y) { return &t.rgba[size_t(y) * t.w * 4]; };
+    for (int y = 0; y < b0; ++y)
+        std::memcpy(&out[size_t(y) * t.w * 4], row(y), size_t(t.w) * 4);
+    for (int j = 0; j < dst_n; ++j) {
+        const float s = std::clamp(b0 + (j + 0.5f) * float(src_n) / float(dst_n) - 0.5f, float(b0), float(b1 - 1));
+        const int s0 = int(s), s1 = std::min(s0 + 1, b1 - 1);
+        const float f = s - float(s0);
+        const uint8_t *p = row(s0), *q = row(s1);
+        uint8_t* d = &out[size_t(b0 + j) * t.w * 4];
+        for (uint32_t x = 0; x < t.w; ++x, p += 4, q += 4, d += 4) {
+            const float ap = p[3] / 255.f, aq = q[3] / 255.f, a = ap + (aq - ap) * f;
+            for (int c = 0; c < 3; ++c) {
+                const float v = a > 0.f ? (p[c] * ap + (q[c] * aq - p[c] * ap) * f) / a : 0.f;
+                d[c] = uint8_t(std::clamp(v + 0.5f, 0.f, 255.f));
+            }
+            d[3] = uint8_t(std::clamp(a * 255.f + 0.5f, 0.f, 255.f));
+        }
+    }
+    for (int y = b1; y < 256; ++y)
+        std::memcpy(&out[size_t(y + kExtraRows) * t.w * 4], row(y), size_t(t.w) * 4);
+    return true;
+}
+
+bool g_have_words = false;
+std::vector<uint8_t> g_word[5];
+bool g_word_ok[5] = {};
+int g_word_slot_lang = -1;  // language of the word in gxcore slot 2
+bool g_have_head = false;
+
+void Dump(const char* name, const std::vector<uint8_t>& rgba) {
+    if (FILE* f = std::fopen(name, "wb")) {
+        std::fwrite(rgba.data(), 1, rgba.size(), f);
+        std::fclose(f);
+    }
+}
+
+// ---- The cursor ----
+
+// The game's test for a direction: auto-repeat (12 frames, then every frame) or a stick flick.
+bool Dir(PPCContext& ctx, uint8_t* base, uint32_t rec, uint32_t mask) {
+    GuestFrame f(ctx);
+    ctx.r[3] = rec, ctx.r[4] = mask, ctx.r[5] = 12, ctx.r[6] = 1;
+    sub_80015910(ctx, base);
+    if (ctx.r[3] != 0)
+        return true;
+    ctx.r[3] = rec, ctx.r[4] = mask;
+    sub_800158A0(ctx, base);
+    return ctx.r[3] != 0;
+}
+uint8_t Read8(uint32_t ea) { return sh::g_base[ea]; }
+
+// Texel addresses of the box art and of the Quit word in the loaded HUD dictionary (1-player
+// game_disp or 2-player game_disp2: same pause textures); false when they are not there.
+bool FindTextures(uint32_t& head, uint32_t& quit) {
+    head = quit = 0;
+    const game::rw::TextureDictionary textures = game::hud_textures();
+    if (!IsRam(textures.address))
+        return false;
+    constexpr int kMostTextures = 1024;
+    uint32_t node = game::rw::next_node(textures.list());
+    for (int n = 0; node != textures.list() && IsRam(node) && n < kMostTextures; ++n, node = game::rw::next_node(node)) {
+        const game::rw::Texture tex = game::rw::texture_of_node(node);
+        char name[game::rw::Texture::kNameSize + 1u];
+        for (uint32_t i = 0; i < game::rw::Texture::kNameSize; ++i)
+            name[i] = char(Read8(tex.name() + i));
+        name[game::rw::Texture::kNameSize] = 0;
+        const game::rw::Raster raster{tex.raster()};
+        if (!IsRam(raster.address))
+            continue;
+        if (std::strcmp(name, "pause_001") == 0)
+            head = raster.texels();
+        else if (std::strcmp(name, "pause_007") == 0)
+            quit = raster.texels();
+    }
+    return head != 0 && quit != 0;
+}
+
+// Restart is skipped (as the game does) outside the modes that always allow it when no life is
+// left or in a special / bonus stage.
+bool SkipRestart() {
+    if (int8_t(uint8_t(game::mode_switch().two_players())) != 0)
+        return false;
+    if (int32_t(game::lives_of_player_1()) <= 0)
+        return true;
+    const uint32_t entry = game::action().stage_entry();
+    if (entry == 0)
+        return false;
+    return game::IsSpecialStage(int32_t(game::stage_entry_id(entry)));
+}
+
+// The lines of the menu. The game's own cursor has no Options: its Quit is 2.
+enum Line : int { kLineContinue = 0, kLineRestart = 1, kLineOptions = 2, kLineQuit = 3 };
+constexpr uint32_t kGameQuit = 2u;
+
+struct Cursor {
+    uint32_t self = 0;
+    int sel = kLineContinue;
+    uint32_t written = ~0u;   // game cursor we left
+    uint32_t last_frame = 0;  // g_hud_frame of the last call
+    int wait_open = 0;        // frames left for the PC menu to open after our request
+    bool menu_was_open = false;
+    int swallow = 0;          // frames START is ignored after the PC menu closed
+    float mouse_x = 0.f, mouse_y = 0.f;  // of the last call
+    int press = -1;           // line the left button went down on
+    bool by_mouse = false;    // the mouse chose the line
+    bool closing = false;     // we sent the START that leaves it: the menus' buttons end at once
+} g_cur;
+
+// The line under a point of the picture (EFB pixels), -1 none.
+int LineAt(float x, float y) {
+    const auto& p = gxc::g_pause_opt;
+    if (p.line_h <= 0.f || gxc::g_hud_frame - p.line_frame > 3u || x < p.line_x || x >= p.line_x + p.line_w ||
+        y < p.line_y || y >= p.line_y + 4.f * p.line_h)
+        return -1;
+    return int((y - p.line_y) / p.line_h);
+}
+
+// The pause is leaving (Continue, Back, Restart, Quit): the game's own buttons from the next latch.
+void EndMenuControls() {
+    g_cur.closing = true;
+    g_menu_latches.store(0);
+}
+}  // namespace
+
+namespace sh {
+void PauseOptionsInit() {
+    using namespace sh::disc;
+    static const char kFile[5] = {'E', 'F', 'G', 'I', 'S'};
+    static const char* const kTex[3] = {"pause_003", "pause_005", "pause_007"};
+    Tex head;
+    bool all = true;
+    for (int l = 0; l < 5; ++l) {
+        char fname[32];
+        std::snprintf(fname, sizeof fname, "game_disp%c.one", kFile[l]);
+        std::vector<uint8_t> txd;
+        if (!OneFile(ReadAll(g_game_dir / "files" / fname), "GAME_DISP.TXD", txd)) {
+            all = false;
+            continue;
+        }
+        for (int w = 0; w < 3; ++w) {
+            Tex t;
+            if (!TxdTexture(txd, kTex[w], t)) {
+                all = false;
+                continue;
+            }
+            Word& wd = g_words[l][w];
+            wd.g = Segment(t);
+            int best = 0, cnt = 0;
+            for (const Glyph& a : wd.g) {
+                int x0, y0, x1, y1, c = 0;
+                if (!a.Fb(x0, y0, x1, y1))
+                    continue;
+                for (const Glyph& b : wd.g) {
+                    int bx0, by0, bx1, by1;
+                    c += b.Fb(bx0, by0, bx1, by1) && by1 == y1;
+                }
+                if (c > cnt)
+                    cnt = c, best = y1;
+            }
+            wd.base = best;
+        }
+        if (l == kE)
+            TxdTexture(txd, "pause_001", head);
+    }
+    const bool dump = std::getenv("SH_PAUSE_DUMP") != nullptr;
+    for (int l = 0; l < 5; ++l) {
+        g_word_ok[l] = all && BuildWord(l, g_word[l]);
+        if (dump && g_word_ok[l]) {
+            char n[40];
+            std::snprintf(n, sizeof n, "pause_word_%d.rgba", l);
+            Dump(n, g_word[l]);
+        }
+    }
+    std::vector<uint8_t> tall;
+    uint32_t th = 0;
+    g_have_head = BuildHead(head, tall, th);
+    if (g_have_head) {
+        gxc::set_opt_texture(3, head.w, th, tall.data());
+        if (dump)
+            Dump("pause_head.rgba", tall);
+    }
+    Log("pause: Options line art %s (words %d%d%d%d%d)", g_have_head ? "ok" : "no disponible", g_word_ok[0],
+        g_word_ok[1], g_word_ok[2], g_word_ok[3], g_word_ok[4]);
+}
+
+// The pause menu up: its cursor ran since the last pad latch, or one latch before
+// (two pad ticks in one frame); none once we sent the START that leaves it.
+bool PauseMenuControls() {
+    int left = g_menu_latches.load();
+    while (left > 0 && !g_menu_latches.compare_exchange_weak(left, left - 1)) {
+    }
+    return left > 0;
+}
+}  // namespace sh
+
+// fn_80019BFC: pause menu cursor, four lines (Continue / Restart / Options / Quit).
+PPC_EXTERN_FUNC(sub_80019BFC_orig);
+void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
+    const uint32_t self = ctx.r[3];
+    // Sounds of the PC options menu open over this screen, played by the game (cursor, decide, back).
+    if (const uint32_t snd = aurora_pcmenu_take_sounds()) {
+        if (snd & 1u)
+            PlaySe(ctx, base, kSeCursor);
+        if (snd & 2u)
+            PlaySe(ctx, base, kSeDecide);
+        if (snd & 4u)
+            PlaySe(ctx, base, kSeBack);
+        ctx.r[3] = self;  // PlaySe() used r3..r6
+    }
+    const game::Action action{self};
+    const uint32_t player = action.pausing_player();
+    const int lang = std::clamp(sh::GameLanguageOr(sh::g_settings.language), 0, 4);  // the stage's own
+    uint32_t head = 0, quit = 0;
+    const bool fresh = g_cur.last_frame == 0 || gxc::g_hud_frame - g_cur.last_frame > 5u || g_cur.self != self;
+    if ((player != 1u && player != 2u) || !g_have_head || !g_word_ok[lang] || !FindTextures(head, quit)) {
+        static int s_logged = 0;
+        if (g_cur.last_frame != 0 || s_logged == 0) {
+            if (s_logged++ < 4)
+                sh::Log("pause: menu de pausa sin linea Opciones (jugador %u, textura caja %08X, Quit %08X)", player,
+                        head, quit);
+        }
+        g_cur.last_frame = 0;
+        sub_80019BFC_orig(ctx, base);
+        return;
+    }
+    if (fresh || aurora_pcmenu_is_open()) {
+        // New pause, or the PC menu over it (the language may change there): the word for the
+        // stage's language (gxcore does not draw slot 2 now: the previous pause ended frames ago /
+        // the stage's 2D is hidden under the PC menu).
+        // HD fonts in a language with HD words: its HD word (menu_words/<lang>/pause_opciones.png),
+        // like the game's HD pause words; the disc-size word if that language has none.
+        const bool hd = sh::MenuWordsActive();
+        if (g_word_slot_lang != lang + (hd ? 8 : 0)) {
+            std::vector<uint8_t> rgba;
+            uint32_t w = 0, h = 0;
+            if (hd && sh::MenuWordsPauseWord(rgba, w, h) && w == kW * 4u && h == kH * 4u)
+                gxc::set_opt_texture(2, w, h, rgba.data());
+            else
+                gxc::set_opt_texture(2, kW, kH, g_word[lang].data());
+            g_word_slot_lang = lang + (hd ? 8 : 0);
+        }
+        if (fresh) {
+            g_cur = Cursor{};
+            g_cur.self = self;
+        }
+    }
+    const uint32_t game_cursor = action.pause_cursor();
+    if (game_cursor != g_cur.written)
+        g_cur.sel = game_cursor >= kGameQuit ? kLineQuit : int(game_cursor);
+    g_cur.last_frame = gxc::g_hud_frame;
+    if (!g_cur.closing)
+        g_menu_latches.store(2);  // devices.cpp SiLatchPads: the pause menu's buttons and keys
+
+    const uint32_t port = game::pad_port(player - 1u);
+    const game::Pad pad = game::pad(port);
+    const uint32_t repeats = pad.held().address;
+    // Esc and the mouse, whatever pause_modern says; read every time, so none is left from the stage or the PC menu.
+    const bool esc = PADTakeMenuBack(port) != FALSE && !fresh;
+    MSStatus mouse;
+    MSRead(&mouse);
+    const bool mouse_moved = !fresh && (mouse.x != g_cur.mouse_x || mouse.y != g_cur.mouse_y);
+    g_cur.mouse_x = mouse.x, g_cur.mouse_y = mouse.y;
+    if (fresh)
+        mouse.pressed = mouse.released = 0u;
+    const bool menu = aurora_pcmenu_is_open();
+    if (menu) {
+        g_cur.menu_was_open = true;
+        g_cur.wait_open = 0;
+    } else if (g_cur.menu_was_open) {
+        // Closed: START still held (or a key mapped to it) must not confirm Options again.
+        g_cur.menu_was_open = false;
+        g_cur.swallow = 20;
+    }
+    const bool busy = menu || g_cur.wait_open > 0;
+    if (g_cur.wait_open > 0)
+        --g_cur.wait_open;
+    if (busy || g_cur.swallow > 0) {
+        g_cur.press = -1;
+        if (g_cur.swallow > 0)
+            --g_cur.swallow;
+        const uint32_t not_for_the_game = sh::g_settings.pause_modern ? kStart | kA | kB | kX : kStart;
+        pad.pressed() = pad.pressed() & ~not_for_the_game;
+    } else {
+        const int before = g_cur.sel;
+        if (Dir(ctx, base, repeats, kDown)) {
+            if (g_cur.sel < kLineQuit) {
+                ++g_cur.sel;
+                if (g_cur.sel == kLineRestart && SkipRestart())
+                    g_cur.sel = kLineOptions;
+            }
+        } else if (Dir(ctx, base, repeats, kUp)) {
+            if (g_cur.sel > kLineContinue) {
+                --g_cur.sel;
+                if (g_cur.sel == kLineRestart && SkipRestart())
+                    g_cur.sel = kLineContinue;
+            }
+        }
+        bool accept = false, back = esc;
+        if (g_cur.sel != before)
+            g_cur.by_mouse = false;
+        {
+            // The mouse: over a line selects it (still, it leaves the cursor to the keys); a click, pressed and
+            // released on the line, chooses it.
+            const auto line_at = [&](float x, float y) {
+                const int line = LineAt(x, y);
+                return line == kLineRestart && SkipRestart() ? -1 : line;
+            };
+            int line = mouse_moved ? line_at(mouse.x, mouse.y) : -1;
+            const auto press = [&] {
+                if ((mouse.pressed & MS_BUTTON_LEFT) != 0u)
+                    g_cur.press = line_at(mouse.pressX, mouse.pressY);
+            };
+            const auto release = [&] {
+                if ((mouse.released & MS_BUTTON_LEFT) == 0u)
+                    return;
+                if (g_cur.press >= 0 && g_cur.press == line_at(mouse.releaseX, mouse.releaseY)) {
+                    line = g_cur.press;
+                    accept = true;
+                }
+                g_cur.press = -1;
+            };
+            if ((mouse.buttons & MS_BUTTON_LEFT) != 0u)
+                release(), press();  // still down: the press came last
+            else
+                press(), release();
+            if (line >= 0) {
+                g_cur.sel = line;
+                g_cur.by_mouse = true;
+            }
+        }
+        if (g_cur.sel != before)
+            PlaySe(ctx, base, kSeCursor);
+        const uint32_t pressed = pad.pressed();
+        const bool modern = sh::g_settings.pause_modern;
+        const uint32_t own = modern ? kA | kB : 0u;  // buttons of this menu the game must not act on
+        const bool start = (pressed & kStart) != 0u;
+        if (modern) {
+            // A chooses, START / Back close. Enter is A here and Esc is B (PADSetMenuScheme).
+            back = back || (pressed & kB) != 0u || (start && !fresh);
+            accept = accept || (pressed & kA) != 0u;
+        } else {
+            accept = accept || (start && !fresh);  // the original: START chooses. Enter is START in the stages
+        }
+        if (modern && fresh && start) {
+            pad.pressed() = pressed & ~kStart;  // the START that opened it
+        } else if (back) {
+            g_cur.sel = kLineContinue;
+            pad.pressed() = (pressed & ~own) | kStart;
+            EndMenuControls();
+        } else if (accept && g_cur.sel == kLineOptions) {
+            // Options: the game must not see this confirm (its cursor is on Quit).
+            pad.pressed() = pressed & ~(own | kStart);
+            PlaySe(ctx, base, kSeDecide);
+            aurora_pcmenu_request_open();
+            g_cur.wait_open = 30;
+        } else if (accept) {
+            pad.pressed() = (pressed & ~own) | kStart;
+            EndMenuControls();
+        }
+    }
+    g_cur.written = g_cur.sel == kLineQuit ? kGameQuit : uint32_t(g_cur.sel);
+    action.pause_cursor() = g_cur.written;
+    gxc::g_pause_opt.head = head;
+    gxc::g_pause_opt.quit = quit;
+    gxc::g_pause_opt.extra_rows = kExtraRows;
+    gxc::g_pause_opt.sel = g_cur.sel;
+    gxc::g_pause_opt.snap = g_cur.by_mouse;
+    gxc::g_pause_opt.frame = gxc::g_hud_frame != 0u ? gxc::g_hud_frame : 1u;
+}

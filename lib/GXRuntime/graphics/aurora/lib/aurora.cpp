@@ -302,8 +302,8 @@ void after_submit() {
       continue;
     sl.state = 2;
     sl.buffer.MapAsync(wgpu::MapMode::Read, 0, uint64_t(sl.stride) * sl.height, wgpu::CallbackMode::AllowSpontaneous,
-                       [p = &sl](wgpu::MapAsyncStatus status, wgpu::StringView) {
-                         gfx::after_callback([p, ok = status == wgpu::MapAsyncStatus::Success] { take_slot(*p, ok); });
+                       [p = &sl, generation = webgpu::device_generation()](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                         gfx::after_callback(generation, [p, ok = status == wgpu::MapAsyncStatus::Success] { take_slot(*p, ok); });
                        });
   }
 }
@@ -632,7 +632,10 @@ struct PresentCopy {
 };
 static PresentCopy& g_presentCopy = *new PresentCopy();  // never freed: no wgpu release in static destructors at exit
 
-static std::atomic<unsigned long long> g_presentedFrames{0};
+// Presented: only the pictures with a new game frame. Above 60 FPS its last one is shown over and over while no other
+// comes, and that is a frozen picture.
+static std::atomic<unsigned long long> g_presentedFrames{0}, g_heldFrames{0}, g_refusedFrames{0};
+static bool g_newGameFrame = true;  // the picture being recorded brings one
 static std::atomic<const char*> g_notPresented{nullptr};  // string literals only
 static bool not_presented(const char* why) noexcept {
   g_notPresented.store(why, std::memory_order_relaxed);
@@ -722,6 +725,7 @@ bool begin_frame() noexcept {
     }
   }
 
+  g_newGameFrame = !g_lightPresent;
   static const bool s_imguiEvery = std::getenv("SH_IMGUI_EVERY") != nullptr;
   g_imguiSkipped = g_lightPresent && !s_imguiEvery && g_imguiLastVerts == 0 && g_sideBars <= 0.f && !g_fpsOverlay;
   if (!g_imguiSkipped) {
@@ -810,7 +814,7 @@ void end_frame() noexcept {
   }
 #endif
 
-  gfx::end_frame([rmlBindGroup = std::move(rmlBindGroup), rmlOverlay, viewport,
+  gfx::end_frame([newGameFrame = g_newGameFrame, rmlBindGroup = std::move(rmlBindGroup), rmlOverlay, viewport,
                   imguiDrawData = std::move(imguiDrawData)](wgpu::CommandEncoder& encoder) {
     // Draws were skipped this frame because their pipelines are still compiling (first run, or
     // the first after an update): keep the last image on screen instead of a frame with holes
@@ -818,12 +822,12 @@ void end_frame() noexcept {
     // each frame drawing everything refills by one: draws skipped for good (a pipeline that never
     // compiles) show frames with holes, instead of one present every 121 frames (frozen picture
     // while the game and its sound go on, when the budget was reset after each shown frame).
-    // No more than 2 s either: at 5 FPS 120 frames are 24 s.
+    // No more than 2 s either, however long each frame takes: at 5 FPS 120 frames are 24 s.
     static int s_heldFrames = 0;
     static double s_heldSecs = 0.0;
     static auto s_heldLast = std::chrono::steady_clock::now();
     const auto heldNow = std::chrono::steady_clock::now();
-    const double heldStep = std::min(std::chrono::duration<double>(heldNow - s_heldLast).count(), 0.5);
+    const double heldStep = std::chrono::duration<double>(heldNow - s_heldLast).count();
     s_heldLast = heldNow;
     static DebugWindow s_holdTest{"SH_HOLD_TEST"};
     const bool skipped = gfx::take_skipped_draws() != 0 || s_holdTest.active();
@@ -834,6 +838,7 @@ void end_frame() noexcept {
     const bool hold = skipped && s_heldFrames < 120 && s_heldSecs < 2.0;
     if (hold) {
       ++s_heldFrames;
+      g_heldFrames.fetch_add(1, std::memory_order_relaxed);
       s_heldSecs += heldStep;
     }
     // SH_SUBMIT_THREAD: el Submit y el Present van al hilo de envío y el worker sigue con los passes
@@ -971,16 +976,22 @@ void end_frame() noexcept {
     gfx::ptrace_mark(ptId, 5);
     gfx::render_worker::post_submit(
         gfx::render_worker::g_curFrameId,
-        [buffer, refused, canPresent, hold, surfaceStatus, gpuTimeSlot, ptId] {
+        [buffer, refused, canPresent, hold, surfaceStatus, gpuTimeSlot, ptId, newGameFrame] {
           gfx::ptrace_mark(ptId, 6);
           const auto pf0 = std::chrono::steady_clock::now();
           bool seen = false;
           {
             ZoneScopedN("Queue Submit");
             const uint32_t errors = webgpu::error_count();
+            // Tests: SH_GPU_HANG=<from, s>:<how long, in 1/20 s>, a driver that does not return from a call.
+            static DebugWindow s_hangTest{"SH_GPU_HANG"};
+            while (s_hangTest.active())
+              std::this_thread::sleep_for(std::chrono::milliseconds(50));
             if (!refused)
               g_queue.Submit(1, &buffer);
             seen = !refused && webgpu::error_count() == errors;
+            if (!seen)
+              g_refusedFrames.fetch_add(1, std::memory_order_relaxed);
             webgpu::note_frame(!seen);
 #ifndef _WIN32
             // Debug: SH_GPU_SYNC=1 waits for the GPU after every frame (hazard isolation).
@@ -1009,7 +1020,8 @@ void end_frame() noexcept {
             }
             if (status) {
               if (seen) {
-                g_presentedFrames.fetch_add(1, std::memory_order_relaxed);
+                if (newGameFrame)
+                  g_presentedFrames.fetch_add(1, std::memory_order_relaxed);
                 g_notPresented.store(nullptr, std::memory_order_relaxed);
               } else {
                 not_presented("refused by the GPU");
@@ -1096,6 +1108,15 @@ bool aurora_begin_frame() { return aurora::begin_frame(); }
 void aurora_picture_status(unsigned long long* presented, const char** not_presented) {
   *presented = aurora::g_presentedFrames.load(std::memory_order_relaxed);
   *not_presented = aurora::g_notPresented.load(std::memory_order_relaxed);
+}
+void aurora_picture_counts(AuroraPictureCounts* counts) {
+  counts->held = aurora::g_heldFrames.load(std::memory_order_relaxed);
+  counts->refused = aurora::g_refusedFrames.load(std::memory_order_relaxed);
+#ifdef AURORA_ENABLE_GX
+  counts->devices = aurora::webgpu::device_generation();
+#else
+  counts->devices = 1;
+#endif
 }
 void aurora_light_present(bool on) { aurora::g_lightPresent = on; }
 void aurora_end_frame() { aurora::end_frame(); }

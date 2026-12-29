@@ -1,7 +1,7 @@
 # RE encyclopedia (read first; grep the rest)
 Files: `funcs.txt` (DOL code by unit + named data + runtime sources, grep it), `rels/<mod>.txt` (REL modules),
 regenerate: `python -I tools/gen_encyclopedia.py` (source: decomp `../sonicheroes`, real C/C++ in `src/`, `include/`).
-Recomp names: DOL `sub_XXXXXXXX` in `ppc/ppc_recomp.*.cpp`; map `config/G9SE8P.map`; REL `fn_<modid>_<off>`.
+Recomp names: DOL `sub_XXXXXXXX` in `ppc/ppc_recomp.<module>.*.cpp`; map `config/G9SE8P.map`; REL `fn_<modid>_<off>`.
 Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b` / `~ a-b` range holding it.
 
 ## Memory / ABI

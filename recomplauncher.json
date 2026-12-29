@@ -96,7 +96,8 @@
         { "label": "Automatic", "set": { "buttons": "auto" } },
         { "label": "GameCube", "set": { "buttons": "gamecube" } },
         { "label": "Xbox", "set": { "buttons": "xbox" } },
-        { "label": "PlayStation", "set": { "buttons": "playstation" } }
+        { "label": "PlayStation", "set": { "buttons": "playstation" } },
+        { "label": "Switch", "set": { "buttons": "switch" } }
       ],
       "defaults": { "buttons": "auto" }
     },

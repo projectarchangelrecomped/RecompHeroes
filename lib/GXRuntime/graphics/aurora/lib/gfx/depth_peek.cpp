@@ -457,8 +457,8 @@ void after_submit() noexcept {
   for (const auto& pending : pendingMaps) {
     pending.readbackBuffer.MapAsync(
         wgpu::MapMode::Read, 0, pending.byteSize, wgpu::CallbackMode::AllowSpontaneous,
-        [slotIdx = pending.slotIdx](wgpu::MapAsyncStatus status, wgpu::StringView message) {
-          after_callback([slotIdx, status, text = std::string(std::string_view(message))] {
+        [slotIdx = pending.slotIdx, generation = webgpu::device_generation()](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+          after_callback(generation, [slotIdx, status, text = std::string(std::string_view(message))] {
             complete_slot(slotIdx, status, text);
           });
         });

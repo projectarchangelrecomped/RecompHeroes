@@ -2215,6 +2215,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     const bool lin = plan.ui_2d ? gxc::g_ui_filter != 0 || plan.picture_2d : gxc::g_texture_smooth;
     auto make_sampler = [&](uint32_t mode0, uint32_t mode1, uint32_t width, uint32_t height, bool has_mips) {
       thread_local std::unordered_map<uint64_t, wgpu::Sampler> t_memo;
+      // Those of a graphics device already replaced are no good: Vulkan draws with other wraps, or crashes.
+      thread_local uint32_t t_memoDevice = 0;
+      if (const uint32_t device = webgpu::device_generation(); t_memoDevice != device) {
+        t_memo.clear();
+        t_memoDevice = device;
+      }
       auto pow2 = [](uint32_t v) { return v != 0u && (v & (v - 1u)) == 0u; };
       const uint64_t key = uint64_t(mode0 & 0xFFu) | uint64_t(mode1 & 0xFFFFu) << 8 |
                            uint64_t(pow2(width)) << 24 | uint64_t(pow2(height)) << 25 |

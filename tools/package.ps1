@@ -109,6 +109,8 @@ Mods (carpeta mods\ junto al exe, una subcarpeta por mod, tal cual se descomprim
 - Si dos mods tocan lo mismo, gana el que va despues por orden alfabetico.
 
 Arte propio: el del recomp va en SonicHeroes.pak y HDMenus_<idioma>.pak (menús HD, junto al exe, no los borres) y se actualiza con el juego.
+Para cambiar una imagen del recomp por la tuya: customreplacements\, con la misma carpeta y nombre que la nuestra, en PNG.
+Lista de imagenes y normas: https://github.com/projectarchangelrecomped/RecompHeroes/blob/main/docs/customreplacements.md
 La carpeta custom\ de versiones anteriores ya no se usa (se ignora): puedes borrarla.
 Lo que el juego genera desde tu disco va a cache\ y se rehace solo al actualizar.
 

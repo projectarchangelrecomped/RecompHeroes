@@ -16,7 +16,7 @@ Objetivo: que cualquiera pueda verificar un paquete descargado antes de ejecutar
 3. **El updater del juego ya verifica solo:** solo descarga de hosts de GitHub por https
    (`github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) y exige
    el digest `sha256:` del asset que devuelve la API de GitHub; si falta o no coincide, rechaza
-   la actualización (`runtime/src/updater.cpp`, `ApplyUpdate`).
+   la actualización (`runtime/src/launcher/updater.cpp`, `ApplyUpdate`).
 4. Publicar el release con los assets: `SonicHeroes-PC.zip`, `SonicHeroes-Linux.tar.gz`,
    `SonicHeroes-x86_64.AppImage`, `SHA256SUMS.txt` (+ `.sig` si se firma).
 5. **Nunca incluir datos del juego** en los paquetes ("the game is not included"): solo el runtime

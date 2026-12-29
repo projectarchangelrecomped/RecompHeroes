@@ -515,8 +515,12 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
       if (pos + 5u > bytes.size())
         break;
       const std::uint32_t header = read_be32(bytes, pos + 1u);
-      const std::uint8_t count =
-          static_cast<std::uint8_t>(((header >> 16u) & 0xFFFFu) + 1u);
+      // Checked before it is cut to a byte (257 would be 1) and before its data is waited for.
+      constexpr std::uint32_t kMostWords = 16u;  // the console's
+      const std::uint32_t words = (header >> 16u) + 1u;
+      if (words > kMostWords)
+        return lost("XF load length out of range", cmd, header);
+      const std::uint8_t count = static_cast<std::uint8_t>(words);
       const std::uint16_t base = static_cast<std::uint16_t>(header);
       const std::size_t command_size = 5u + static_cast<std::size_t>(count) * 4u;
       if (pos + command_size > bytes.size())

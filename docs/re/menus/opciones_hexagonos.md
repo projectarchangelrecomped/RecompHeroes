@@ -2,7 +2,7 @@
 
 RE del 2026-12-12. Fuentes: `advertiseD.rel` (secciones y relocaciones), `advertise/<idioma>/adv_option.one`
 (PRS → `ADV_OPTION.TXD` + `OPTION.ANM`), decomp (`adv_option.cpp`, `adv_challenge.cpp`, `adv_bg.cpp`,
-`game/easySelect.cpp`) y recomp `ppc_recomp.9.cpp`/`.10.cpp`.
+`game/easySelect.cpp`) y recomp `ppc_recomp.advertiseD.*.cpp`.
 Scripts (`tools/re_menus/`): `scene.py` (escena del ANM), `rd.py` (datos del REL con
 relocaciones), `sheet.py`; y `one.py` (PRS), `kf3.py`/`an.py` (keyframes), `rel.py`.
 

@@ -8,17 +8,17 @@ adv_mainmenu.one, PRS). Scripts: `tools/re_menus/` (one.py, rel.py, kf3.py, an.p
 - El ctor de DAnimClass (0x800A80DC) es un `blr`: las llamadas de adv_mainmenu.cpp:436-442 no hacen nada.
 - Todo el menú principal/EXTRA es una película **Rt2dMaestro** `MAIN.ANM` (841 keyframes, 60 fps) con un
   solo cabezal: `EasySelect::frame` en obj+0x34.
-- Cada tick `fn_800A8290` (easySelect.cpp:553-557) → `fn_8012CEF0(anim, frame)` (ppc_recomp.5.cpp:14955):
+- Cada tick `fn_800A8290` (easySelect.cpp:553-557) → `fn_8012CEF0(anim, frame)`:
   salta al keyframe `fctiw(frame)`, update + render. Pasos enteros, sin interpolación.
 - `obj+0x38` → data+0xDF4 = {3, 61 claves, claves en data+0xC0C}; clave = {char* etiqueta, f32 frame},
-  rellenadas al cargar por `sub_8012D080` (ppc_recomp.5.cpp:15216): frame = keyframe de la etiqueta + 1.
+  rellenadas al cargar por `sub_8012D080`: frame = keyframe de la etiqueta + 1.
 - 35 objetos fijos en el stream de la escena; los keyframes los referencian por índice.
 
 ## Canales de cursor ("slots")
 
 | Función | sub_ | Qué hace |
 |---|---|---|
-| fn_1_4058(obj, slot, item) | sub_90004144 (ppc_recomp.9.cpp:66595) | copia {inicio, bucle, fin} de data+0xF0C[slot][item] a obj+0x350+slot·0xC; obj+0x34 = inicio; obj+0x80+slot·4 = item |
+| fn_1_4058(obj, slot, item) | sub_90004144 | copia {inicio, bucle, fin} de data+0xF0C[slot][item] a obj+0x350+slot·0xC; obj+0x34 = inicio; obj+0x80+slot·4 = item |
 | fn_1_4028(obj, slot) | sub_90004114 (:66575) | cabezal al inicio |
 | fn_1_42D8(obj, slot) | sub_900043C4 (:66826) | +1.0 por tick (rodata+0x17C); al fin, salta a la etiqueta de bucle |
 

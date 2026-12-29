@@ -1,0 +1,478 @@
+// Sonic Heroes native runtime: shared internals, grouped by the file that implements them.
+#pragma once
+
+#include <atomic>
+#include "ppc_context.h"
+
+#include <csetjmp>
+#include <cstdarg>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace sh::menu {
+struct CardSpec;  // native_menu.h
+}
+
+namespace sh {
+
+// ---- memory.cpp ----
+constexpr uint32_t kMem1Size = 0x01800000u;
+// Guest RAM past the console's 24 MB (32 MB in all): the game's OS still sees 24 MB; JoinExtraRam
+// hands the rest to the game heap once it exists. Never past 0x82000000: RetroAchievements sets follow
+// the game's pointers with & 0x1FFFFFF (32 MB), and big RwMallocs are cut from the top of this block.
+constexpr uint32_t kExtraRamSize = 0x00800000u;
+constexpr uint32_t kGuestRamSize = kMem1Size + kExtraRamSize;
+constexpr uint32_t kGuestRamStart = 0x80000000u;
+constexpr uint32_t kPhysicalMask = 0x3FFFFFFFu;  // an address without the bits that say cached or uncached
+constexpr uint32_t kGuestRamEnd = kGuestRamStart + kGuestRamSize;  // first address past guest RAM
+constexpr uint32_t kLockedCacheSize = 0x4000u;
+extern uint8_t* g_base;  // 4 GB reservation; MEM1 at g_base + 0x80000000
+bool MemoryInit();
+// Joins the RAM above kMem1Size to the game heap; false while the game has no heap yet (true when
+// joined now or before). Game thread only.
+bool JoinExtraRam();
+// The guest RAM in use, for scans of it (read only): the console's 24 MB whole, then the allocated
+// heap blocks above it (the rest of that RAM is a free block never touched, kept out of the
+// working set). f(ea, bytes) per range. Game thread only.
+void ForEachUsedRamRange(void (*f)(uint32_t ea, uint32_t bytes, void* user), void* user);
+// Host pointer for a guest virtual (0x8/0xC) or physical address, or nullptr.
+uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
+// `ea` is a guest RAM address with at least `span` bytes after it (pointer sanity check).
+inline bool IsGuestRam(uint32_t ea, uint32_t span = 0) { return ea >= kGuestRamStart && ea < kGuestRamEnd - span; }
+inline uint32_t Read32(uint32_t ea) { return ppc_ld32(g_base, ea); }
+inline uint16_t Read16(uint32_t ea) { return ppc_ld16(g_base, ea); }
+inline void Write32(uint32_t ea, uint32_t v) { ppc_st32(g_base, ea, v); }
+inline void Write16(uint32_t ea, uint16_t v) { ppc_st16(g_base, ea, v); }
+std::string ReadCString(uint32_t ea, size_t max = 1024);
+}  // namespace sh
+#include "game_memory.h"
+namespace sh {
+// The game's language setting; 1 before it exists.
+inline int GuestLanguage() {
+    const game::ModeSwitch settings = game::mode_switch();
+    const uint8_t* p = settings.address != 0 ? GuestPtr(settings.language().address) : nullptr;
+    return p != nullptr ? int(*p) : 1;
+}
+
+// ---- main.cpp ----
+// 4 KB of zeroed guest RAM kept out of the game's arena: tables handed to the game.
+constexpr uint32_t kGuestScratchSize = 0x1000u;
+extern uint32_t g_guest_scratch;
+void NoteGameBeat();
+void ClearCachesOnExit();  // clear_cache_on_exit: shader caches deleted once the game has closed
+
+// ---- machine.cpp ----
+extern PPCContext g_ctx;
+constexpr uint64_t kTimebaseHz = 40500000ull;
+uint64_t TimebaseNow();
+uint64_t HostTicksToTimebase(uint64_t host_ticks);
+void MachineInit();
+void RaiseIrq();    // something became pending: check at the next safe point
+void WakeIdle();    // RaiseIrq from another host thread, ending the idle wait now
+void IdleForGpu();  // game thread waiting on the render thread: sleep, not spin
+double GuestIdleSeconds();  // game thread time in the guest OS idle loop
+// Deliver an exception (4 external, 8 decrementer) through the guest OS handler table.
+void DeliverException(PPCContext& ctx, uint32_t exc, uint32_t resume_pc);
+void FuncTableInit();
+// A REL function reached only indirectly runs `func` instead (vaddr: its 0x9000xxxx address).
+void SetRelOverride(uint32_t vaddr, PPCFunc* func);
+PPCFunc* LookupFunc(uint32_t address);
+void RegisterNativeFunc(uint32_t address, PPCFunc* func);  // a guest address that calls native code
+void CallGuest(PPCContext& ctx, uint32_t address);
+const char* SymbolName(uint32_t address);
+bool StageLoaded();                // a level (stageNND REL) is linked
+bool StageOrLoading();             // ... or its loading screen is up, the module still being read
+bool StagePlaying();               // the player is playing it: the game would let it pause
+bool MovieLoaded();
+bool RelLoaded(const char* name);  // that REL is linked (not stale)
+void ApplyHudMode();               // HUD at the edges only while a level is loaded
+void ApplyRingLod();               // ring low-poly distance of the linked stage (nitpick_ring_lod)
+bool RelBuiltForOtherDol(const char* name);  // stage00D, the grey test level: cannot run
+
+// ---- threads.cpp ----
+void ThreadsInit();
+void hle_OSSaveContextImpl(PPCContext& ctx);
+void hle_OSLoadContextImpl(PPCContext& ctx);
+// Per-fiber interrupt delivery frames (setjmp based).
+struct DeliveryFrame {
+    jmp_buf jb;
+    uint32_t guest_context;
+    DeliveryFrame* prev;
+};
+[[noreturn]] void ReturnFromDelivery(DeliveryFrame* frame);
+void PushDelivery(DeliveryFrame* frame);
+void PopDelivery(DeliveryFrame* frame);
+void BindContextToCurrentFiber(uint32_t guest_context);
+
+// ---- devices.cpp ----
+// Before the process ends. False: the last save is not on the disk.
+bool MemoryCardFlush();  // the game's thread: that save goes to the disk now
+bool MemoryCardWait();   // any thread, with the game stopped anywhere, even halfway through a save: that one is left out
+bool AskToSaveAgain();   // save_warning.cpp: it could not, and the player is closing the game. False: closes without it
+bool MenuEastIsBack();  // button_icons.cpp: the menus' pad (player 1's, else player 2's) has Back on East
+bool MenuEastIsBackForPort(uint32_t port);  // button_icons.cpp: the pad on port has Back on East in the menus (Xbox / PS)
+bool PauseMenuControls();  // pause_options.cpp: the pause menu is up (one call per pad latch)
+uint16_t HostPadButtons(uint32_t port = 0);  // devices.cpp: the pad's own buttons (before runtime injection)
+void CutsceneSkipFrame(PPCContext& ctx, uint8_t* base);  // cutscene_skip.cpp: every frame
+void ApplyTeamBlastHoming();    // team_blast_homing.cpp: nitpick_team_blast_homing on the live capsules
+bool DebugStart();                      // debug_start.cpp (debugHeroes): team and stage; false = window closed
+void DebugStartFrame(PPCContext& ctx);  // per game frame
+void CheatsFrame(PPCContext& ctx);  // cheats.cpp: per game frame, Otros > Trucos (F4 F12 F5 F10)
+bool CheatFreecamPad(uint16_t buttons, int sx, int sy, int cx, int cy, int tl, int tr);  // F4: true = the camera takes the pad
+void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camera's frame, before its update
+extern std::atomic<bool> g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
+bool MovesetEnabled();  // moveset.cpp: the option as applied this game frame
+void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset
+bool DrawComboNumber(PPCContext& ctx, uint8_t* base);  // uncapped_combo.cpp: draws the HUD text if it is one of its numbers
+uint32_t RetracesSkipped();  // devices.cpp: retraces dropped because the game was late (game thread)
+inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)
+void FrameTrace(const char* what, unsigned arg);  // hle.cpp: SH_FRAME_TRACE
+void Pal60ModeFrame();  // hle.cpp: per game frame, PAL EUR MODESWITCH +0x11 (pal60_speed)
+void TeamBlastGateFrame();      // team_blast_homing.cpp: per game frame, nitpick_team_blast_gate
+void TeamBlastHomingUnlinked();  // team_blast_homing.cpp: a REL unlinked (stage gone: forget the capsules)
+void DevicesInit();
+void DevicesUpdate(uint64_t now_tb);  // fire due timed events
+bool ExternalInterruptPending();
+uint64_t NextDeviceDeadline();  // timebase ticks, UINT64_MAX if none
+long long LastRetraceSteadyNs();
+void RequestEarlyRetrace();  // next VI retrace fires now (frames the game did not draw)
+void NoteFrameDrawn();       // GXCopyDisp: this game frame produced a picture
+void SignalPeFinish();
+void SignalPeToken(uint16_t token);
+void GpuFenceDone(bool is_token, uint16_t token);  // any thread: GX consumed up to the fence
+void PollPeAsync();                                // game thread: raise due PE interrupts
+void VideoRetraceTick();
+void GxDepthBias(float ndc);  // depth bias toward the camera for the following draws (0 = none)
+void GxTagPlayer(bool on);    // following draws are playable characters (model shine)
+void GxTagRenderTexture(bool on);  // following draws go to a texture, not the screen
+void GxTagHud(uint32_t kind);  // following draws: 1 stage HUD sprites (goal / results layout, #49), 2 stage loading screen
+void GxTagObject(uint32_t atomic, uint32_t instance);  // following draws: this atomic / instance (interp pairing)
+
+// ---- dvd.cpp ----
+// Before SetupBoot: reads the FST and patches in disc file mods.
+bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir, bool mods);
+const std::vector<uint8_t>& DvdFst();
+bool DvdInit(const std::filesystem::path& game_dir);
+extern std::filesystem::path g_game_dir;  // the exported disc (game/)
+// The drive reads one command at a time on its own thread. Game thread:
+enum class DvdState : int { Idle, Reading, Done, Failed };
+DvdState DvdStartRead(uint64_t disc_offset, void* out, uint32_t length);  // Reading: it takes a while, WakeIdle at the end
+DvdState DvdTakeRead();  // of a read that took a while: Done / Failed once (Failed: seconds of tries, see DvdLost)
+void DvdCancelRead();    // the game breaks the command: returns when nothing is being written any more
+bool DvdLost();          // a read came back Failed and its file still cannot be read
+std::filesystem::path DvdHostPath(const std::string& name);
+bool DvdFromMod(const std::string& name);  // that file comes from a mod
+bool DvdEntryFromMod(uint32_t entry);      // the same by its number
+struct DvdPerf {
+    uint32_t opens, reads;
+    double open_ms, seek_ms, read_ms;
+};
+void DvdPerfTake(DvdPerf* out);
+
+// ---- dsp.cpp ----
+void DspInit();
+constexpr uint32_t kAramHostBase = 0x01000000u;  // host-only ARAM above the real 16 MB
+constexpr uint32_t kWallAramSize = 0x8000u;  // dedicated tail for Amy's wall clip (anim_retarget.cpp)
+constexpr uint32_t kAramHostSize = 0x00200000u + kWallAramSize;
+uint8_t* AramPtr(uint32_t addr, uint32_t len);
+bool AxPlaying(uint32_t aram, uint32_t len);  // an ADPCM voice of the game is reading there
+uint16_t DspRead16(uint32_t offset);
+void DspWrite16(uint32_t offset, uint16_t value);
+void DspUpdate(uint64_t now_tb);
+uint64_t DspNextDeadline();
+bool DspInterruptPending();
+
+// ---- save_import.cpp ----
+// Dolphin saves into the card, before DevicesInit.
+void ImportDolphinSaves(const std::filesystem::path& card, bool search_dolphin = true);
+
+// ---- installer.cpp ----
+// false: cancelled. disc: image already picked, the export starts at once.
+bool RunInstaller(const std::filesystem::path& game_dir, const std::filesystem::path& disc = {});
+#ifndef _WIN32
+void EnsureLinuxShortcuts();  // menu entry + icon (installer_posix.cpp)
+#endif
+
+// ---- settings.cpp ----
+enum class Aspect { Standard4x3, Wide16x9, Auto };
+inline constexpr int kCameraDistanceMin = 70, kCameraDistanceMax = 180;
+enum TeamBlastAudio { kBlastSongOnly, kBlastAndStageMusic, kStageMusicOnly };
+
+struct Settings {
+    // Video
+    Aspect aspect = Aspect::Standard4x3;
+    float internal_scale = 0.f;  // 0 window pixels, < 0 fraction of them, else multiple of 640x480
+    unsigned window_width = 0, window_height = 0;
+    bool fullscreen = false;
+    int vsync = 2;  // 0 on (FIFO), 1 off (immediate: tears, follows VRR), 2 fast (mailbox: no tearing)
+    int frame_rate = 60;          // 60 original, more = frame interpolation
+    bool show_fps = true;
+    int renderer = 0;             // 0 auto, 2 D3D12, 1 D3D11, 4 Vulkan
+    bool texture_smooth = true;   // bilinear/trilinear instead of point sampling
+    unsigned anisotropy = 8;
+    int antialiasing = 0;         // over the finished 3D picture: 0 off, 1 FXAA, 2 SMAA
+    unsigned msaa = 1;
+    int hud_filter = 1;           // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x
+    bool model_shine = true;      // environment-map shine on the playable characters
+    // 16:9
+    bool hud_wide = false;        // HUD outside the 4:3 area (hud_layout != 0)
+    int hud_layout = 0;           // 0 4:3, 1 16:10 area, 2 window edges
+    int video_format = 0;         // videos: 0 4:3 (original), 1 16:9 (whole window), 2 10:7 (own aspect)
+    bool menus_4x3 = true;        // menus as 4:3 with side bars
+    // Audio, 0..100
+    int volume = 100;
+    int music_volume = 100;
+    int sfx_volume = 100;
+    int voice_volume = 100;
+    int video_volume = 100;  // videos (music and voices in one track)
+    bool mute_unfocused = false;  // no sound while the window does not have the focus
+    // Text
+    int language = 0;             // 0 en, 1 de, 2 fr, 3 es, 4 it
+    bool hd_font = false;         // texts redrawn in HD (Nunito)
+    int subtitle_bg = 0;          // 0 none, 1 translucent, 2 black
+    int subtitle_size = 100;      // percent, 50..100
+    // Controls
+    int button_style = 0;         // 0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch
+    std::string directinput = "auto";  // Windows pads via DirectInput: auto / on / off
+    int deadzone_left = -1;       // percent 0..50 (radial); -1 original
+    int deadzone_right = -1;
+    bool invert_camera_x = false;
+    bool invert_camera_y = false;
+    int mouse = 0;                // PAD_PC_MOUSE_*: 0 off, 1 buttons only, 2 camera, 3 / 4 the PC release's types A / B
+    int mouse_sensitivity = 100;  // percent, 10..300
+    int camera_distance = 100;    // the follow camera's, percent, kCameraDistanceMin..Max (pc_controls.cpp)
+    bool pad_led = true;          // controller light bar in the team's colours
+    // Logros
+    bool retroachievements = true;   // RetroAchievements on: signs in (no connection until then), unlocks, popups
+    int ach_popup = 0;               // unlock popup: 0 full, 1 reduced, 2 minimal, 3 none
+    int ach_volume = 100;            // its sounds, percent (on the effects' volume)
+    char controls_pad[1024] = {};  // remaps "id=name|...", empty = defaults
+    char controls_keys[1024] = {};
+    char controls_mouse[1024] = {};
+    char controls_mouse_pc[1024] = {};  // in the PC release's mouse types
+    // Otros (off = the original game, except main_menu_exit)
+    bool two_player_60 = true;    // split screen at 60 FPS
+    bool nitpick_team_select = false;  // team select characters complete from the first frame
+    bool nitpick_ring_lod = false;     // rings keep the full model far away
+    bool skip_intro = false;           // boot to the main menu
+    bool main_menu_exit = true;        // EXIT card in the main menu
+    bool hold_b_skip_cutscene = false;  // holding Back skips in-stage cutscenes (cutscene_skip.cpp)
+    bool pause_modern = false;          // pause menu on a controller: A chooses, START / Back close it
+    bool skip_ending_credits = false;   // START skips the ending videos and credits
+    bool nitpick_team_blast_homing = false;  // Speed characters can homing-attack Team Blast capsules
+    int metal_shine = 0;  // reflections of metal and glass: 0 as on GameCube, 1 full, 2 half (metal_shine.cpp)
+    bool uncapped_combo = false;  // chains of more than 5 enemies are worth more than 2000 (uncapped_combo.cpp)
+    bool jump_tricks = false;     // jumping out of the ground action does a trick (moveset.cpp)
+    bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
+    int rumble_strength = 100;  // controller rumble, percent (0 = off)
+    bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
+    bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
+    bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
+    bool nitpick_2p_level_lights = false;    // 2P: player 1's level lights on their circles (ini only, not in the menu)
+    // Otros > Opciones JP del disco (japanese.cpp)
+    bool jp_mouths = false;  // mouths of the scenes drawn by the game
+    bool jp_logo = false;    // title logo
+    bool jp_voices = false;  // short voices and Team Chaotix's Team Blast song
+    bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
+    bool spanish_challenge_title = false;    // Challenge's title is seen in Spanish (challenge_title.cpp)
+    int team_blast_audio = kBlastSongOnly;  // what sounds during a Team Blast (japanese.cpp)
+    bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
+    bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
+    bool cheat_rings999 = false, cheat_maxlevel = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,
+         cheat_sptime = false, cheat_keepkey = false;  // Otros > Trucos
+    // Program
+    bool mods = false;  // off by default in every build (user 2026-12-13)
+    std::string mods_disabled;    // '|'-separated
+    bool clear_cache_on_exit = false;
+    bool update_check = true;
+};
+extern Settings g_settings;
+inline std::atomic<bool> g_window_focused{true};
+inline bool MutedInBackground() { return g_settings.mute_unfocused && !g_window_focused; }
+void SettingsLoad(const std::filesystem::path& path);
+void SettingsApplyRenderer();  // after the renderer exists (also live changes)
+void SettingsSave();           // back to SonicHeroes.ini
+void SettingsUpdateFrame();    // once per presented frame
+void ApplyFrameRate(bool reask = false);  // frame_rate inside levels only, 60 elsewhere
+
+// ---- updater.cpp / update_window.cpp ----
+// true: an update was started and the caller exits.
+bool UpdateCheck(const std::filesystem::path& exe_dir);
+void UpdatePreview();  // --update-preview: the modal only, for a made-up newer version
+// apply runs on a worker after Yes (0 ok, 1 download, 2 damaged, 3 apply). Returns 0 updated, 1 no,
+// 2 never ask.
+using UpdateApply = std::function<int()>;
+int UpdateWindow(const std::string& version, const std::string& page_url, UpdateApply apply, bool preview);
+
+// ---- input and camera ----
+void StickOptionsBefore();  // stick_options.cpp: before the host pad read
+void StickScripted(int& x, int& y, bool c_stick);
+void CameraInvert(int& cx, int& cy);
+void PcControlsBefore();    // pc_controls.cpp: before the host pad read
+bool StickRadial(bool c_stick);  // that stick uses our radial dead zone
+void PadLedFrame();              // pad_led.cpp
+void PadLedNoteStory(uint32_t task);
+void CoopInit();                 // coop.cpp: before the game starts
+void CoopFrame();
+void ApplyPlayerDevices();       // game thread, before PADRead: who drives ports 0 and 1
+void CoopApplyPending();         // (called by it) a new assignment from the Co-op menu
+void CoopLock(bool lock);        // 2P: the pair of players stays until unlocked
+int KeyboardPort();              // 0 or 1
+bool Player1Keyboard();          // coop.cpp: player 1 is on the keyboard (last device used)
+std::string KeyNameFor(uint32_t pad_button);  // coop.cpp: key bound to a GameCube button ("" none)
+void SkipIntroFrame(PPCContext& ctx, uint8_t* base);           // skip_intro.cpp
+uint16_t SkipIntroButtons();     // pad-1 buttons it presses
+uint16_t RaPadButtons();         // retroachievements.cpp: START to pause before an unlock's achievement opens
+void ButtonIconsInit();
+void RequestButtonIcons();
+void ButtonIconsDevice(bool keyboard, bool menu);  // menu: the menus' fixed buttons (PADSetMenuScheme)
+void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-detect)
+
+// ---- menus ----
+void OptionsHexInit();        // options_hex.cpp: PC hexagon
+void SyncGameLanguage(PPCContext& ctx, uint8_t* base);  // game language = the ini one, every frame
+void SyncJapaneseVoices();  // japanese.cpp: the short voices' bank = the option's, every frame
+// 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet. Set by the game thread (SyncGameLanguage), read by the
+// GX thread (menus drawn there): atomic, and read once through GameLanguageOr.
+extern std::atomic<int> g_game_language;
+inline int GameLanguageOr(int fallback) {
+    const int lang = g_game_language.load(std::memory_order_relaxed);
+    return lang >= 0 ? lang : fallback;
+}
+// stage_language.cpp: the game language changed inside a stage (HUD / pause art, hints).
+void StageHudLoaded();
+int StageLanguageFrame(PPCContext& ctx, uint8_t* base, int session, bool in_stage, bool changed);
+bool StageLangReplace(uint64_t hash, uint32_t w, uint32_t h, std::vector<uint8_t>& out, uint32_t& out_w,
+                      uint32_t& out_h);
+extern int g_lang_txd;        // last language given to SetModeSwitch (game order; its DOL texture dictionary)
+void PauseOptionsInit();      // pause_options.cpp
+void RaFrame(PPCContext& ctx, uint8_t* base);  // retroachievements.cpp, every frame
+void RaRetrace();                              // retroachievements.cpp, every VI retrace
+// main_menu_cards.cpp: our native cards in the main menu's movie (MAIN.ANM).
+enum MainCard { kMainCardExit, kMainCardAch, kNumMainCards };
+struct MainCardArt {
+    const menu::CardSpec* spec = nullptr;
+    std::vector<uint8_t> rgba[2];  // plain, lit
+    uint32_t w[2] = {}, h[2] = {};
+};
+// After each Expand2 (hle.cpp): MAIN.ANM gets every card that is on. Returns the new size.
+uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);
+uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);  // options_hex.cpp
+void ChallengeTitleAfterExpand(uint32_t file, uint32_t size);  // challenge_title.cpp
+// Index of the card's first FRAME label in the menu's label table (`obj`: ADV_MAINMENU); 0 if this
+// movie has no such card.
+uint32_t MainMenuCardLabels(uint32_t obj, MainCard card);
+// Each card's spec and art; false: off or art missing. main_menu_exit.cpp / extra_achievements.cpp.
+bool MainExitCard(MainCardArt& out);
+bool AchievementsCard(MainCardArt& out);
+// Texture hook: the Achievements card's 4x art with HD menu words.
+bool AchievementsReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                         uint32_t& out_h);
+void AchievementsMenuMode(uint32_t obj, uint32_t mode);  // ADV_MAINMENU OnExec, every tick
+// Texture hook: the Options movie's 4x title with HD menu words.
+bool OptionsPcReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                      uint32_t& out_h);  // options_hex.cpp: PC hexagon title, HD
+// Texture hook: the EXIT card's 4x art with HD menu words.
+bool MainExitReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                     uint32_t& out_h);
+
+// ---- HD text (menu_words.cpp, hd_font.cpp) ----
+bool MenuWordsReplace(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out,
+                      uint32_t& out_w, uint32_t& out_h);
+void MenuWordsFrame();
+bool MenuWordsActive();
+bool MenuWordsReady();  // active and loaded
+// 4x cleaned art / letter layer of a disc word texture.
+bool MenuWordsParts(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>* art,
+                    std::vector<uint8_t>* layer);
+bool MenuWordsPauseWord(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // pause "Opciones" at 4x
+bool MenuWordsLayer(const char* name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // ours, by file name
+bool HdFontOn();           // "Fuente HD" as the texture hooks see it
+void HdFontPreload();      // off the render thread, once
+void HdFontSaveLetters();  // learned letters to cache/
+
+// ---- PC options menu art (menu_assets.cpp, hd_font.cpp, menu_title_font.cpp) ----
+struct MenuFontSheets {
+    std::vector<uint8_t> rgba4x;          // 1024 x 3072: font sheets stacked at 4x
+    int16_t sheet[256];                   // per cp1252 code: its sheet, -1 none
+    uint16_t x0[256], x1[256], y0[256];   // its 1x box (y0: top of its 26-px row)
+    int cap = 4, base = 20;               // cap top and baseline within a row
+};
+bool HdFontMenuSheets(bool hd, MenuFontSheets& out);
+// One glyph of the HD lettering (fonts/ArchangelFont.ttf) as box x box coverage, its ink stretched to the
+// rectangle (left, top)-(right, bottom). False: no font.
+bool HdLetterGlyph(int code, float left, float top, float right, float bottom, int box, std::vector<uint8_t>& a);
+void SettingPreviewsInit();  // setting_previews.cpp
+void MenuAssetsInit();  // registers the art callbacks with aurora; preloads off-thread
+// Words in the game's title font from the player's disc; cached in cache/menu_text/<lang>_<id>.png.
+bool MenuTitleWord(const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+bool MenuTitleWordCached(int lang, const char* id, const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w,
+                         uint32_t& h);
+
+// ---- custom_assets.cpp: our images in the paks (the player's instead, if any), cache/ ----
+bool LoadFileRgba(const std::filesystem::path& path, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // a PNG
+bool SavePngFile(const std::filesystem::path& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);
+bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);  // if missing
+void CustomReplace(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);
+bool CacheRead(const std::string& name, std::vector<uint8_t>& bytes);
+void CacheWrite(const std::string& name, const std::vector<uint8_t>& bytes);  // whole or nothing
+bool LauncherPakFile(const std::string& name, std::vector<uint8_t>& bytes);
+bool PakLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+bool PakImage(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // always ours
+std::vector<std::string> OwnImageNames();  // the recomp's own: no HD words, no letter sheets
+bool DecodePng(const std::vector<uint8_t>& png, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+bool PakFile(const std::string& name, std::vector<uint8_t>& bytes);                           // any file
+
+// ---- custom_replacements.cpp: customreplacements/, the player's images in place of ours ----
+void ReplacementsInit();  // makes the folder and starts reading what is in it
+bool ReplacementLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // at our size
+
+// ---- mods.cpp ----
+// Mod folders that load: not starting with '_' or '.', not turned off; name order.
+std::vector<std::filesystem::path> ModsEnabled(const std::filesystem::path& mods_dir);
+struct ModContents {
+    std::vector<std::filesystem::path> files;  // in every subfolder
+    bool pc = false;                           // made for the PC release (pc_mods.cpp)
+};
+const ModContents& ModRead(const std::filesystem::path& mod, bool again = false);  // its folder, gone over once
+void ModsMenuInit(const std::filesystem::path& mods_dir);  // options menu list (render thread)
+int ModsCount();
+const char* ModsName(int i);
+const char* ModsDesc(int i);
+int ModsGet(int i);
+void ModsSet(int i, int on);
+int ModsNeedRestart();
+int ModsTexturePacksLoaded();
+
+// ---- pc_mods.cpp ----
+bool PcModFileWorks(const std::filesystem::path& file);  // a PC mod's file this game reads as it is
+bool IsJapaneseBank(const std::filesystem::path& pac, const std::filesystem::path& game_dir);
+void SetJapaneseMod(bool voices, bool logo);  // japanese.cpp: what a mod has in Japanese
+void ModsLoadTextures(const std::filesystem::path& mods_dir);  // after the renderer exists
+void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uint8_t>& dol);
+void ModsCheatsTick();  // once per retrace, game thread
+void ModsTexturesFrame();  // once per game frame, game thread: texture packs turned on or off
+
+// ---- perf.cpp, profiler.cpp ----
+void PerfGameFrame();  // game thread frame (GXCopyDisp)
+void PerfPresent();    // presented frame (render thread)
+void PerfMenuMs(double ms);
+uint32_t PipelinesQueued();
+bool PerfStallCheck();
+void PerfText(const char* text);
+double PerfSeconds();
+void PerfRel(const char* what, const char* name);
+void PerfDropsInit();       // before the renderer
+void PerfTargetHz(int hz);
+void StartProfiler(const char* tag = "game");  // SH_PROFILE=start:duration
+
+// ---- log ----
+void Log(const char* fmt, ...);
+void CloseLog();
+[[noreturn]] void Fatal(const char* fmt, ...);
+
+}  // namespace sh

@@ -82,7 +82,7 @@ movieD (módulo 17): `sub_904…`. Secciones REL en ejecución: `g_rel_sec[1][n]
   (crea raster, vacía caché): lo llama la Initialize de ADV_WINDOW. `fn_8012FF6C(font)` libera. [V]
 - Caché dinámica: `fn_8012F3D0(font, str)` mete en el atlas los glifos que falten (desaloja el de menos
   usos). Glifo ausente del fichero → hueco de 24 px. El atlas es el C8 512×512 que ya reconoce
-  `runtime/src/hd_font.cpp` (HD automático para texto nuestro). [V/D]
+  `runtime/src/text/hd_font.cpp` (HD automático para texto nuestro). [V/D]
 
 ### 1.3 Dibujo de texto (coordenadas virtuales 640×480, RwIm2D) [V]
 

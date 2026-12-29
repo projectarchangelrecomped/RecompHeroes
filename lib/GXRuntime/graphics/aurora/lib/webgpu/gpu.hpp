@@ -79,6 +79,7 @@ void surface_lost() noexcept;
 // The device is gone (driver restarted, GPU reset) or draws nothing but errors: nothing made with it can
 // be used again and no frame begins until aurora::restore_device has made another. Any thread.
 bool device_lost() noexcept;
+uint32_t device_generation() noexcept;  // which device this is: each one made has the next number
 void lose_device(std::string_view why) noexcept;
 // The device works but the picture does not come out: it is made again, unless it is too soon after the last time (false).
 // `stuck`: a thread waits for it without end, so it is given up at once.

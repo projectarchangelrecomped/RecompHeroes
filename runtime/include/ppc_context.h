@@ -305,6 +305,23 @@ PPC_FORCEINLINE double ppc_fma_s(double a, double c, double b) {
 PPC_FORCEINLINE uint64_t ppc_f64_bits(double v) { return std::bit_cast<uint64_t>(v); }
 PPC_FORCEINLINE double ppc_bits_f64(uint64_t v) { return std::bit_cast<double>(v); }
 
+// Float loads and stores, with the names of the console's instructions: lfs and stfs one single, lfd and stfd one
+// double, stfiw the low word of a register as it is.
+// The register comes by reference: read after the address, in the order of the original.
+PPC_FORCEINLINE double ppc_lfs(uint8_t* base, uint32_t ea) { return ppc_f32_to_f64(ppc_ld32(base, ea)); }
+PPC_FORCEINLINE double ppc_lfd(uint8_t* base, uint32_t ea) { return ppc_bits_f64(ppc_ld64(base, ea)); }
+PPC_FORCEINLINE void ppc_stfs(uint8_t* base, uint32_t ea, const double& v) { ppc_st32(base, ea, ppc_f64_to_f32_bits(v)); }
+PPC_FORCEINLINE void ppc_stfd(uint8_t* base, uint32_t ea, const double& v) { ppc_st64(base, ea, ppc_f64_bits(v)); }
+PPC_FORCEINLINE void ppc_stfiw(uint8_t* base, uint32_t ea, const double& v) { ppc_st32(base, ea, (uint32_t)ppc_f64_bits(v)); }
+// The same where the address is known to be RAM.
+PPC_FORCEINLINE double ppc_lfs_ram(uint8_t* base, uint32_t ea) { return ppc_f32_to_f64(ppc_ld32_ram(base, ea)); }
+PPC_FORCEINLINE double ppc_lfd_ram(uint8_t* base, uint32_t ea) { return ppc_bits_f64(ppc_ld64_ram(base, ea)); }
+PPC_FORCEINLINE void ppc_stfs_ram(uint8_t* base, uint32_t ea, const double& v) { ppc_st32_ram(base, ea, ppc_f64_to_f32_bits(v)); }
+PPC_FORCEINLINE void ppc_stfd_ram(uint8_t* base, uint32_t ea, const double& v) { ppc_st64_ram(base, ea, ppc_f64_bits(v)); }
+PPC_FORCEINLINE void ppc_stfiw_ram(uint8_t* base, uint32_t ea, const double& v) {
+    ppc_st32_ram(base, ea, (uint32_t)ppc_f64_bits(v));
+}
+
 PPC_FORCEINLINE double ppc_fsel(double a, double c, double b) { return (a >= 0.0) ? c : b; }
 
 PPC_FORCEINLINE double ppc_fctiw(double v, bool truncate) {

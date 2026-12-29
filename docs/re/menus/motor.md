@@ -123,7 +123,7 @@ La ruta es `./advertise/%s/adv_mainmenu.one` (data+0xE5C, `%s` = carpeta de idio
 | adv_audio (común) | AUDIO_J 55/17/23/21/353; MUSIC 50/49/49/1/49 |
 | E/adv_2p | MD_STG_SEL 247/63/70/71/2603; TITLE 248/8/8/8/2603; TEAM_BAR1P/2P; TITLE2 |
 | E/adv_story | STAGE_SEL 415/44/59/45/3046 (5 object strings); TITLE |
-| E/adv_challenge | S_STG_SEL (1 object string), ARROW, EMB_LEFT/RIGHT, EME, TITLE |
+| E/adv_challenge | S_STG_SEL (1 object string), ARROW, EMB_LEFT/RIGHT, EME, TITLE. En S, la rep 1 de TITLE dibuja la palabra (title_003) antes que la barra (title_004), que la tapa: ajuste `spanish_challenge_title` |
 | E/adv_fileselect | OPT_FILE (35 object strings, fuente `adv_num24`), WIN1, WIN2 |
 | E/adv_cg(_us) | CG, CGTEAM_C/D/L/OP/R/S, IMAGE |
 | E/adv_bar, adv_help, adv_save | BAR, HELP, AUTOSAVE |

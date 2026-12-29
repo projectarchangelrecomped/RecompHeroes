@@ -42,7 +42,7 @@ en CPU por fotograma.
    las entradas de vtable que use el juego. El handle de `M+0x1C` apunta a un objeto nuestro en memoria del juego cuyo
    vtable son solo funciones nuestras: nunca llega una llamada a CRI. Sofdec queda intacto como alternativa (ini).
 2. **Decodificación**: FFmpeg 7.1.1 propio, LGPL, solo lo necesario (demuxer mpegps/mpegvideo/adx, decodificadores
-   mpeg1video/mpeg2video/adpcm_adx), en DLL/.so cargados en tiempo de ejecución (`runtime/src/movie_source.cpp`,
+   mpeg1video/mpeg2video/adpcm_adx), en DLL/.so cargados en tiempo de ejecución (`runtime/src/movies/movie_source.cpp`,
    `tools/build_ffmpeg.sh`, binarios en `res/ffmpeg`). Sin ellos, Sofdec. ~1,8 MB por plataforma.
    pl_mpeg descartado: desincroniza en los 10 SFD de cuantizador 1 (E0004, E0012, E0017, E0109, E0117, E0200, E0209,
    E0212, E0217, E0309) aunque el flujo demuxado es idéntico. `tools/sfdtest.cpp` comprueba los 22: imagen igual a

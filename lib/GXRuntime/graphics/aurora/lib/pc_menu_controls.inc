@@ -522,7 +522,7 @@ float art(ImDrawList* dl, const char* name, ImVec2 c, float h, float a, bool mea
   return w;
 }
 
-// A blank cap (btn_kb_blank / btn_pill_blank) stretched to fit `label`: both ends kept, the middle
+// A blank cap (btn_kb_blank) stretched to fit `label`: both ends kept, the middle
 // stretched, the label written in `ink`.
 float capped(ImDrawList* dl, const char* blank, const std::string& label, ImU32 ink, float edge, ImVec2 c, float h,
              float kText, float yText, float a, bool measure, ImU32 tint = IM_COL32_WHITE) {

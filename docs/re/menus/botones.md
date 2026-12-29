@@ -1,7 +1,7 @@
 # Cómo añadir un botón (tarjeta) a un menú nativo
 
-Herramientas en `runtime/src/native_menu.h`. Ejemplo completo: SALIR del menú principal
-(`runtime/src/main_menu_exit.cpp`). Formato y direcciones: [motor.md](motor.md).
+Herramientas en `runtime/src/menus/native_menu.h`. Ejemplo completo: SALIR del menú principal
+(`runtime/src/menus/main_menu_exit.cpp`). Formato y direcciones: [motor.md](motor.md).
 
 ## Idea
 

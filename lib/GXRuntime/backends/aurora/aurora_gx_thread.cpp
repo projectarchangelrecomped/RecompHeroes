@@ -644,6 +644,8 @@ void dol_aurora_picture_status(unsigned long long* drawn, unsigned long long* pr
     aurora_picture_status(presented, why);
 }
 
+unsigned long long dol_aurora_draws() { return gx_aurora::g_draws.load(std::memory_order_relaxed); }
+
 void dol_aurora_render_status(unsigned long long* beat, int* phase) {
     *beat = gx_aurora::g_render_beat.load(std::memory_order_relaxed);
     *phase = gx_aurora::g_render_phase.load(std::memory_order_relaxed);

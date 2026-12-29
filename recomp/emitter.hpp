@@ -2,6 +2,7 @@
 #pragma once
 
 #include "analysis.hpp"
+#include "names.hpp"
 
 #include <set>
 #include <string>
@@ -23,14 +24,17 @@ struct RecompConfig {
     // holds 0xCC00xxxx pointers). Any other function accesses RAM directly. No [mmio] section:
     // every function keeps the check.
     std::vector<std::pair<uint32_t, uint32_t>> mmio;
+    // The two registers that always point to the game's small variables (r13) and constants (r2); 0 = not found.
+    uint32_t r2 = 0, r13 = 0;
 };
 
 std::string FuncName(uint32_t address);
+class KnownValues;
 
 class Emitter {
 public:
-    Emitter(const Dol& dol, const Analysis& analysis, const RecompConfig& config)
-        : dol_(dol), analysis_(analysis), config_(config) {}
+    Emitter(const Dol& dol, const Analysis& analysis, const RecompConfig& config, const Names& names)
+        : dol_(dol), analysis_(analysis), config_(config), names_(names) {}
 
     std::string EmitFunction(const Function& f);
     void set_external(const Analysis* external) { external_ = external; }
@@ -38,6 +42,8 @@ public:
     const std::vector<std::string>& warnings() const { return warnings_; }
 
 private:
+    std::string Comment(uint32_t pc, uint32_t raw, const KnownValues& values) const;
+    std::string EmitCommented(const Function& f, uint32_t pc, uint32_t raw, const KnownValues& values);
     bool EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std::string& o);
     bool EmitBranch(const Function& f, uint32_t pc, uint32_t raw, std::string& o);
     void EmitJump(const Function& f, uint32_t pc, uint32_t target, std::string& o);
@@ -46,6 +52,7 @@ private:
     const Dol& dol_;
     const Analysis& analysis_;
     const RecompConfig& config_;
+    const Names& names_;
     const Analysis* external_ = nullptr;
     uint64_t unhandled_ = 0;
     std::vector<std::string> warnings_;

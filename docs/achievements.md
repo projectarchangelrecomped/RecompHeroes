@@ -48,7 +48,7 @@ Estado: en desarrollo (dev). Solo modo casual/softcore: NUNCA hardcore (decisió
 
 ## Backend + pantalla (2026-12-07)
 - rcheevos v12.5.0 vendorizado en lib/rcheevos (MIT; rc_libretro quitado). Lib `rcheevos` en CMake.
-- runtime/src/retroachievements.cpp: rc_client casual (set_hardcore_enabled 0 siempre). Memoria = memcpy
+- runtime/src/achievements/retroachievements.cpp: rc_client casual (set_hardcore_enabled 0 siempre). Memoria = memcpy
   de MEM1 (g_base+0x80000000). HTTP = curl hijo (System32\curl.exe / curl), cuerpo por stdin, `-w \n%{http_code}`;
   callbacks al hilo de juego en RaFrame (hook_GXCopyDisp). UA `HeroesRecomp/<ver> (<SO>) rcheevos/12.5.0`.
 - Hash: disco reconstruido desde game/sys (boot/bi2/apploader/main.dol, hueco a ceros) =
@@ -109,7 +109,7 @@ Estado: en desarrollo (dev). Solo modo casual/softcore: NUNCA hardcore (decisió
   conseguido en la cuenta no vuelve a saltar; solo la tarjeta donde se consiguió tiene foto.
 - Captura: aurora_ach_request_shot(id) → cola; pc_menu ach_shot_pump() (cada frame, menú abierto o no) pide
   el readback del EFB (sin menú ni toast encima); no pisa al fondo del menú (g_cap Arm/Wait espera). El píxel
-  va a ApiShot en hilo propio: filtro caja a 1366x768 → runtime/src/jpeg_write.cpp (JFIF baseline 4:2:0,
+  va a ApiShot en hilo propio: filtro caja a 1366x768 → runtime/src/achievements/jpeg_write.cpp (JFIF baseline 4:2:0,
   tablas Anexo K escaladas IJG) + SavePngFile (custom_assets.cpp).
 - Lista: fecha a la derecha del título si desbloqueado (tarjeta; si no, unlock_time de la cuenta); miniatura
   150x84 abajo a la izquierda del seleccionado.

@@ -680,6 +680,20 @@ void test_bad_command_costs_only_itself() {
       feed_frame(frontend, sink, good);
     assert(sink.draws == 60u);
   }
+  for (const std::uint32_t words : {17u, 257u, 65536u}) {  // More words than the console can load at once.
+    RetailGxFrontend frontend(resolver);
+    frontend.set_packet_drain_enabled(true);
+    DrawCounter sink;
+    feed_frame(frontend, sink, setup);
+    std::vector<std::uint8_t> bad;
+    push_u8(bad, DOL_GX_CMD_LOAD_XF_REG);
+    push_u32(bad, (words - 1u) << 16u);
+    feed_frame(frontend, sink, bad);
+    sink.draws = 0;
+    for (int i = 0; i < 60; ++i)
+      feed_frame(frontend, sink, good);
+    assert(sink.draws == 60u);
+  }
   {  // One packet the renderer refuses, once: the next frames must come out.
     RetailGxFrontend frontend(resolver);
     frontend.set_packet_drain_enabled(true);

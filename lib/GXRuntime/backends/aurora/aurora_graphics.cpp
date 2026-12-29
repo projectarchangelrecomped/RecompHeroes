@@ -528,6 +528,7 @@ void aurora_backend_present_impl(void) {
         const unsigned long long planned = gx_aurora::g_core_sink.counters().draws_planned;
         if (planned != s_planned)
             gx_aurora::g_frames_drawn.fetch_add(1, std::memory_order_relaxed);
+        gx_aurora::g_draws.fetch_add(planned - s_planned, std::memory_order_relaxed);
         s_planned = planned;
     }
     // The next frame starts at a command. A damaged one can pass for a long one that waits for its end: it would swallow

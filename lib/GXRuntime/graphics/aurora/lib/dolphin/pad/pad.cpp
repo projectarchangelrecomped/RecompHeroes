@@ -319,7 +319,7 @@ std::atomic<u32> g_backPressed{0};
 // PADSetEscPauses, and per port: Esc held on the last read, and held since it was pressed there (START).
 std::atomic<bool> g_escPauses{false};
 std::array<bool, PAD_CHANMAX> g_escHeld{}, g_escStart{};
-// PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation); the menus'
+// PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch); the menus'
 // Back is West with the GameCube layout, East with the others (menu_buttons).
 std::atomic<int> g_menuStyle{0};
 // The scheme or the style changed: what is held now and was not held on the last read acts again
@@ -662,10 +662,10 @@ void __PADLoadMapping(aurora::input::GameController* controller) /*  NOLINT(*-re
 }
 
 // The menus' layout (PADSetMenuScheme): the same buttons whatever the remap in Controles, so every menu
-// answers to the same ones. Xbox / PlayStation layout: A on South, B (Back) on East (B / Circle), X on
-// West (X / Square), Y on North (Y / Triangle), L / R on the shoulders (LB / RB, L1 / R1), START, D-pad;
-// the triggers stay the analog L / R. GameCube layout (menu_gamecube_layout): the GameCube's places,
-// B (Back) on West and X on East; GameCube and Nintendo controllers keep their own default layout.
+// answers to the same ones. Xbox / PlayStation / Switch layout: A on South, B (Back) on East (B / Circle /
+// the Switch's A), X on West (X / Square / Y), Y on North (Y / Triangle / X), L / R on the shoulders
+// (LB / RB, L1 / R1), START, D-pad; the triggers stay the analog L / R. GameCube layout (menu_gamecube_layout): the GameCube's places,
+// B (Back) on West and X on East; GameCube and Nintendo controllers keep their own default layout there.
 constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtons{{
     {SDL_GAMEPAD_BUTTON_SOUTH, PAD_BUTTON_A},
     {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_B},
@@ -697,9 +697,9 @@ constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtonsGamecube{{
 }};
 
 // The GameCube layout: the Botones setting, or with Auto the controller's kind, as the prompts pick
-// their look (button_icons.cpp ResolveStyleForIndex): Xbox and PlayStation pads, and an unknown one the
-// launcher saw as such, take the Xbox / PS layout; GameCube, Nintendo and the rest the GameCube one.
-static bool menu_gamecube_layout(const SDL_GamepadType type) {
+// their look (button_icons.cpp ResolveStyleForIndex): Xbox, PlayStation and Switch pads, and an unknown one the
+// launcher saw as Xbox / PS, take their layout; GameCube, a single Joy-Con and the rest the GameCube one.
+static bool menu_gamecube_layout(const SDL_GamepadType type, const u16 pid) {
   if (const int style = g_menuStyle.load(std::memory_order_relaxed); style != 0)
     return style == 1;
   switch (type) {
@@ -709,7 +709,10 @@ static bool menu_gamecube_layout(const SDL_GamepadType type) {
   case SDL_GAMEPAD_TYPE_PS3:
   case SDL_GAMEPAD_TYPE_PS4:
   case SDL_GAMEPAD_TYPE_PS5:
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
     return false;
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    return pid == 0x2073;  // the NSO GameCube controller
   case SDL_GAMEPAD_TYPE_UNKNOWN: {
     static const bool launcher_pad = [] {
       const char* p = std::getenv("RECOMPLAUNCHER_PAD");
@@ -724,7 +727,7 @@ static bool menu_gamecube_layout(const SDL_GamepadType type) {
 
 static const std::array<PADButtonMapping, PAD_BUTTON_COUNT>& menu_buttons(SDL_Gamepad* pad, const u16 pid) {
   const SDL_GamepadType type = SDL_GetGamepadType(pad);
-  if (!menu_gamecube_layout(type))
+  if (!menu_gamecube_layout(type, pid))
     return kMenuButtons;
   switch (type) {
   case SDL_GAMEPAD_TYPE_GAMECUBE:

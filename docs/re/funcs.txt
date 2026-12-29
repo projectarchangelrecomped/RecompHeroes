@@ -3686,37 +3686,91 @@ D 8042FE10 .sdata2 i2fMagic
 D 8042FE18 .sdata2 i2fMagic
 D 8042FE20 .sdata2 __GXData
 # runtime sources (SonicHeroesNative)
-R runtime/src/button_icons.cpp Controller button icons: the game's GameCube button art (identified by texture content hash)
-R runtime/src/custom_assets.cpp custom\ folder next to the executable: our own art (PC Settings title and icon, button icons) as
-R runtime/src/devices.cpp Hardware registers (0xCC000000+): CP, PE, VI/PI, MI, DSP/AI, DI, SI, EXI and the write-gather
-R runtime/src/dsp.cpp DSP interface (0xCC005000): mailboxes, control/status, ARAM and its DMA, and the audio
-R runtime/src/dvd.cpp Disc reads served from the exported game/ directory: disc offsets are mapped back to the
-R runtime/src/hd_font.cpp HD font: the game's text atlases redrawn at 4x with Nunito (SIL OFL, fonts/Nunito.ttf in
-R runtime/src/hd_text.cpp HD dialog letters for atlases the texture pack lacks.
-R runtime/src/hle.cpp Native replacements (hle_*) and hooks (hook_*, run before the original body).
-R runtime/src/installer.cpp First-run launcher: an animated menu where the player picks the game language and their own
-R runtime/src/machine.cpp CPU-side machine state: timebase, decrementer, SPRs, MSR, exception delivery, indirect calls.
-R runtime/src/main.cpp Sonic Heroes - native PC runtime entry point.
-R runtime/src/memory.cpp Guest memory: one 4 GB host reservation. MEM1 (24 MB) is committed at base + 0x80000000 and
-R runtime/src/mods.cpp mods\ folder next to the executable: one subfolder per mod, as downloaded (GameBanana etc.).
-R runtime/src/options_hex.cpp PC options as a native entry of the game's Options screen.
-R runtime/src/pc_previews.cpp PC options menu glue (game side):
-R runtime/src/profiler.cpp Sampling profiler for the game thread (all guest threads run as fibers on it).
-R runtime/src/runtime.h Sonic Heroes native runtime - shared internals.
-R runtime/src/settings.cpp User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
-R runtime/src/threads.cpp Guest OS threads as host fibers.
-R lib/GXRuntime/graphics/aurora/lib/aurora.cpp 
+R runtime/src/achievements/extra_achievements.cpp Achievements card in EXTRA (upper right cell). Native like EXIT (native_menu.h):
+R runtime/src/achievements/jpeg_write.cpp Baseline JPEG writer (JFIF, YCbCr 4:2:0, the standard Annex K tables scaled by quality like libjpeg):
+R runtime/src/achievements/retroachievements.cpp RetroAchievements (rc_client), softcore only. Server calls via curl worker threads; login token
+R runtime/src/controls/coop.cpp 2P mode: device panel on ADV_2P and the Co-op settings menu (aurora draws both); assignment
+R runtime/src/controls/pad_led.cpp Controller light bar in the team's colours (stage leader / story select page / default blue).
+R runtime/src/controls/pc_controls.cpp Controles: the mouse in the stages (aurora pad/pc_controls.cpp), and the follow camera's turn and distance.
+R runtime/src/controls/stick_options.cpp Controles: stick dead zones and camera inversion (aurora radial dead zone, game clamp kept).
+R runtime/src/core/background.h Work off the game's thread that the game can do without. An exception leaving a thread, or one starting it, ends the
+R runtime/src/core/bytes.h Unaligned integer reads from byte buffers.
+R runtime/src/core/debug_start.cpp debugHeroes only: straight into any stage with any team. Without arguments a window asks for them (the last choice
+R runtime/src/core/devices.cpp Hardware registers (0xCC000000+): CP, PE, VI/PI, MI, DSP/AI, DI, SI, EXI and the write-gather
+R runtime/src/core/dsp.cpp DSP interface (0xCC005000): mailboxes, control/status, ARAM and its DMA, and the audio
+R runtime/src/core/dvd.cpp Disc reads served from the exported game/ directory: disc offsets are mapped back to the
+R runtime/src/core/game_memory.h The original game's memory, by name.
+R runtime/src/core/hle.cpp Native replacements (hle_*) and hooks (hook_*, run before the original body).
+R runtime/src/core/machine.cpp CPU-side machine state: timebase, decrementer, SPRs, MSR, exception delivery, indirect calls.
+R runtime/src/core/main.cpp Sonic Heroes - native PC runtime entry point.
+R runtime/src/core/memory.cpp Guest memory: one 4 GB host reservation. The guest RAM (kGuestRamSize: the console's 24 MB and the
+R runtime/src/core/perf.cpp Frame-time monitor: writes perf.log next to the game with every hitch (a game or render frame
+R runtime/src/core/platform.h Platform layer: the OS services the runtime core needs, so that memory.cpp, threads.cpp,
+R runtime/src/core/platform_posix.cpp POSIX (Linux) side of the platform layer. See platform.h.
+R runtime/src/core/platform_win.cpp Windows side of the platform layer. See platform.h.
+R runtime/src/core/profiler.cpp Sampling profiler for the game thread (all guest threads run as fibers on it).
+R runtime/src/core/runtime.h Sonic Heroes native runtime: shared internals, grouped by the file that implements them.
+R runtime/src/core/settings.cpp User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
+R runtime/src/core/threads.cpp Guest OS threads as host fibers.
+R runtime/src/files/custom_assets.cpp custom\ folder next to the executable: our own art (PC Settings title and icon, button icons) as
+R runtime/src/files/disc_assets.h Reading the player's disc files: .one archives (PRS) and RenderWare texture dictionaries.
+R runtime/src/files/mods.cpp mods\ folder next to the executable: one subfolder per mod, as downloaded (GameBanana etc.).
+R runtime/src/files/pak.cpp .pak reader of the game (custom_assets.cpp): whole (ParsePak) or on demand (PakReader).
+R runtime/src/files/pak.h .pak files next to the exe (SonicHeroes.pak, Launcher.pak): format in pak.cpp.
+R runtime/src/files/pc_mods.cpp Mods made for the PC release (Reloaded-II: ModConfig.json, dvdroot\\...): which of their files this game reads, and
+R runtime/src/files/save_import.cpp Import G9SE/8P saves from Dolphin (import/ folder or, once, Dolphin's own folders) into slot A.
+R runtime/src/gameplay/anim_retarget.cpp Amy's Triangle Jump pose. Only data from the local game is read.
+R runtime/src/gameplay/anim_retarget.h Shared RenderWare compressed keyframe utilities and Amy's wall pose.
+R runtime/src/gameplay/cheats.cpp Otros > Trucos: keyboard cheats, each one only while its toggle is on (settings cheat_f4 / _f12 /
+R runtime/src/gameplay/cutscene_skip.cpp Cutscene / video / credits skip ("Otros" > Comodidad, all off = the original game). From PR #17 (Ravelcut).
+R runtime/src/gameplay/japanese.cpp Other > JP Disc settings: the Japanese release's mouths, title logo and short voices, all of them on this disc. A mod
+R runtime/src/gameplay/metal_shine.cpp Otros > Arreglos: shine on metal and glass, reflections that neither the light nor the material dims.
+R runtime/src/gameplay/moveset.cpp Others > Improvements: Amy's and Espio's full Speed moveset (issue #25; the Action Replay code
+R runtime/src/gameplay/stage_language.cpp Game language changed inside a stage: its HUD / pause art (game_disp<team><lang>.one, loaded
+R runtime/src/gameplay/team_blast_homing.cpp Team Blast capsules as Homing Attack targets ("Otros", off = the original game). From PR #14 (Ravelcut).
+R runtime/src/launcher/installer.cpp First-run launcher: language + disc image, checked and exported to game/. Art from launcher/,
+R runtime/src/launcher/installer_posix.cpp Linux first-run launcher: a copy of the Windows one (installer.cpp), drawn with SDL3 + ImGui's draw
+R runtime/src/launcher/raster.h Minimal anti-aliased 2D fill (polygons, ellipses, rectangles under an affine transform) into an
+R runtime/src/launcher/ui_posix.cpp GDI+-like drawing for the Linux launcher / update window (ui_posix.h).
+R runtime/src/launcher/ui_posix.h Linux startup windows (launcher, update window): GDI+-like 2D drawing on SDL3 with Dear ImGui's
+R runtime/src/launcher/update_window.cpp Update window (Windows): shown at startup when GitHub has a newer release (updater.cpp).
+R runtime/src/launcher/update_window_posix.cpp Update window (Linux): a copy of update_window.cpp drawn with SDL3 + ImGui's draw list
+R runtime/src/launcher/updater.cpp Update check (GitHub latest release, 3 s max).
+R runtime/src/menus/maestro_card.cpp Adds a card to a Rt2dMaestro menu stream before the game parses it (between Expand2 and
+R runtime/src/menus/main_menu_cards.cpp Our native cards in the main menu's movie (MAIN.ANM): EXIT (main_menu_exit.cpp) and
+R runtime/src/menus/main_menu_exit.cpp EXIT card in the main menu ("Otros" option main_menu_exit). Uses native_menu.h:
+R runtime/src/menus/menu_assets.cpp PC options menu art, handed to aurora's pc_menu.cpp (which only draws):
+R runtime/src/menus/menu_bgm.cpp PC Options & Save Files menu music (SNG_SYS4.ADX) + SoundMode preservation ("Otros" > Mejoras,
+R runtime/src/menus/native_menu.cpp Guest-side helpers for native menu additions (native_menu.h).
+R runtime/src/menus/native_menu.h Tools to add cards to the game's own Rt2dMaestro menus. How-to: docs/re/menus/botones.md.
+R runtime/src/menus/options_hex.cpp PC hexagon in the Options screen, a native entry of its movie (OPTION.ANM, OptionsAfterExpand) on a
+R runtime/src/menus/pause_options.cpp Pause menu with an Options line (fn_80019BFC wrap, four lines); "Options" word and taller box
+R runtime/src/menus/pc_previews.cpp PC options menu glue (game side):
+R runtime/src/menus/setting_previews.cpp PC settings > Triangle: what each value of a setting looks like, a picture or a clip. They are captures of the game, so
+R runtime/src/menus/skip_intro.cpp Boot straight to the main menu (option "Saltar logos y pantalla de inicio", category Otros, default
+R runtime/src/movies/movie_player.cpp Native movie player: the game's movie object (movieD REL 17) driven by movie::Source (FFmpeg) instead
+R runtime/src/movies/movie_source.cpp Native movie source on FFmpeg (libavformat/libavcodec/libavutil), loaded at run time so the game still starts
+R runtime/src/movies/movie_source.h Native movie source (docs/re/movie_native.md): reads a movie file (Sofdec .sfd = MPEG-PS with MPEG-1 video and
+R runtime/src/text/button_icons.cpp Controller button icons: GameCube prompts (by texture hash) swapped for Xbox / PlayStation ones,
+R runtime/src/text/disc_font.cpp The achievements popup's lettering (see disc_font.h): the disc's sonic_e.prs glyphs, the hand corrections
+R runtime/src/text/disc_font.h The achievements popup's lettering, built in memory from the player's disc: files/advertise/sonic_e.prs
+R runtime/src/text/hd_font.cpp HD font: text atlas cells recognised against reference letters and redrawn at 4x with Nunito.
+R runtime/src/text/hd_text.cpp HD dialog letters for atlases the texture pack lacks: cells matched against the pack's letters.
+R runtime/src/text/menu_title_font.cpp Words in the game's title font for the PC menu: letters cut from the disc's title textures.
+R runtime/src/text/menu_words.cpp HD menu words: disc word textures (by texel hash) replaced by 4x versions with our text layers
+R lib/GXRuntime/graphics/aurora/lib/aurora.cpp Recomp options menu bridge (filled by the game runtime).
 R lib/GXRuntime/graphics/aurora/lib/device.cpp 
 R lib/GXRuntime/graphics/aurora/lib/imgui.cpp 
 R lib/GXRuntime/graphics/aurora/lib/imgui_config.cpp 
 R lib/GXRuntime/graphics/aurora/lib/input.cpp 
 R lib/GXRuntime/graphics/aurora/lib/logging.cpp 
 R lib/GXRuntime/graphics/aurora/lib/main.cpp 
-R lib/GXRuntime/graphics/aurora/lib/pc_menu.cpp PC options menu: the recomp's own settings (image, graphics, interface, sound, language) as a
+R lib/GXRuntime/graphics/aurora/lib/pc_menu.cpp PC options menu: the recomp's own settings (image, graphics, interface, sound, language, nitpicks,
 R lib/GXRuntime/graphics/aurora/lib/rmlui.cpp 
 R lib/GXRuntime/graphics/aurora/lib/system_info.cpp 
 R lib/GXRuntime/graphics/aurora/lib/window.cpp 
 R recomp/analysis.cpp 
 R recomp/dol.cpp 
 R recomp/emitter.cpp 
-R recomp/main.cpp 
+R recomp/main.cpp HeroesRecomp - static recompiler: Gekko main.dol -> C++ sources.
+R recomp/names.cpp Reads the lists of names (names.hpp says which).

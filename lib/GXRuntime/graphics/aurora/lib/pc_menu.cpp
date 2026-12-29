@@ -309,9 +309,9 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   if (m.button_style != nullptr) {
     auto [g, s] = integer(m.button_style);
     pads.opts.push_back({T("Iconos de botones"),
-                       T("Cambia el estilo de los botones entre Xbox, PlayStation o GameCube. Automático: según el "
-                       "mando conectado."),
-                       Kind::Choice, g, s, {T("Automático"), "GameCube", "Xbox", "PlayStation"}, 0, 0, 1});
+                       T("Cambia el estilo de los botones entre Xbox, PlayStation, GameCube o Switch. Automático: "
+                       "según el mando conectado."),
+                       Kind::Choice, g, s, {T("Automático"), "GameCube", "Xbox", "PlayStation", "Switch"}, 0, 0, 1});
   }
   if (m.deadzone_left != nullptr && m.deadzone_right != nullptr) {
     // A slider: its left end is Original (-1: aurora's own, 24 % per axis), then a radial dead zone
@@ -403,6 +403,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     snd.opts.push_back({T("Vídeos"), T("Volumen de los vídeos (su música y sus voces van juntas)."), Kind::Slider, g, s,
                         {}, 0, 100, 5});
   }
+  if (m.mute_unfocused != nullptr) {
+    snd.opts.push_back({T("Silenciar en segundo plano"),
+                        T("Silencia la música, los efectos, las voces y los vídeos cuando la ventana del juego pierde el foco."),
+                        Kind::Toggle, [b = m.mute_unfocused] { return *b ? 1 : 0; },
+                        [b = m.mute_unfocused](int x) { *b = x != 0; }, {T("No"), T("Sí")}, 0, 0, 1});
+  }
   cats.push_back(std::move(snd));
 
   if (m.language != nullptr) {
@@ -470,12 +476,22 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, si un Team Blast pasa por un transformador de formación, el juego se queda atascado: fondo negro y sin control. Esto lo corrige."));
     add(fixes, m.chao_voices, T("Voces de los Chao en fases especiales"),
         T("En las fases especiales del juego original, las voces de los Chao de la nave no se oyen: su alcance es menor que la distancia a la que vuela. Activado: se oyen. Desactivado: como el juego original."));
+    add(fixes, m.spanish_challenge_title, T("Título de Desafío en español"),
+        T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
     add(modifiers, m.full_speed_moveset, T("Movimientos completos de Amy y Espio"),
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
-    add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120 %)"),
+    add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120\u00a0%)"),
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
-    add(modifiers, m.keep_bgm_team_blast, T("No cortar la música con el Team Blast"),
-        T("En el juego original, cada Team Blast corta la música y pone su propia canción. Activado: la música que esté sonando sigue y la canción del Team Blast no suena. Desactivado: como el juego original."));
+    add(modifiers, m.uncapped_combo, T("Combo sin límite (1J)"),
+        T("En el juego original, una cadena de 5 enemigos o más vale siempre 2000 puntos. Activado: cada enemigo a partir del sexto suma 250 más, y el total se ve transparente hasta que acaba la cadena, en los colores del arcoíris. Los enemigos que destruye un Team Blast no cuentan. Desactivado: como el juego original."));
+    add(modifiers, m.jump_tricks, T("Trucos de salto de Adventure\u00a02"),
+        T("Un salto desde el ataque en el suelo del botón de acción hace una de las tres acrobacias que salen al destruir a un enemigo con el Homing Attack, al azar. El salto es el mismo de siempre: solo cambia la animación. Para los personajes de Velocidad."));
+    if (m.team_blast_audio != nullptr) {
+      auto [g, s] = integer(m.team_blast_audio);
+      modifiers.push_back({T("Audio del Team Blast"),
+                           T("Qué suena durante un Team Blast. Solo Team Blast: su canción, y la música de la fase se calla, como en el juego original. Team Blast + fase: las dos a la vez. Fase: solo la música de la fase."),
+                           Kind::Choice, g, s, {T("Solo Team Blast"), T("Team Blast + fase"), T("Fase")}, 0, 0, 1});
+    }
     add(better, m.two_player_60, T("2 jugadores a 60 FPS"),
         T("En el modo 2 jugadores, el juego original baja a 30 fotogramas por segundo. Esta opción activa los 60 FPS en ese modo."));
     add(better, m.steady_speed, T("Velocidad constante con PC lento"),
@@ -625,12 +641,12 @@ ImU32 rgba(int r, int g, int b, float a) {
   return IM_COL32(r, g, b, static_cast<int>(std::clamp(a, 0.f, 1.f) * 255.f + 0.5f));
 }
 
-// The section tabs' red (PC Settings carousel): the centre tab, the tabs next to it and the ones
-// going out. The achievements sign-in button wears the same box.
+// The section tabs' box (menu/tab_box.png) is shown as it is in the centre and darker next to it and
+// going out: what its colours are multiplied by, of 255. The achievements sign-in button wears it too.
 struct Rgb {
   int r, g, b;
 };
-constexpr Rgb kTabRed{186, 56, 56}, kTabRedSide{126, 25, 25}, kTabRedFar{100, 18, 18};
+constexpr Rgb kTabCentre{255, 255, 255}, kTabSide{173, 114, 114}, kTabFar{137, 82, 82};
 
 void text_outlined(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 col, ImU32 outline, float w,
                    const char* t) {
@@ -1119,7 +1135,7 @@ void capture_frame(double now) {
     } else {
       aurora_pump_framebuffer_readback();
       if (now - g_capT > 2.0) {
-        g_cap = g_capRedo ? Cap::Done : Cap::Failed;  // no readback (unsupported surface format): the stock backdrop
+        g_cap = g_capRedo ? Cap::Done : Cap::Failed;  // no readback (unsupported surface format): a black backdrop
         if (g_capRedo)
           g_capSideFailed = g_capSideReq, g_capAspFailed = g_capAspReq;  // the old backdrop stays
         g_capRedo = false;
@@ -1166,6 +1182,12 @@ void cover(ImDrawList* dl, const Tex& t, ImVec2 a, ImVec2 b, ImU32 col) {
     u0.x = 0.5f - u * 0.5f, u1.x = 0.5f + u * 0.5f;
   }
   dl->AddImage(t.id, a, b, u0, u1, col);
+}
+
+// An image of menu/ stretched over a rectangle, its colours multiplied by `col`.
+void stretched(ImDrawList* dl, const char* name, ImVec2 a, ImVec2 b, ImU32 col) {
+  if (const Tex& t = image(name); t.state == 2)
+    dl->AddImage(t.id, a, b, ImVec2(0, 0), ImVec2(1, 1), col);
 }
 
 // ---- Layout: a 1920x1080 base (16:9) or 1440x1080 (4:3), scaled to the window ----
@@ -1240,13 +1262,13 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
 }
 
 // ---- Button prompts: the last device used, in the button_style setting's look ----
-// style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation. Positional pad mapping (aurora pad.cpp):
+// style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch. Positional pad mapping (aurora pad.cpp):
 // south = A, west = B (back, as in the game's menus), east = X, north = Y (help).
 int prompt_style(const AuroraRecompMenu& m) {
   if (!g_pad)
     return 0;
   const int s = m.button_style != nullptr ? *m.button_style : 0;
-  if (s >= 1 && s <= 3)
+  if (s >= 1 && s <= 4)
     return s;
   switch (PADGetControllerTypeForIndex(0)) {
   case PAD_TYPE_XBOX360:
@@ -1257,6 +1279,9 @@ int prompt_style(const AuroraRecompMenu& m) {
   case PAD_TYPE_PS4:
   case PAD_TYPE_PS5:
     return 3;
+  case PAD_TYPE_SWITCH_PROCON:
+  case PAD_TYPE_JOYCON_PAIR:
+    return 4;
   default:
     return 1;
   }
@@ -1266,6 +1291,7 @@ const char* shoulder_label(int style, bool right) {
   switch (style) {
   case 3: return right ? "R1" : "L1";
   case 2: return right ? "RB" : "LB";
+  case 4:
   case 1: return right ? "R" : "L";
   default: return right ? "E" : "Q";
   }
@@ -1298,7 +1324,7 @@ float face_icon(ImDrawList* dl, ImVec2 c, float r, int style, bool help, ImU32 c
       dl->AddRect(ImVec2(c.x - a, c.y - a), ImVec2(c.x + a, c.y + a), col, 0.f, 0, th);
     }
   } else {
-    const char* l = style == 2 ? (help ? "Y" : "X") : (help ? "Y" : "B");
+    const char* l = style == 4 ? (help ? "X" : "Y") : style == 2 ? (help ? "Y" : "X") : (help ? "Y" : "B");
     const float k = r / 11.f;
     text(dl, ImVec2(c.x - text_w(l, k) * 0.5f, c.y - mid_off(k)), k, col, l, false);
   }
@@ -1337,25 +1363,26 @@ void text_ol(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const char* s, ImU32 
 
 // Button prompt art (our own PNGs in menu/buttons/): 0 left shoulder, 1 right shoulder, 2 help
 // (north face button), 3 back (west face button), by prompt style (0 keyboard, 1 GameCube, 2 Xbox,
-// 3 PlayStation).
+// 3 PlayStation, 4 Switch).
 const char* btn_name(int style, int which) {
-  static const char* const kNames[4][4] = {
+  static const char* const kNames[5][4] = {
       // The menu's own keys (Q, E, I, Esc): the same key caps as the HUD (key_prompt::art).
       {"btn_kb_hud_q", "btn_kb_hud_e", "btn_kb_hud_i", "btn_kb_hud_esc"},
       {"btn_gc_l", "btn_gc_r", "btn_gc_y", "btn_gc_b"},
       {"btn_xb_lb", "btn_xb_rb", "btn_xb_y", "btn_xb_x"},
       {"btn_ps_l1", "btn_ps_r1", "btn_ps_triangle", "btn_ps_square"},
+      {"btn_sw_l", "btn_sw_r", "btn_sw_x", "btn_sw_y"},
   };
-  return kNames[std::clamp(style, 0, 3)][std::clamp(which, 0, 3)];
+  return kNames[std::clamp(style, 0, 4)][std::clamp(which, 0, 3)];
 }
 
 // Draws a button icon of height h centred at c; returns its width, 0 while the art is not loaded
 // (the caller then falls back to the drawn outline icons).
 ImGuiKey pad_back_key();
 float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alpha, bool measure = false) {
-  // Back on an Xbox / PS pad is East in the menus (pad.cpp menu_buttons): B / Circle art.
+  // Back on an Xbox / PS / Switch pad is East in the menus (pad.cpp menu_buttons): B / Circle / A art.
   const bool east = which == 3 && style >= 2 && pad_back_key() == ImGuiKey_GamepadFaceRight;
-  const Tex& t = image(east ? (style == 3 ? "btn_ps_circle" : "btn_xb_b") : btn_name(style, which));
+  const Tex& t = image(east ? pad_prompt::pad_art(style, SDL_GAMEPAD_BUTTON_EAST) : btn_name(style, which));
   if (t.state != 2 || t.h <= 0.f)
     return 0.f;
   const float w = h * t.w / t.h;
@@ -1516,7 +1543,7 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
 // and the cells' centres (base x).
 int ctl_pad_style(const AuroraRecompMenu& m) {
   const int st = m.button_style != nullptr ? *m.button_style : 0;
-  if (st >= 1 && st <= 3)
+  if (st >= 1 && st <= 4)
     return st;
   switch (PADGetControllerTypeForIndex(0)) {
   case PAD_TYPE_PS3:
@@ -1527,6 +1554,9 @@ int ctl_pad_style(const AuroraRecompMenu& m) {
   case PAD_TYPE_XBOXONE:
   case PAD_TYPE_STANDARD:
     return 2;
+  case PAD_TYPE_SWITCH_PROCON:
+  case PAD_TYPE_JOYCON_PAIR:
+    return 4;
   default:
     return PADCount() > 0 ? 1 : 2;
   }
@@ -1759,7 +1789,7 @@ void draw(const AuroraRecompMenu* mp) {
       // Prompt on the game's Options screen, in its capsule style.
       ImFont* font = g_imfont;
       const int style = m.button_style != nullptr ? *m.button_style : 0;
-      const char* btn = style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
+      const char* btn = style == 4 ? "-" : style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
       char label[64];
       std::snprintf(label, sizeof label, "%s", T("Opciones PC"));
       const float sz = 30.f * us, bsz = 20.f * us;
@@ -2019,7 +2049,7 @@ void draw(const AuroraRecompMenu* mp) {
     }
   }
 
-  // ---- 1. Backdrop: the blurred game frame (or the stock picture) ----
+  // ---- 1. Backdrop: the blurred game frame (or black) ----
   if ((g_cap == Cap::Done || g_capRedo) && g_capTex != 0) {
     const float capA = clamp01(static_cast<float>(now - g_capT) / 0.15f);
     const float bar = (L.pic1.x - L.pic0.x) * g_capSide;
@@ -2030,7 +2060,7 @@ void draw(const AuroraRecompMenu* mp) {
     }
     dl->AddImage(g_capTex, i0, i1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, bgA * capA));
   } else if (!g_live && (g_cap == Cap::Failed || tOpen > 1.f)) {
-    cover(dl, image("options_background"), L.pic0, L.pic1, rgba(255, 255, 255, bgA));
+    dl->AddRectFilled(L.pic0, L.pic1, rgba(0, 0, 0, bgA));  // no picture of the game: black under the veil
   }
   // ---- 2. Veil with the logo and scan lines ----
   {
@@ -2099,11 +2129,11 @@ void draw(const AuroraRecompMenu* mp) {
     };
     auto slot_at = [&](float d) {
       const float sg = d < 0.f ? -1.f : 1.f;
-      const Slot c{L.tabCX, L.tabW0, L.tabH0, L.tabY0, kTabRed.r, kTabRed.g, kTabRed.b, L.wordH0, 1.f, 1.f};
-      const Slot s1{L.tabCX + sg * L.tabOff, L.tabW1, L.tabH1, L.tabY1, kTabRedSide.r, kTabRedSide.g, kTabRedSide.b,
+      const Slot c{L.tabCX, L.tabW0, L.tabH0, L.tabY0, kTabCentre.r, kTabCentre.g, kTabCentre.b, L.wordH0, 1.f, 1.f};
+      const Slot s1{L.tabCX + sg * L.tabOff, L.tabW1, L.tabH1, L.tabY1, kTabSide.r, kTabSide.g, kTabSide.b,
                     L.wordH1, 0.5f, 1.f};
-      const Slot s2{L.tabCX + sg * L.tabOff * 1.8f, L.tabW1 * 0.85f, L.tabH1 * 0.9f, L.tabY1 + 3.f, kTabRedFar.r,
-                    kTabRedFar.g, kTabRedFar.b, L.wordH1 * 0.9f, 0.4f, 0.f};
+      const Slot s2{L.tabCX + sg * L.tabOff * 1.8f, L.tabW1 * 0.85f, L.tabH1 * 0.9f, L.tabY1 + 3.f, kTabFar.r,
+                    kTabFar.g, kTabFar.b, L.wordH1 * 0.9f, 0.4f, 0.f};
       const float ad = std::fabs(d);
       return ad <= 1.f ? lerp(c, s1, ad) : lerp(s1, s2, std::min(ad - 1.f, 1.f));
     };
@@ -2128,9 +2158,8 @@ void draw(const AuroraRecompMenu* mp) {
       if (a <= 0.01f)
         continue;
       const ImVec2 ta = P(sl.cx - sl.w * 0.5f, sl.y0), tb = P(sl.cx + sl.w * 0.5f, sl.y0 + sl.h);
-      dl->AddRectFilled(ImVec2(ta.x + 4.f * s, ta.y + 5.f * s), ImVec2(tb.x + 4.f * s, tb.y + 5.f * s),
-                        rgba(0, 0, 0, 0.35f * a));
-      dl->AddRectFilled(ta, tb, rgba(static_cast<int>(sl.r), static_cast<int>(sl.g), static_cast<int>(sl.b), a));
+      stretched(dl, "tab_box", ta + ImVec2(4.f * s, 5.f * s), tb + ImVec2(4.f * s, 5.f * s), rgba(0, 0, 0, 0.35f * a));
+      stretched(dl, "tab_box", ta, tb, rgba(static_cast<int>(sl.r), static_cast<int>(sl.g), static_cast<int>(sl.b), a));
       if (clickMenu && std::fabs(it.d) > 0.5f && hover(ta, tb))
         switch_cat(it.d < 0.f ? -1 : 1);
       const Tex& w = word(cats[it.i].id, cats[it.i].name);
@@ -2385,14 +2414,14 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 7. Scroll bar (soft blue) ----
   {
     const ImVec2 ta = P(L.sbX0, L.sbY0), tb = P(L.sbX1, L.sbY1);
-    dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * cA));
+    stretched(dl, "scroll_bar", ta, tb, rgba(255, 255, 255, cA));
     const float vis = static_cast<float>(L.rows) / static_cast<float>(std::max(L.rows, nrows));
     const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
     const float pos = maxFirst > 0.f ? g_scroll / maxFirst : 0.f;
     const float inset = 4.f * s, th = std::max((tb.y - ta.y - inset * 2.f) * vis, 60.f * s);
     const float y0 = ta.y + inset + (tb.y - ta.y - inset * 2.f - th) * pos;
     const ImVec2 ha(ta.x + inset, y0), hb(tb.x - inset, y0 + th);
-    dl->AddRectFilled(ha, hb, rgba(55, 73, 204, cA));  // square and flat: no rounding, shadow or shine (user)
+    stretched(dl, "scroll_handle", ha, hb, rgba(255, 255, 255, cA));
   }
 
   }
@@ -2563,7 +2592,7 @@ void aurora_skiphold_set(float progress, bool held) {
 // reloaded in another language). Any thread.
 void aurora_pcmenu_retake_backdrop() { aurora::pcmenu::g_capRetake = true; }
 uint32_t aurora_pcmenu_take_sounds() { return aurora::pcmenu::g_sounds.exchange(0); }
-// The runtime's art for the menu (runtime/src/menu_assets.cpp).
+// The runtime's art for the menu (runtime/src/menus/menu_assets.cpp).
 void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets) { aurora::pcmenu::g_assets = assets; }
 // Quit dialog (pc_menu_quit.inc): where the game is on a Back press (runtime skip_intro.cpp).
 void aurora_quitdlg_set_query(int (*query)()) { aurora::pcmenu::g_quitQuery = query; }

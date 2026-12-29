@@ -297,7 +297,9 @@ void after_submit() noexcept;
 // For Dawn callbacks that have to read or unmap a buffer: `work` runs once ProcessEvents has returned.
 // Inside a callback Dawn holds that event, and another thread in Queue::Submit holds the device and waits
 // for the event: a call into Dawn from there locks both threads for good (the picture freezes).
-void after_callback(std::function<void()> work);
+// `generation`: webgpu::device_generation() when the buffer was asked for. If that device is gone by then, so is the buffer,
+// and `work` is dropped: whoever asked has started again.
+void after_callback(uint32_t generation, std::function<void()> work);
 // El present que codifica ahora el worker va al hilo de envío (SH_SUBMIT_THREAD, render_worker).
 bool submit_async() noexcept;
 // SH_GPU_TIME=1 (medición): tiempo de GPU por present en el log.
