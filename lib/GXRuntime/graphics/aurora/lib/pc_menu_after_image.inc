@@ -1,5 +1,5 @@
-// Otros > Modificadores > After-image: its page, one for each look, and one for each team, whose tabs are its
-// characters (L1 / R1 go from one to another). Included by pc_menu.cpp, before build().
+// Otros > Modificadores > After-image: its page and that of the look. In debugHeroes, also one for each team, whose
+// tabs are its characters (L1 / R1 go from one to another). Included by pc_menu.cpp, before build().
 
 struct Team {
   const char* name;
@@ -40,9 +40,14 @@ std::vector<Opt> after_image_rows(const AuroraAfterImages& a) {
                         {T("Sigue"), T("Estática")}));
   rows.push_back(choice(a.glow, T("Brillo"), T("Sí: las siluetas brillan como la bola del salto. No: color plano y transparente."),
                         {T("No"), T("Sí")}));
-  rows.push_back(opens_after_images(T("Configurar con brillo"), T("Cómo son las siluetas cuando brillan."), kGlowPage));
-  rows.push_back(opens_after_images(T("Configurar sin brillo"), T("Cómo son las siluetas cuando no brillan."), kFlatPage));
-  for (int t = 0; t < kTeamCount; ++t) {
+  rows.push_back(opens_after_images(T("Configurar After-image"),
+                                    T("Cuántas siluetas, cada cuánto, lo que duran, lo que se ven y su color. Con brillo y sin brillo se guardan por separado."),
+                                    kLookPage));
+  for (int i = 0; i < a.move_count; ++i) {
+    const AuroraAfterImageMove move = a.move(i);
+    rows.push_back(choice(move.on, T(move.name), T(move.about), {T("No"), T("Sí")}));
+  }
+  for (int t = 0; a.move_of != nullptr && t < kTeamCount; ++t) {
     rows.push_back(opens_after_images(kTeams[t].name, T("Qué movimientos de cada personaje dejan siluetas."), kFirstTeam + t));
     rows.back().team = t;
   }
@@ -86,8 +91,8 @@ std::vector<Category> team_tabs(const AuroraAfterImages& a, int team) {
   for (int member = 0; member < 3; ++member) {
     const int who = kTeams[team].characters[member];
     Category tab{kCharacters[who].name, kCharacters[who].word, {}, face_name(team, member)};
-    for (int i = 0; i < a.move_count(who); ++i) {
-      const AuroraAfterImageMove move = a.move(who, i);
+    for (int i = 0; i < a.count_of(who); ++i) {
+      const AuroraAfterImageMove move = a.move_of(who, i);
       const char* about = move.about[0] != '\0' ? move.about
                                                      : "Activa: este movimiento deja siluetas. Como arriba: usa lo elegido en la página de After-image.";
       Opt row{T(move.name), T(about), Kind::Move, [] { return 0; }, [](int) {}};

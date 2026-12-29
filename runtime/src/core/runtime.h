@@ -142,15 +142,16 @@ struct AfterImageLook {
 // themselves.
 void AfterImages(game::Character who, const AfterImageLook& look, bool stays);
 extern uint32_t g_afterimage;  // the copy being drawn, from 1; 0: none
-// afterimage_viewer.cpp: the character of the After-image pages, in the frame that is about to be shown, where the menu
+// afterimage_viewer.cpp (debugHeroes): the character of the After-image pages, in the frame that is about to be shown, where the menu
 // leaves room for it.
 void AfterImageViewerFrame(PPCContext& ctx, uint8_t* base);
-int AfterImageView(int character, int move, int look, float left, float top, float right, float bottom, float shape);
+int AfterImageView(int character, int move, float left, float top, float right, float bottom, float shape);
 void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset and jump_tricks
 bool InJumpTrick(game::Character who);  // moveset.cpp: in one of the tricks of jump_tricks
-// afterimage_moves.cpp: the after-images chosen in Others > Modifiers, by character (game::CharacterId).
+// afterimage_moves.cpp: the after-images chosen in Others > Modifiers.
 void AfterImageMovesFrame();  // per game frame
 const struct AuroraAfterImages* AfterImagesMenu();
+// afterimages_by_character.cpp (debugHeroes): those of each character (game::CharacterId).
 std::string AfterImageMovesText(uint32_t character);  // for the ini
 void AfterImageMovesParse(uint32_t character, const std::string& text);
 const char* AfterImageCharacter(uint32_t character);  // its name in the ini; null: there are no more
@@ -295,6 +296,11 @@ struct Settings {
     bool uncapped_combo = false;  // chains of more than 5 enemies are worth more than 2000 (uncapped_combo.cpp)
     bool jump_tricks = false;     // jumping out of the ground action does a trick (moveset.cpp)
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
+    // The moves of the Speed characters that leave after-images (afterimage_moves.cpp), all with the same look.
+    int after_image_ground_trick = 1;  // those of jump_tricks
+    int after_image_light_dash = 0;
+    int after_image_homing_attack = 0;
+    int after_image_after_homing = 0;  // the tricks after it
     int after_image_type = 1;  // 0 they follow the character, 1 each one stays where it was left (afterimage_moves.cpp)
     int after_image_glow = 1;  // which of the two looks: 0 flat, 1 glowing
     AfterImageLook after_image_looks[2] = {{.glows = false}, {.glows = true, .newest = 100, .oldest = 60}};

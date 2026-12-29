@@ -1,9 +1,12 @@
-// What the after-images (afterimages.cpp) share with their live view in the menu (afterimage_viewer.cpp).
+// What the files of the after-images share: afterimages.cpp and afterimage_moves.cpp, and in debugHeroes
+// afterimages_by_character.cpp and afterimage_viewer.cpp.
 #pragma once
 #include <array>
 #include <optional>
 #include <utility>
 #include <vector>
+
+#include <aurora/recomp_bridge.h>
 
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
@@ -11,6 +14,7 @@
 PPC_EXTERN_FUNC(sub_80197384);  // RwResourcesFreeResEntry(room)
 
 namespace sh::afterimages {
+constexpr uint32_t kCharacters = 12;  // game::CharacterId
 constexpr uint32_t kModels = 2;  // of a character: the body, and what moves by itself (tails, wings), which few have
 
 // The bones of a model in the game's memory (RpHAnimHierarchy): a matrix for each, where it is in the world.
@@ -150,6 +154,14 @@ void Draw(PPCContext& ctx, uint8_t* base, game::Character who, const std::vector
 void FreeVertices(const PPCContext& ctx, uint8_t* base, uint32_t vertices);  // when they are not going to be drawn again
 
 // How the view of the menu acts a move out (afterimage_moves.cpp).
+bool DoesATrick(game::Character who);   // in the air: one of the three of the Speed characters
+bool AfterHoming(game::Character who);  // in the air since a Homing Attack that hit
+
+// ---- debugHeroes only ----
+bool ByCharacter(game::Character who);  // leaves the after-images chosen for that character alone; false: none now
+int MoveCountOf(int character);         // for the menu
+AuroraAfterImageMove MenuMoveOf(int character, int nth);
+
 struct Act {
     uint16_t animation = 0;            // by its place in the list of the character
     float forward = 0.0f, up = 0.0f;  // units a frame

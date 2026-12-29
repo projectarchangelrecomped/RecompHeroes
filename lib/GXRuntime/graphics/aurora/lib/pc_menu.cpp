@@ -48,7 +48,7 @@ bool g_open = false;
 int g_cat = 0, g_row = 0;
 int g_otherSub = -1;  // Otros: the section open (-1 the list)
 // The page of After-image that is open, in Otros > Modificadores.
-constexpr int kNoAfterImages = 0, kAfterImages = 1, kGlowPage = 2, kFlatPage = 3, kFirstTeam = 4;
+constexpr int kNoAfterImages = 0, kAfterImages = 1, kLookPage = 2, kFirstTeam = 3;
 int g_afterImages = kNoAfterImages;
 int g_moveCell = 0;  // Kind::Move: the cell selected
 constexpr int kOtherSectionButton = 10, kAfterImagesButton = 20;  // Opt::lo of the buttons that open them
@@ -575,7 +575,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       if (g_afterImages == kAfterImages)
         nit.opts = after_image_rows(*m.after_images);
       else if (g_afterImages != kNoAfterImages)
-        nit.opts = look_rows(m.after_images->looks[g_afterImages == kGlowPage], g_afterImages == kGlowPage);
+        nit.opts = look_rows(m.after_images->looks[*m.after_images->glow != 0], *m.after_images->glow != 0);
       else
         nit.opts = std::move(*secs[g_otherSub].opts);
     } else {
@@ -1244,6 +1244,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
   Layout L;
   L.four3 = m.aspect != nullptr && *m.aspect == 0;
   L.narrow = L.four3 || ds.x / ds.y < 1.5f;
+  const bool live_view = g_afterImages != kNoAfterImages && m.after_images->view != nullptr;
   L.bw = L.narrow ? 1440.f : 1920.f;
   L.s = std::min(ds.x / L.bw, ds.y / 1080.f);
   L.o = ImVec2((ds.x - L.bw * L.s) * 0.5f, (ds.y - 1080.f * L.s) * 0.5f);
@@ -1275,7 +1276,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.sbX0 = 1528.f, L.sbX1 = 1580.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
     L.promptR = 1872.f, L.helpY = 931.f, L.backY = 1016.f;
     L.noteW = 1180.f;
-    if (g_afterImages != 0) {  // the live view of the character goes at their right
+    if (live_view) {  // the live view of the character goes at their right
       for (float* x : {&L.shL, &L.shR, &L.tabCX, &L.nameX, &L.arrowL, &L.arrowR, &L.valueCX, &L.sliderX0, &L.sliderX1, &L.sbX0,
                        &L.sbX1})
         *x -= 270.f;
@@ -1294,7 +1295,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.sbX0 = 1336.f, L.sbX1 = 1384.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
     L.promptR = 1392.f, L.helpY = 1007.f, L.backY = 1007.f;
     L.noteW = 980.f;
-    if (g_afterImages != 0) {  // tighter, to leave a column for the live view
+    if (live_view) {  // tighter, to leave a column for the live view
       L.shL = 100.f, L.shR = 960.f;
       L.tabCX = 530.f, L.tabW0 = 420.f, L.tabW1 = 300.f, L.tabOff = 190.f;
       L.nameX = 60.f, L.nameW = 400.f;
@@ -1320,15 +1321,14 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   v.wanted = true;
   const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
   v.a = pixel(L.view0), v.b = pixel(L.view1);
-  int character = -1, move = -1, look = -1;  // the first of the stage, running
+  int character = -1, move = -1;  // the first of the stage, running
   if (g_afterImages >= kFirstTeam) {
     character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
     for (int i = 0; i <= g_row; ++i)
       move += page.opts[i].kind == Kind::Move;
-  } else if (g_afterImages != kAfterImages)
-    look = g_afterImages == kGlowPage;
+  }
   const ImVec2 size(L.pic1.x - L.pic0.x, L.pic1.y - L.pic0.y);
-  v.shown = m.after_images->view(character, move, look, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
+  v.shown = m.after_images->view(character, move, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
                                  (v.b.x - L.pic0.x) / size.x, (v.b.y - L.pic0.y) / size.y,
                                  (v.b.x - v.a.x) / (v.b.y - v.a.y)) != 0;
   return v;

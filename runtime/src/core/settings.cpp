@@ -211,6 +211,11 @@ const char kDefaultIni[] =
     "uncapped_combo = false\n"
     "; jump_tricks: un salto desde el ataque en el suelo del boton de accion hace una acrobacia al azar\n"
     "jump_tricks = false\n"
+    "; after_image_*: en que movimientos dejan siluetas Sonic, Shadow, Amy y Espio\n"
+    "after_image_ground_trick = true\n"
+    "after_image_light_dash = false\n"
+    "after_image_homing_attack = false\n"
+    "after_image_after_homing = false\n"
     "; after_image_type: follow (las siluetas siguen al personaje) o static (se quedan donde se dejan)\n"
     "after_image_type = static\n"
     "after_image_glow = true\n"
@@ -506,6 +511,14 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.metal_shine = ChoiceOrFirst(kMetalShine, it->second);
     if (auto it = kv.find("full_speed_moveset"); it != kv.end())
         s.full_speed_moveset = ParseBool(it->second);
+    if (auto it = kv.find("after_image_ground_trick"); it != kv.end())
+        s.after_image_ground_trick = ParseBool(it->second);
+    if (auto it = kv.find("after_image_light_dash"); it != kv.end())
+        s.after_image_light_dash = ParseBool(it->second);
+    if (auto it = kv.find("after_image_homing_attack"); it != kv.end())
+        s.after_image_homing_attack = ParseBool(it->second);
+    if (auto it = kv.find("after_image_after_homing"); it != kv.end())
+        s.after_image_after_homing = ParseBool(it->second);
     if (auto it = kv.find("after_image_type"); it != kv.end())
         s.after_image_type = ChoiceOrFirst(kAfterImageType, it->second);
     if (auto it = kv.find("after_image_glow"); it != kv.end())
@@ -516,9 +529,11 @@ void SettingsLoad(const std::filesystem::path& path) {
             std::istringstream(it->second) >> l.copies >> l.frames_apart >> l.newest >> l.oldest >> l.whole_at >> l.fade_ms >>
                 l.own_colour >> l.rgb[0] >> l.rgb[1] >> l.rgb[2];
         }
+#ifdef SH_DEBUG_TOOLS
     for (uint32_t who = 0; AfterImageCharacter(who) != nullptr; ++who)
         if (auto it = kv.find(std::string("after_image_") + AfterImageCharacter(who)); it != kv.end())
             AfterImageMovesParse(who, it->second);
+#endif
     if (auto it = kv.find("uncapped_combo"); it != kv.end())
         s.uncapped_combo = ParseBool(it->second);
     if (auto it = kv.find("jump_tricks"); it != kv.end())
@@ -718,6 +733,10 @@ void SettingsSave() {
         {"cheat_keepkey", s.cheat_keepkey ? "true" : "false"},
         {"pad_led", s.pad_led ? "true" : "false"},
     };
+    values["after_image_ground_trick"] = s.after_image_ground_trick ? "true" : "false";
+    values["after_image_light_dash"] = s.after_image_light_dash ? "true" : "false";
+    values["after_image_homing_attack"] = s.after_image_homing_attack ? "true" : "false";
+    values["after_image_after_homing"] = s.after_image_after_homing ? "true" : "false";
     values["after_image_type"] = kAfterImageType[std::clamp(s.after_image_type, 0, int(std::size(kAfterImageType)) - 1)];
     values["after_image_glow"] = s.after_image_glow ? "true" : "false";
     for (int glows = 0; glows < 2; ++glows) {
@@ -727,8 +746,10 @@ void SettingsSave() {
                                  l.rgb[1], l.rgb[2]})
             text += (text.empty() ? "" : " ") + std::to_string(number);
     }
+#ifdef SH_DEBUG_TOOLS
     for (uint32_t who = 0; AfterImageCharacter(who) != nullptr; ++who)
         values[std::string("after_image_") + AfterImageCharacter(who)] = AfterImageMovesText(who);
+#endif
     std::vector<std::string> lines;
     std::map<std::string, bool> written;
     {

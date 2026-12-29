@@ -198,7 +198,6 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/gameplay/uncapped_combo.cpp
         runtime/src/gameplay/afterimages.cpp
         runtime/src/gameplay/afterimage_moves.cpp
-        runtime/src/gameplay/afterimage_viewer.cpp
         runtime/src/gameplay/anim_retarget.cpp
         runtime/src/gameplay/stage_language.cpp
         runtime/src/gameplay/japanese.cpp
@@ -257,10 +256,11 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
     endfunction()
     sh_game_exe(SonicHeroes)
     # debugHeroes.exe: the same game with its test aids compiled in (SH_DEBUG_TOOLS: the stage / team picker, the
-    # achievements' made-up list and unlock, SH_RA_FAKE*). Never packaged.
+    # achievements' made-up list and unlock, SH_RA_FAKE*, the after-images by character and their live view). Never packaged.
     option(SH_DEBUG_TOOLS "Also build debugHeroes (test aids)" ON)
     if(SH_DEBUG_TOOLS)
-        sh_game_exe(debugHeroes runtime/src/core/debug_start.cpp)
+        sh_game_exe(debugHeroes runtime/src/core/debug_start.cpp runtime/src/gameplay/afterimages_by_character.cpp
+            runtime/src/gameplay/afterimage_viewer.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
 endif()

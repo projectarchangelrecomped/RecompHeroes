@@ -344,6 +344,7 @@ bool LoadResult(const std::string& name, Img& im) {
     return true;
 }
 
+#ifdef SH_DEBUG_TOOLS  // for the after-images by character
 // "face_<team><member>": a character as the stages show it, over the ring of its formation (game_disp*.one). By the
 // menus' order of teams; members: Speed, Fly and Power.
 bool LoadFace(const std::string& name, Img& im) {
@@ -372,6 +373,7 @@ bool LoadFace(const std::string& name, Img& im) {
     im.w = ring.w * 4, im.h = ring.h * 4;
     return true;
 }
+#endif
 
 const char* FileOf(const std::string& name) {
     if (name == "title_card")
@@ -410,10 +412,12 @@ Img& GetImage(const std::string& name) {
         im.ok = LoadResult(name, im);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
+#ifdef SH_DEBUG_TOOLS
     } else if (name.rfind("face_", 0) == 0) {
         im.ok = LoadFace(name, im);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
+#endif
     } else if (name.rfind("coop_", 0) == 0) {
         im.ok = LoadCoop(name, im);
         if (im.ok)
