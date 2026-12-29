@@ -446,7 +446,7 @@ private:
     std::vector<MovedVertices> games_, &own_;
 };
 std::vector<MovedVertices> g_vertices[kModels];
-int g_vertices_of = kNobody;  // the character
+std::pair<int, uint16_t> g_vertices_of{kNobody, 0};  // the character, and its animation
 
 void FreeAll(const PPCContext& ctx, uint8_t* base) {
     FreeVertices(ctx, base, kViewer);
@@ -455,7 +455,7 @@ void FreeAll(const PPCContext& ctx, uint8_t* base) {
             piece.Free(ctx, base);
         of_model.clear();
     }
-    g_vertices_of = kNobody;
+    g_vertices_of = {kNobody, 0};
 }
 
 bool Show(PPCContext& ctx, uint8_t* base, const Request& request) {
@@ -467,9 +467,10 @@ bool Show(PPCContext& ctx, uint8_t* base, const Request& request) {
     const std::vector<Part> parts = PartsOf(who, act.animation);
     if (parts.empty())
         return false;
-    if (g_vertices_of != int(who.id()))
+    const std::pair<int, uint16_t> shown{int(who.id()), act.animation};
+    if (g_vertices_of != shown)
         FreeAll(ctx, base);
-    g_vertices_of = int(who.id());
+    g_vertices_of = shown;
 
     Borrowed borrowed;
     for (const Part& part : parts) {

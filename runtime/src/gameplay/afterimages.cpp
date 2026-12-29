@@ -169,6 +169,8 @@ sh::afterimages::DrawingState::States StatesFor(bool glows) {
 }
 
 std::vector<sh::afterimages::MovedVertices> g_vertices[sh::afterimages::kViewer + 1u][sh::afterimages::kModels];
+// Of the copy being drawn, the ones that need no moving: they were already of that pose the last time.
+std::vector<uint32_t> g_already_moved;
 
 // How much of the game's memory for models the silhouettes have.
 uint32_t RoomTaken() {
@@ -184,8 +186,8 @@ uint32_t RoomTaken() {
 // shadow with it.
 class LightModel {
 public:
-    // `vertices`: of the game and of each copy, kept between frames. `bones`: what moves it, if it is made of loose parts.
-    LightModel(const PPCContext& ctx, uint8_t* base, uint32_t model, sh::afterimages::Skeleton bones,
+    // `bones`: what moves it, a skin or loose parts. `vertices`: of the game and of each copy, kept between frames.
+    LightModel(const PPCContext& ctx, uint8_t* base, uint32_t model, sh::afterimages::Skeleton bones, bool is_skin,
                std::vector<sh::afterimages::MovedVertices>& vertices)
         : ctx_(ctx), base_(base), model_(model), vertices_(vertices) {
         using sh::Read32;
@@ -193,7 +195,7 @@ public:
         Change(kUnlit, 0xFFFFFFFFu);
         for (const uint32_t piece : sh::PiecesOf(model)) {
             const bool skin = sh::SkeletonOfPiece(piece).valid();
-            if (!skin && !bones.valid()) {  // the loose triangles that some models have
+            if (!skin && is_skin) {  // the loose triangles that some models have
                 Change(piece, Read32(piece) & ~kDrawn);
                 continue;
             }
@@ -207,17 +209,14 @@ public:
             if (!skin)
                 continue;
             geometries_.push_back(geometry);
-            places_.push_back(place);
-            Change(place.address + 0xCu, place.flags() & ~sh::game::rw::Matrix::kIsIdentity);
-            for (uint32_t i = 0; i < 3u; ++i)
-                Change(place.position().address + i * 4u, 0u);
+            places_.push_back({place, bones.matrix(0)});
         }
-        for (uint32_t i = 0; bones.valid() && i < bones.count(); ++i)
-            if (const uint32_t frame = bones.frame(i); frame != 0u) {
-                parts_.push_back({sh::game::rw::Frame{frame}.world(), bones.matrix(i)});
-                for (uint32_t word = 0; word < bones.kMatrixSize; word += 4u)
-                    Change(parts_.back().first.address + word, Read32(parts_.back().first.address + word));
-            }
+        for (uint32_t i = 0; !is_skin && i < bones.count(); ++i)
+            if (const uint32_t frame = bones.frame(i); frame != 0u)
+                places_.push_back({sh::game::rw::Frame{frame}.world(), bones.matrix(i)});
+        for (const auto& [place, bone] : places_)
+            for (uint32_t word = 0; word < bones.kMatrixSize; word += 4u)
+                Change(place.address + word, Read32(place.address + word));
         vertices_.resize(geometries_.size() * (sh::kMostCopies + 1u));
         for (uint32_t piece = 0; piece < geometries_.size(); ++piece) {
             Of(0, piece).Take(geometries_[piece]);
@@ -225,31 +224,33 @@ public:
         }
     }
     ~LightModel() {
-        GiveVertices(0);
+        for (uint32_t piece = 0; piece < geometries_.size(); ++piece)
+            Of(0, piece).Give(geometries_[piece], sizes_[piece]);
         for (auto it = before_.rbegin(); it != before_.rend(); ++it)
             sh::Write32(it->first, it->second);
     }
     LightModel(const LightModel&) = delete;
 
-    // The game keeps the vertices as small whole numbers from the model's place: it has to be where its bones are.
-    void Draw(uint32_t copy, uint32_t rgba, sh::game::Vec3 at) {
+    // With the bones where that pose has them. A skin goes where its first bone is: the game keeps the vertices as small
+    // whole numbers from the model's place, and so those of a pose are the same wherever the character is now.
+    void Draw(uint32_t copy, uint32_t rgba, uint64_t pose) {
         if (!geometries_.empty() && !Of(copy, 0).kept() && RoomTaken() > kMostRoom)
             return;
         for (const uint32_t colour : colours_)
             sh::Write32(colour, rgba);
-        for (const auto& place : places_)
-            for (uint32_t i = 0; i < 3u; ++i)
-                sh::Write32(place.position().address + i * 4u, at.bits(i));
-        for (const auto& [part, bone] : parts_) {
-            std::memcpy(base_ + part.address, base_ + bone.address, sh::afterimages::Skeleton::kMatrixSize);
-            part.flags() = bone.flags() & ~sh::game::rw::Matrix::kIsIdentity;
+        for (const auto& [place, bone] : places_) {
+            std::memcpy(base_ + place.address, base_ + bone.address, sh::afterimages::Skeleton::kMatrixSize);
+            place.flags() = bone.flags() & ~sh::game::rw::Matrix::kIsIdentity;
         }
-        GiveVertices(copy);
+        for (uint32_t piece = 0; piece < geometries_.size(); ++piece)
+            if (Of(copy, piece).Give(geometries_[piece], sizes_[piece]) && Of(copy, piece).pose() == pose)
+                g_already_moved.push_back(Of(copy, piece).address());
         sh::g_afterimage = copy;
         Call(sub_8014FF2C, model_);
         sh::g_afterimage = 0;
+        g_already_moved.clear();
         for (uint32_t piece = 0; piece < geometries_.size(); ++piece)
-            Of(copy, piece).Take(geometries_[piece]);
+            Of(copy, piece).Take(geometries_[piece], pose);
     }
 
 private:
@@ -262,8 +263,7 @@ private:
     std::vector<sh::afterimages::MovedVertices>& vertices_;
     std::vector<std::pair<uint32_t, uint32_t>> before_;
     std::vector<uint32_t> geometries_, colours_, sizes_;
-    std::vector<sh::game::rw::Matrix> places_;
-    std::vector<std::pair<sh::game::rw::Matrix, sh::game::rw::Matrix>> parts_;  // loose: where each one is, and its bone
+    std::vector<std::pair<sh::game::rw::Matrix, sh::game::rw::Matrix>> places_;  // of each piece, and the bone it goes with
 
     void Change(uint32_t address, uint32_t value) {
         before_.push_back({address, sh::Read32(address)});
@@ -276,10 +276,6 @@ private:
         return uint32_t(c.r[3]);
     }
     sh::afterimages::MovedVertices& Of(uint32_t copy, uint32_t piece) { return vertices_[copy * geometries_.size() + piece]; }
-    void GiveVertices(uint32_t copy) {
-        for (uint32_t piece = 0; piece < geometries_.size(); ++piece)
-            Of(copy, piece).Give(geometries_[piece], sizes_[piece]);
-    }
 };
 
 // 0 to 1: a copy that is almost where the character is would hide it, and where the camera is would fill the picture.
@@ -349,7 +345,7 @@ void sh::afterimages::Draw(PPCContext& ctx, uint8_t* base, game::Character who,
         const std::vector<uint8_t> now(bones.matrices(), bones.matrices() + bones.size());
         const game::Vec3 character = SkeletonOf(who, i).root();
         {
-            LightModel light(ctx, base, model, parts, g_vertices[vertices][i]);
+            LightModel light(ctx, base, model, bones, skin.valid(), g_vertices[vertices][i]);
             for (const bool glows : {false, true}) {  // those that glow last
                 if (std::none_of(copies.begin(), copies.end(), [&](const auto& c) { return c.first->look.glows == glows; }))
                     continue;
@@ -361,7 +357,7 @@ void sh::afterimages::Draw(PPCContext& ctx, uint8_t* base, game::Character who,
                     const float apart = std::min(Apart(bones.root(), character, float(pose->look.whole_at)),
                                                  Apart(bones.root(), camera, kWholeFromCamera));
                     if (const uint32_t opacity = Opacity(*pose, copy.old, apart); opacity != 0u)
-                        light.Draw(copy.number, ColourOf(who, pose->look) | opacity, bones.root());
+                        light.Draw(copy.number, ColourOf(who, pose->look) | opacity, pose->frame);
                 }
             }
         }
@@ -396,6 +392,15 @@ void DrawSeeThrough(PPCContext& ctx, uint8_t* base) {
     DrawAfterImages(ctx, base, who);
 }
 }  // namespace
+
+// The game has found room for the vertices of a skin, and is going to move them there with the bones. (r5: of its piece)
+PPC_EXTERN_FUNC(sub_802267A4_orig);
+void wrap_fn_802267A4(PPCContext& ctx, uint8_t* base) {
+    const uint32_t vertices = uint32_t(ctx.r[5]) + 0xCu;
+    sub_802267A4_orig(ctx, base);
+    g_ppc_patch_on[sh::game::kPatchVerticesStay] =
+        std::find(g_already_moved.begin(), g_already_moved.end(), sh::Read32(vertices)) != g_already_moved.end();
+}
 
 PPC_EXTERN_FUNC(sub_8006ABAC_orig);
 PPC_EXTERN_FUNC(sub_80075CB4_orig);

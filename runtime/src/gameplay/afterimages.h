@@ -83,9 +83,10 @@ void Call(const PPCContext& ctx, uint8_t* base, void (*function)(PPCContext&, ui
 // left: 1 MB, that a model drawn twice in every frame fills in half a second. So whoever draws one again keeps its own.
 class MovedVertices {
 public:
-    // Takes the ones the game has now for this piece. A piece that a single bone moves (Espio's horn) has the model's own
-    // there: those stay.
-    void Take(uint32_t geometry) {
+    // Takes the ones the game has now for this piece, of the pose of that frame. A piece that a single bone moves
+    // (Espio's horn) has the model's own there: those stay.
+    void Take(uint32_t geometry, uint64_t pose = 0) {
+        pose_ = pose;
         const uint32_t place = PlaceInGame(geometry);
         address_ = place == 0u ? 0u : Read32(place);
         normals_ = HasNormals(geometry) ? Read32(place + kToNormals) : 0u;
@@ -101,14 +102,15 @@ public:
         label() = label_ = s_last_label;
     }
     // Puts them back, if the game has not used their room (of `size` bytes; 0, not known) for something else.
-    void Give(uint32_t geometry, uint32_t size) const {
+    bool Give(uint32_t geometry, uint32_t size) const {
         const uint32_t place = PlaceInGame(geometry);
         if (place == 0u || Read32(place) != 0u || !kept() || (size != 0u && this->size() != size))
-            return;
+            return false;
         owner() = place;
         Write32(place, address_);
         if (normals_ != 0u)
             Write32(place + kToNormals, normals_);
+        return true;
     }
     // Leaves the room to the game.
     void Free(const PPCContext& ctx, uint8_t* base) {
@@ -118,10 +120,13 @@ public:
     }
     bool kept() const { return address_ != 0u && in_a_room() && owner() == own_note() && label() == label_; }
     uint32_t size() const { return address_ == 0u ? 0u : Read32(room() + 8u); }
+    uint32_t address() const { return address_; }
+    uint64_t pose() const { return pose_; }
 
 private:
     static constexpr uint32_t kToNormals = 8u;  // the game keeps where they are after where the vertices are: same room
     uint32_t address_ = 0, normals_ = 0;
+    uint64_t pose_ = 0;
     uint16_t label_ = 0;  // another every time they are taken
 
     // Right before them, what the game notes of that room (RwResEntry). When it takes it back, it writes a 0 where the

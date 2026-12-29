@@ -128,7 +128,8 @@ enum Patch : uint32_t {
     kPatchDeathKeepsKey = 3,      // nor does a lost life
     kPatchNoBlastSong = 4,        // a Team Blast does not play its song, which mutes the music
     kPatchNoMusicReturn = 5,      // and does not bring the music back at its end
-    kNumPatches = 6,
+    kPatchVerticesStay = 6,       // the vertices of a skin are not moved by its bones
+    kNumPatches = 7,
 };
 
 // ---- Music ----
