@@ -1,7 +1,6 @@
 // Others > Modifiers > After-image: which moves of the Speed characters leave after-images, the four characters at once.
 // How they are drawn is in afterimages.cpp. debugHeroes adds the moves of each character (afterimages_by_character.cpp)
 // and a live view of them (afterimage_viewer.cpp).
-#include <algorithm>
 #include <iterator>
 
 #include <aurora/recomp_bridge.h>
@@ -25,26 +24,31 @@ void RememberHoming(Character who) {
 }
 
 struct SpeedMove {
-    int* on;
     bool (*now)(Character who);
     const char *name, *about;  // in the menu
 };
 constexpr SpeedMove kMoves[] = {
-    {&g_settings.after_image_ground_trick, InJumpTrick, "Truco desde el suelo",
-     "Sonic, Shadow, Amy y Espio dejan siluetas en los trucos de la opción Trucos desde el suelo."},
-    {&g_settings.after_image_light_dash, [](Character who) { return who.move() == Move::LightDash; }, "Light Speed Dash",
-     "Sonic, Shadow, Amy y Espio dejan siluetas en la carrera que sigue una fila de anillos."},
-    {&g_settings.after_image_homing_attack, [](Character who) { return who.move() == Move::HomingAttack; }, "Homing Attack",
-     "Sonic, Shadow, Amy y Espio dejan siluetas mientras van hacia el enemigo."},
-    {&g_settings.after_image_after_homing,
-     [](Character who) { return afterimages::AfterHoming(who) && afterimages::DoesATrick(who); }, "Después del Homing Attack",
-     "Sonic, Shadow, Amy y Espio dejan siluetas en los trucos que hacen en el aire al darle a un enemigo."},
+    {InJumpTrick, "Truco desde el suelo", "Los trucos de la opción Trucos desde el suelo."},
+    {[](Character who) { return who.move() == Move::LightDash; }, "Light Speed Dash", "La carrera que sigue una fila de anillos."},
+    {[](Character who) { return who.move() == Move::HomingAttack; }, "Homing Attack", "Mientras va hacia el enemigo."},
+    {[](Character who) { return afterimages::AfterHoming(who) && afterimages::DoesATrick(who); }, "Después del Homing Attack",
+     "Los trucos que hace en el aire al darle a un enemigo."},
+    {[](Character who) {
+         return who.move() == Move::Running && afterimages::RunsAtLeast(who, g_settings.after_image.running_speed);
+     },
+     "Correr", "Al correr, desde la velocidad mínima de abajo."},
 };
+constexpr int kMoveCount = int(std::size(kMoves)), kRunning = kMoveCount - 1;
+static_assert(std::size(kMoves) == std::size(AfterImageSettings{}.moves));
 }  // namespace
 
 bool afterimages::DoesATrick(Character who) {
     constexpr uint16_t kFirstTrick = 0x5D, kLastTrick = 0x5F;  // animations
     return who.move() == Move::Jump && who.animation() >= kFirstTrick && who.animation() <= kLastTrick;
+}
+bool afterimages::RunsAtLeast(Character who, int percent) {
+    constexpr float kTopSpeed = 10.0f;  // units a frame: a little over that of the Speed ones on the flat
+    return float(who.forward_speed()) * 100.0f >= kTopSpeed * float(percent);
 }
 bool afterimages::AfterHoming(Character who) { return g_after_homing[who.slot() % game::kMaxCharacters]; }
 
@@ -58,22 +62,33 @@ void AfterImageMovesFrame() {
         if (afterimages::ByCharacter(who))
             continue;
 #endif
-        if (who.type() == game::CharacterType::Speed &&
-            std::any_of(std::begin(kMoves), std::end(kMoves), [&](const SpeedMove& m) { return *m.on != 0 && m.now(who); }))
-            AfterImages(who, g_settings.after_image_looks[g_settings.after_image_glow != 0], g_settings.after_image_type != 0);
+        const AfterImageSettings& chosen = g_settings.after_image;
+        for (int i = 0; who.type() == game::CharacterType::Speed && i < kMoveCount; ++i)
+            if (const auto& move = chosen.moves[i]; move.on != 0 && kMoves[i].now(who)) {
+                AfterImages(who, chosen.look(chosen.glow != 0), (move.type == 0 ? chosen.type : move.type - 1) != 0);
+                break;
+            }
     }
 }
 
 const AuroraAfterImages* AfterImagesMenu() {
-    static const auto look = [](AfterImageLook& l) {
-        return AuroraAfterImageLook{&l.copies, &l.frames_apart, &l.newest, &l.oldest, &l.whole_at, &l.fade_ms, &l.own_colour, l.rgb};
-    };
+    static AfterImageSettings& s = g_settings.after_image;
     static const AuroraAfterImages s_menu = {
-        .type = &g_settings.after_image_type,
-        .glow = &g_settings.after_image_glow,
-        .looks = {look(g_settings.after_image_looks[0]), look(g_settings.after_image_looks[1])},
-        .move_count = int(std::size(kMoves)),
-        .move = [](int i) { return AuroraAfterImageMove{kMoves[i].name, kMoves[i].about, kMoves[i].on}; },
+        .type = &s.type,
+        .glow = &s.glow,
+        .copies = &s.copies,
+        .frames_apart = &s.frames_apart,
+        .whole_at = &s.whole_at,
+        .fade_ms = &s.fade_ms,
+        .newest = s.newest,
+        .oldest = s.oldest,
+        .own_colour = &s.own_colour,
+        .rgb = s.rgb,
+        .move_count = kMoveCount,
+        .move = [](int i) {
+            return AuroraAfterImageMove{kMoves[i].name, kMoves[i].about, &s.moves[i].on, &s.moves[i].type, nullptr,
+                                        i == kRunning ? &s.running_speed : nullptr};
+        },
 #ifdef SH_DEBUG_TOOLS
         .count_of = afterimages::MoveCountOf,
         .move_of = afterimages::MenuMoveOf,

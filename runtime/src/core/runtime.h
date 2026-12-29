@@ -137,6 +137,25 @@ struct AfterImageLook {
     int own_colour = 0;    // 0: that of the ball of each character; 1: rgb
     int rgb[3] = {0, 170, 255};
 };
+struct AfterImageSettings {
+    struct Move {
+        const char* id;  // in the ini
+        int on = 0;
+        int type = 0;  // 0 the one of all, 1 follows, 2 stays
+    };
+    // Those of the Speed characters, in the order of kMoves (afterimage_moves.cpp).
+    Move moves[5] = {{"ground_trick", 1}, {"light_dash"}, {"homing_attack"}, {"after_homing"}, {"running"}};
+    int running_speed = 50;  // from which running leaves them, percent
+    int type = 1;            // 0 they follow the character, 1 each one stays where it was left
+    int glow = 1;
+    int copies = 4, frames_apart = 4, whole_at = 4, fade_ms = 300;  // as in AfterImageLook
+    int newest[2] = {86, 100}, oldest[2] = {35, 60};                // without and with glow
+    int own_colour = 0, rgb[3] = {0, 170, 255};
+
+    AfterImageLook look(bool glows) const {
+        return {glows, copies, frames_apart, newest[glows], oldest[glows], whole_at, fade_ms, own_colour, {rgb[0], rgb[1], rgb[2]}};
+    }
+};
 // afterimages.cpp: `who`, any of the twelve characters, leaves see-through copies of itself behind. They follow it, or
 // each one `stays` where it was left. To be called in every game frame while they are wanted; then they go out by
 // themselves.
@@ -296,14 +315,7 @@ struct Settings {
     bool uncapped_combo = false;  // chains of more than 5 enemies are worth more than 2000 (uncapped_combo.cpp)
     bool jump_tricks = false;     // jumping out of the ground action does a trick (moveset.cpp)
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
-    // The moves of the Speed characters that leave after-images (afterimage_moves.cpp), all with the same look.
-    int after_image_ground_trick = 1;  // those of jump_tricks
-    int after_image_light_dash = 0;
-    int after_image_homing_attack = 0;
-    int after_image_after_homing = 0;  // the tricks after it
-    int after_image_type = 1;  // 0 they follow the character, 1 each one stays where it was left (afterimage_moves.cpp)
-    int after_image_glow = 1;  // which of the two looks: 0 flat, 1 glowing
-    AfterImageLook after_image_looks[2] = {{.glows = false}, {.glows = true, .newest = 100, .oldest = 60}};
+    AfterImageSettings after_image;  // Others > Modifiers > After-image
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion

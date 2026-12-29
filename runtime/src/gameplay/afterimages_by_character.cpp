@@ -147,11 +147,9 @@ struct Choice {
 };
 struct Choices {
     Choice moves[kMoveCount];
-    int min_speed = 50;  // of kMostSpeed, percent
+    int min_speed = 50;  // running, percent
 };
 Choices g_choices[kCharacters];
-
-constexpr float kMostSpeed = 10.0f;  // units a frame: a little over the top speed of the Speed ones on the flat
 
 bool Has(uint32_t character, uint32_t move) { return (kMoves[move].characters >> character & 1u) != 0u; }
 
@@ -163,9 +161,9 @@ uint32_t MoveOf(uint32_t character, int nth) {
     return move;
 }
 
-bool Stays(const Choice& c) { return (c.type == 0 ? g_settings.after_image_type : c.type - 1) != 0; }
-const AfterImageLook& LookOf(const Choice& c) {
-    return g_settings.after_image_looks[(c.glow == 0 ? g_settings.after_image_glow : c.glow - 1) != 0];
+bool Stays(const Choice& c) { return (c.type == 0 ? g_settings.after_image.type : c.type - 1) != 0; }
+AfterImageLook LookOf(const Choice& c) {
+    return g_settings.after_image.look((c.glow == 0 ? g_settings.after_image.glow : c.glow - 1) != 0);
 }
 }  // namespace
 
@@ -217,7 +215,7 @@ bool afterimages::ByCharacter(Character who) {
     for (uint32_t i = 0; i < kMoveCount; ++i) {
         const Choice& c = chosen.moves[i];
         if (c.on == 0 || !Has(character, i) || !kMoves[i].now(who) ||
-            (kMoves[i].by_speed && float(who.forward_speed()) * 100.0f < kMostSpeed * float(chosen.min_speed)))
+            (kMoves[i].by_speed && !RunsAtLeast(who, chosen.min_speed)))
             continue;
         AfterImages(who, LookOf(c), Stays(c));
         return true;
@@ -244,8 +242,8 @@ afterimages::Act afterimages::ActOf(uint32_t character, int nth) {
     Act act;
     if (nth < 0) {
         const auto running = std::find_if(std::begin(kMoves), std::end(kMoves), [](const auto& m) { return m.by_speed; });
-        act = {running->act.animation, running->act.forward, running->act.up, false, true, g_settings.after_image_type != 0,
-               g_settings.after_image_looks[g_settings.after_image_glow]};
+        act = {running->act.animation, running->act.forward, running->act.up, false, true, g_settings.after_image.type != 0,
+               g_settings.after_image.look(g_settings.after_image.glow != 0)};
         return act;
     }
     const uint32_t i = MoveOf(character, nth);

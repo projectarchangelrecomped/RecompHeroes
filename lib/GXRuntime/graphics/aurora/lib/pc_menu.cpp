@@ -48,7 +48,7 @@ bool g_open = false;
 int g_cat = 0, g_row = 0;
 int g_otherSub = -1;  // Otros: the section open (-1 the list)
 // The page of After-image that is open, in Otros > Modificadores.
-constexpr int kNoAfterImages = 0, kAfterImages = 1, kLookPage = 2, kFirstTeam = 3;
+constexpr int kNoAfterImages = 0, kAfterImages = 1, kLookPage = 2, kColourPage = 3, kFirstTeam = 4;
 int g_afterImages = kNoAfterImages;
 int g_moveCell = 0;  // Kind::Move: the cell selected
 constexpr int kOtherSectionButton = 10, kAfterImagesButton = 20;  // Opt::lo of the buttons that open them
@@ -94,7 +94,7 @@ struct Page {
 };
 std::vector<Page> g_backTo;  // those that opened the one on screen, the last one at the end
 
-enum class Kind { Toggle, Choice, Slider, Button, Bind, Move };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
+enum class Kind { Toggle, Choice, Slider, Button, Bind, Move, Colour };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
 
 struct Opt {
   const char* label;
@@ -127,6 +127,8 @@ const char* action_name(int i);
 #include "pc_menu_after_image.inc"
 
 std::vector<Category> build(const AuroraRecompMenu& m) {
+  if (g_afterImages == kColourPage)
+    return colour_tabs();
   if (g_afterImages >= kFirstTeam)
     return team_tabs(*m.after_images, g_afterImages - kFirstTeam);
   auto toggle = [](bool* b) {
@@ -499,7 +501,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
     if (m.after_images != nullptr)
       modifiers.push_back(opens_after_images(T("After-image"),
-                                             T("El personaje deja detrás siluetas de sí mismo en los movimientos que elijas, del color de su bola de salto."),
+                                             T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas."),
                                              kAfterImages));
     add(modifiers, m.full_speed_moveset, T("Movimientos completos de Amy y Espio"),
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
@@ -575,7 +577,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       if (g_afterImages == kAfterImages)
         nit.opts = after_image_rows(*m.after_images);
       else if (g_afterImages != kNoAfterImages)
-        nit.opts = look_rows(m.after_images->looks[*m.after_images->glow != 0], *m.after_images->glow != 0);
+        nit.opts = look_rows(*m.after_images);
       else
         nit.opts = std::move(*secs[g_otherSub].opts);
     } else {
@@ -1244,7 +1246,8 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
   Layout L;
   L.four3 = m.aspect != nullptr && *m.aspect == 0;
   L.narrow = L.four3 || ds.x / ds.y < 1.5f;
-  const bool live_view = g_afterImages != kNoAfterImages && m.after_images->view != nullptr;
+  const bool live_view = g_afterImages == kLookPage || g_afterImages == kColourPage ||
+                         (g_afterImages != kNoAfterImages && m.after_images->view != nullptr);
   L.bw = L.narrow ? 1440.f : 1920.f;
   L.s = std::min(ds.x / L.bw, ds.y / 1080.f);
   L.o = ImVec2((ds.x - L.bw * L.s) * 0.5f, (ds.y - 1080.f * L.s) * 0.5f);
@@ -1308,50 +1311,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
   return L;
 }
 
-// ---- The live view of the After-image pages (runtime afterimage_viewer.cpp) ----
-// The game draws the character in that part of its own picture; here only the frame, and what the menu covers.
-struct LiveView {
-  bool wanted = false, shown = false;
-  ImVec2 a, b;  // on screen, in whole pixels
-};
-LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Category& page, double now) {
-  LiveView v;
-  if (L.view1.x <= L.view0.x || g_closing || now - g_openTime < 0.3)
-    return v;
-  v.wanted = true;
-  const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
-  v.a = pixel(L.view0), v.b = pixel(L.view1);
-  int character = -1, move = -1;  // the first of the stage, running
-  if (g_afterImages >= kFirstTeam) {
-    character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
-    for (int i = 0; i <= g_row; ++i)
-      move += page.opts[i].kind == Kind::Move;
-  }
-  const ImVec2 size(L.pic1.x - L.pic0.x, L.pic1.y - L.pic0.y);
-  v.shown = m.after_images->view(character, move, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
-                                 (v.b.x - L.pic0.x) / size.x, (v.b.y - L.pic0.y) / size.y,
-                                 (v.b.x - v.a.x) / (v.b.y - v.a.y)) != 0;
-  return v;
-}
-
-void draw_view_frame(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
-  if (!v.wanted)
-    return;
-  const float s = L.s;
-  if (!v.shown) {
-    dl->AddRectFilled(v.a, v.b, rgba(8, 14, 44, 0.75f * a));
-    const float k = 2.1f * s;
-    const std::vector<std::string> lines =
-        wrap(T("La vista en directo funciona en las fases, con el equipo con el que juegas."), k, v.b.x - v.a.x - 40.f * s);
-    float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
-    for (const std::string& line : lines) {
-      text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
-      y += line_h(k);
-    }
-  }
-  dl->AddRect(v.a + ImVec2(3.f * s, 3.f * s), v.b + ImVec2(3.f * s, 3.f * s), rgba(0, 0, 10, 0.6f * a), 0.f, 0, 5.f * s);
-  dl->AddRect(v.a, v.b, rgba(255, 255, 255, a), 0.f, 0, 5.f * s);
-}
+#include "pc_menu_after_image_draw.inc"
 
 // ---- Button prompts: the last device used, in the button_style setting's look ----
 // style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation, 4 Switch. Positional pad mapping (aurora pad.cpp):
@@ -1654,9 +1614,9 @@ int ctl_pad_style(const AuroraRecompMenu& m) {
   }
 }
 // Kind::Move: the left and right ends of a cell, in the layout's units.
-std::pair<float, float> move_cell(const Layout& L, int cell) {
+std::pair<float, float> move_cell(const Layout& L, const Opt& row, int cell) {
   constexpr float kWide[][2] = {{630.f, 500.f}, {485.f, 250.f}, {235.f, 0.f}}, kNarrow[][2] = {{486.f, 386.f}, {378.f, 193.f}, {185.f, 0.f}};
-  const float* from_the_right = (L.narrow ? kNarrow : kWide)[cell];
+  const float* from_the_right = (L.narrow ? kNarrow : kWide)[std::size(kWide) - row.cells.size() + cell];
   return {L.sliderX1 - from_the_right[0], L.sliderX1 - from_the_right[1]};
 }
 
@@ -1931,7 +1891,7 @@ void draw(const AuroraRecompMenu* mp) {
   auto show_page = [&](const Page& p) {
     g_otherSub = p.otherSub;
     g_afterImages = p.afterImages;
-    if (g_catTarget != p.cat || g_afterImages >= kFirstTeam) {  // other tabs
+    if (g_catTarget != p.cat || g_afterImages >= kColourPage) {  // other tabs
       g_catTarget = p.cat;
       g_catFrom = g_catPos = static_cast<float>(p.cat);
     }
@@ -1952,7 +1912,7 @@ void draw(const AuroraRecompMenu* mp) {
       g_backTo.push_back({g_otherSub, g_afterImages, g_catTarget, g_row});
       const int page = o.lo - kAfterImagesButton;
       show_page({page < 0 ? o.lo - kOtherSectionButton : g_otherSub, std::max(page, kNoAfterImages),
-                 page >= kFirstTeam ? 0 : g_catTarget, 0});
+                 page >= kColourPage ? 0 : g_catTarget, 0});
       snd(2);
       return;
     }
@@ -2006,7 +1966,7 @@ void draw(const AuroraRecompMenu* mp) {
     snd(1);
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
-    if (g_afterImages < kFirstTeam) {  // else the tabs are a team's characters
+    if (g_afterImages < kColourPage) {  // else the tabs are its own
       g_otherSub = -1;
       g_afterImages = kNoAfterImages;
       g_backTo.clear();
@@ -2064,6 +2024,8 @@ void draw(const AuroraRecompMenu* mp) {
       switch_cat(+1);
     } else {
       Category& c = cats[g_cat];
+      if (c.opts[0].kind == Kind::Colour)
+        changed |= g_picker.keys(*m.after_images, ColourPicker::Part(g_cat), dt);
       const int n = static_cast<int>(c.opts.size());
       const int rowBefore = g_row;
       if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
@@ -2113,6 +2075,8 @@ void draw(const AuroraRecompMenu* mp) {
       if (g_confirmArmed && pressed({ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space}, false)) {
         if (o.kind == Kind::Button)
           open_button(o);
+        else if (o.kind == Kind::Colour)
+          go_back();
         else if (o.kind == Kind::Bind)
           bind_press(o, ctl::g_col);
         else
@@ -2221,7 +2185,7 @@ void draw(const AuroraRecompMenu* mp) {
     }
   } else
     backdrop();
-  draw_view_frame(dl, view, L, cA);
+  draw_view_frame(dl, view, m, L, cA, now);
   // ---- 3. Yellow band, sliding in from the left ----
   {
     const float left = L.narrow ? L.o.x : 0.f;  // 16:9: from the window's left edge
@@ -2360,7 +2324,14 @@ void draw(const AuroraRecompMenu* mp) {
     ach_body(dl, m, L, now, cA, dt, click);
   else if (pv_open())
     pv_body(dl, L, cur.opts[g_row], now, cA, click);
-  else {
+  else if (cur.opts[0].kind == Kind::Colour) {
+    if (const auto held = g_picker.draw(dl, L, *m.after_images, ColourPicker::Part(g_cat), cA, mouse, clickMenu);
+        held != ColourPicker::kNone) {
+      changed = true;
+      g_catTarget = held;
+      g_catFrom = g_catPos = static_cast<float>(held);
+    }
+  } else {
   const float rowE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
   const float rowsA = cA * rowE;
   const float slide = static_cast<float>(g_catDir) * 90.f * (1.f - rowE);
@@ -2376,12 +2347,14 @@ void draw(const AuroraRecompMenu* mp) {
         text(dl, ImVec2(x, P(0, L.listY0 - 20.f).y - mid_off(kh)), kh, rgba(205, 220, 255, 0.95f * rowsA), names[col]);
       }
     }
-    if (g_afterImages >= kFirstTeam) {
-      const float k = 1.05f * s;
+    // The names of the columns of the moves, over the first of them.
+    if (const auto first = std::find_if(cur.opts.begin(), cur.opts.end(), [](const Opt& o) { return o.kind == Kind::Move; });
+        first != cur.opts.end()) {
+      const float k = 1.05f * s, y = L.listY0 - 8.f + L.pitch * (static_cast<float>(first - cur.opts.begin()) - g_scroll);
       const char* names[] = {T("Activa"), T("Tipo"), T("Brillo")};
-      for (int cell = 0; cell < 3; ++cell) {
-        const auto [x0, x1] = move_cell(L, cell);
-        text(dl, ImVec2(P((x0 + x1) * 0.5f + slide, 0).x - text_w(names[cell], k) * 0.5f, P(0, L.listY0 - 20.f).y - mid_off(k)), k,
+      for (int cell = 0; y > L.listY0 - 24.f && y < listY1 - 20.f && cell < static_cast<int>(first->cells.size()); ++cell) {
+        const auto [x0, x1] = move_cell(L, *first, cell);
+        text(dl, ImVec2(P((x0 + x1) * 0.5f + slide, 0).x - text_w(names[cell], k) * 0.5f, P(0, y).y - mid_off(k)), k,
              rgba(205, 220, 255, 0.95f * rowsA), names[cell]);
       }
     }
@@ -2438,7 +2411,7 @@ void draw(const AuroraRecompMenu* mp) {
             bind_press(opt, mouse.x < P(L.valueCX, 0).x ? 0 : 1);
           else if (opt.kind == Kind::Move) {
             for (int cell = 0; cell < static_cast<int>(opt.cells.size()); ++cell)
-              if (const auto [x0, x1] = move_cell(L, cell); mouse.x >= P(x0, 0).x && mouse.x < P(x1, 0).x) {
+              if (const auto [x0, x1] = move_cell(L, opt, cell); mouse.x >= P(x0, 0).x && mouse.x < P(x1, 0).x) {
                 g_moveCell = cell;
                 change_row(opt, 1);
               }
@@ -2508,12 +2481,12 @@ void draw(const AuroraRecompMenu* mp) {
         continue;
       }
       if (opt.kind == Kind::Move) {
-        const auto [first, last] = move_cell(L, 0);
+        const auto [first, last] = move_cell(L, opt, 0);
         name_of(opt, (first - L.nameX - 20.f) * s, cy, a, sel);
         const bool on = opt.cells[0].get() != 0;
         for (int cell = 0; cell < static_cast<int>(opt.cells.size()); ++cell) {
           const Opt& value = opt.cells[cell];
-          const auto [x0, x1] = move_cell(L, cell);
+          const auto [x0, x1] = move_cell(L, opt, cell);
           const float middle = P((x0 + x1) * 0.5f + slide, 0).x;
           const bool here = sel && g_moveCell == cell;
           // "As above" also says, smaller, what that is now.

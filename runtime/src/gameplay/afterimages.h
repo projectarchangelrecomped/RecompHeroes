@@ -155,6 +155,7 @@ void FreeVertices(const PPCContext& ctx, uint8_t* base, uint32_t vertices);  // 
 
 // How the view of the menu acts a move out (afterimage_moves.cpp).
 bool DoesATrick(game::Character who);   // in the air: one of the three of the Speed characters
+bool RunsAtLeast(game::Character who, int percent);  // of its top speed
 bool AfterHoming(game::Character who);  // in the air since a Homing Attack that hit
 
 // ---- debugHeroes only ----

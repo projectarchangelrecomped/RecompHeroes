@@ -75,8 +75,6 @@ AfterImageLook WithinLimits(AfterImageLook look) {
     look.copies = std::clamp(look.copies, 1, int(kMostFollowing));
     look.frames_apart = std::clamp(look.frames_apart, 1, int(kMostApart));
     look.fade_ms = std::clamp(look.fade_ms, 0, int(kLongestFade) * 1000 / kFramesPerSecond);
-    for (int& channel : look.rgb)
-        channel = std::clamp(channel, 0, 255);
     return look;
 }
 
@@ -299,11 +297,10 @@ uint32_t Opacity(const sh::afterimages::Pose& pose, float old, float apart) {
     return uint32_t(std::clamp((newest + (oldest - newest) * old) / 100.0f * apart / sides, 0.0f, 1.0f) * 255.0f);
 }
 
-// The colour of the ball of a character, as bright as it can be when it is not to be added to anything. The game leaves
-// it white until the character becomes a ball for the first time.
+// The colour to draw with. What glows is added to what is behind, its front over its back: it looks twice as bright. That
+// is how the ball of each character looks, and so it does without glow. The game leaves the colour of the ball white
+// until the character becomes one for the first time.
 uint32_t ColourOf(sh::game::Character who, const sh::AfterImageLook& look) {
-    if (look.own_colour != 0)
-        return uint32_t(look.rgb[0]) << 24 | uint32_t(look.rgb[1]) << 16 | uint32_t(look.rgb[2]) << 8;
     constexpr uint32_t kNotYet = 0xFFFFFFFFu;
     const uint32_t ball = who.ball_colour(), ribbon = sh::game::ribbon_colour(who.id());
     uint32_t channels[3];
@@ -311,9 +308,11 @@ uint32_t ColourOf(sh::game::Character who, const sh::AfterImageLook& look) {
         const uint32_t shift = 24u - 8u * i;
         channels[i] = ball != kNotYet ? ball >> shift & 0xFFu : std::min((ribbon >> shift & 0xFFu) * 2u, 0xFFu);
     }
-    if (const uint32_t brightest = std::max({channels[0], channels[1], channels[2], 1u}); !look.glows)
-        for (uint32_t& channel : channels)
-            channel = channel * 255u / brightest;
+    for (uint32_t i = 0; i < 3u; ++i)
+        if (look.own_colour != 0)
+            channels[i] = uint32_t(look.rgb[i]) / (look.glows ? 2u : 1u);
+        else if (!look.glows)
+            channels[i] = std::min(channels[i] * 2u, 0xFFu);
     return channels[0] << 24 | channels[1] << 16 | channels[2] << 8;
 }
 
