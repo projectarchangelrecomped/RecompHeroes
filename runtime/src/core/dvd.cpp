@@ -113,19 +113,6 @@ bool ReadFailed(const DiscFile* file) {
     return false;
 }
 
-// SH_DVD_FAIL=<name>:<seconds> (tests): the files whose name has that cannot be read for that long, counted from the first
-// try; negative, never.
-bool FailsForTest(const DiscFile* file) {
-    static const char* const s_name = std::getenv("SH_DVD_FAIL");
-    static const char* const s_secs = s_name ? std::strrchr(s_name, ':') : nullptr;
-    if (!s_secs || file->name.find(std::string(s_name, s_secs)) == std::string::npos)
-        return false;
-    static const double s_first = PerfSeconds();
-    const double secs = std::atof(s_secs + 1);
-    errno = EIO;
-    return secs < 0.0 || PerfSeconds() - s_first < secs;
-}
-
 }  // namespace
 
 std::filesystem::path g_game_dir;
@@ -504,7 +491,7 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
         }
         const uint32_t n = (uint32_t)std::min<uint64_t>(dst ? length : std::min<uint32_t>(length, sizeof s_unused),
                                                         file->offset + file->size - offset);
-        FILE* fp = FailsForTest(file) ? nullptr : Handle(file);
+        FILE* fp = Handle(file);
         const double t0 = PerfSeconds();
 #ifndef _WIN32
 #define _fseeki64 fseeko

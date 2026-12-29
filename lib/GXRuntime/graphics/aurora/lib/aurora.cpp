@@ -662,10 +662,7 @@ bool restore_device() noexcept {
   webgpu::shutdown();
   gfx::forget_pipelines();
 
-  // Tests: SH_GPU_RESTORE_FAIL=n, the first n tries fail, in turns before and after the device is made.
-  static int s_failTest = std::getenv("SH_GPU_RESTORE_FAIL") != nullptr ? std::atoi(std::getenv("SH_GPU_RESTORE_FAIL")) : 0;
-  const int fail = s_failTest > 0 ? s_failTest-- : 0;
-  if (!webgpu::initialize(g_config.desiredBackend, g_config.allowCpuAdapter) || (fail & 1) != 0) {
+  if (!webgpu::initialize(g_config.desiredBackend, g_config.allowCpuAdapter)) {
     webgpu::lose_device("it could not be started");
   } else {
     const uint32_t errors = webgpu::error_count();
@@ -677,7 +674,7 @@ bool restore_device() noexcept {
     gfx::render_worker::synchronize();
     // Errors that come every time are no reason to stay without a picture: from the 4th try on they are let
     // through, and if they do spoil it note_frame() sees that.
-    if ((webgpu::error_count() != errors && tries <= 3) || fail != 0)
+    if (webgpu::error_count() != errors && tries <= 3)
       webgpu::lose_device("its first objects could not be made");
   }
   webgpu::end_restore(!webgpu::device_lost());
@@ -969,10 +966,7 @@ void end_frame() noexcept {
     const wgpu::CommandBufferDescriptor cmdBufDescriptor{.label = "Redraw command buffer"};
     const uint32_t errorsBefore = webgpu::error_count();
     const auto buffer = encoder.Finish(&cmdBufDescriptor);
-    static DebugWindow s_loseTest{"SH_GPU_LOSE"}, s_refuseTest{"SH_GPU_REFUSE"};  // debug: device lost, frames refused
-    if (s_loseTest.active())
-      webgpu::g_device.ForceLoss(wgpu::DeviceLostReason::Unknown, "SH_GPU_LOSE");
-    const bool refused = webgpu::error_count() != errorsBefore || s_refuseTest.active();
+    const bool refused = webgpu::error_count() != errorsBefore;
     gfx::ptrace_mark(ptId, 5);
     gfx::render_worker::post_submit(
         gfx::render_worker::g_curFrameId,
@@ -983,10 +977,6 @@ void end_frame() noexcept {
           {
             ZoneScopedN("Queue Submit");
             const uint32_t errors = webgpu::error_count();
-            // Tests: SH_GPU_HANG=<from, s>:<how long, in 1/20 s>, a driver that does not return from a call.
-            static DebugWindow s_hangTest{"SH_GPU_HANG"};
-            while (s_hangTest.active())
-              std::this_thread::sleep_for(std::chrono::milliseconds(50));
             if (!refused)
               g_queue.Submit(1, &buffer);
             seen = !refused && webgpu::error_count() == errors;

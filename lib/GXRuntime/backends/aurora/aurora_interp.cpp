@@ -214,9 +214,6 @@ void give_spare(Frame* f) { (g_spare == nullptr ? g_spare : g_spare2) = f; }
 // thread, which hands each recorded frame over in frame_complete.
 std::mutex g_fmx;
 bool g_threaded = false;
-// Tests: SH_INTERP_STOP=<s>, from then on the last picture is shown over and over, until the interpolation starts anew.
-double g_stop_test = std::getenv("SH_INTERP_STOP") != nullptr ? std::atof(std::getenv("SH_INTERP_STOP")) : -1.0;
-const Clock::time_point g_stop_t0 = Clock::now();
 std::atomic<unsigned long long> g_drop_n{0};  // frames replaced before the present thread took them
 std::int64_t g_retrace_ns = 0;  // VI retrace of the frame being presented (gx thread)
 float g_ready[64] = {};         // ms from retrace to arrival, recent frames
@@ -3454,8 +3451,6 @@ void set_active(bool on) {
     if (g_threaded)
         gx_aurora::lock_gfx_pumping(glk);  // not while the present thread draws
     std::lock_guard flk(g_fmx);
-    if (!on && g_active && std::chrono::duration<double>(Clock::now() - g_stop_t0).count() >= g_stop_test)
-        g_stop_test = -1.0;
     g_active = on;
     // A held texel hash (set after a game frame's first present, cleared at the next one) must not
     // outlive interpolation: left set when a level at > 60 FPS ends, every later frame reused the
@@ -3701,11 +3696,6 @@ void promote(bool newest = true) {
 // Present of a game frame: the recorded frame waits for its time (its retrace + g_lat_ms: the
 // latest a frame has arrived lately, so nearly all are in time), then is shown on a tick.
 void frame_complete() {
-    if (g_stop_test >= 0.0 && std::chrono::duration<double>(Clock::now() - g_stop_t0).count() >= g_stop_test) {
-        g_rec->n = 0;
-        g_rec->ns = 0;
-        return;
-    }
     take_camera(*g_rec);
     const Clock::time_point now = Clock::now();
     pace_guard(now);

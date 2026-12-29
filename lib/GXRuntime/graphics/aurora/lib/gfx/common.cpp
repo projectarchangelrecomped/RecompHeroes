@@ -1697,15 +1697,6 @@ bool g_deepFrameQueue = false;
 static std::optional<size_t> acquire_frame_slot() {
   ZoneScopedN("Acquire frame slot");
   const auto waitStart = PresentClock::now();
-  // Tests: SH_GPU_STALL=<s>, from then on no slot comes back until the device is made again.
-  static double s_stall = std::getenv("SH_GPU_STALL") != nullptr ? std::atof(std::getenv("SH_GPU_STALL")) : -1.0;
-  static const auto s_t0 = waitStart;
-  while (s_stall >= 0.0 && std::chrono::duration<double>(waitStart - s_t0).count() > s_stall) {
-    if (!wait_for_slot_progress(g_frameSlots, SIZE_MAX, std::chrono::microseconds{100}, waitStart)) {
-      s_stall = -1.0;
-      return std::nullopt;
-    }
-  }
   while (true) {
     if (!g_deepFrameQueue && g_frameSlots.free_count() < FrameSlotCount - 1) {
       if (!wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::microseconds{100}, waitStart)) {

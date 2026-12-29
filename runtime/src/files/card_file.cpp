@@ -36,22 +36,6 @@ std::mutex& g_file = *new std::mutex;
 std::atomic<uint64_t> g_saved_version{0};
 std::atomic<uint32_t> g_failures{0};
 
-// Tests. SH_CARD_CUT=<n>: the process ends at the n-th step of writing a file, as in a power cut.
-// SH_CARD_SLOW_MS=<ms>: a disk that takes that long to start.
-void DiskStep() {
-    static const int s_cut = std::getenv("SH_CARD_CUT") ? std::atoi(std::getenv("SH_CARD_CUT")) : 0;
-    static std::atomic<int> s_steps{0};
-    if (s_cut != 0 && ++s_steps == s_cut) {
-        Log("tarjeta: prueba, corte en el paso %d", s_cut);
-        plat::ExitNow(9);
-    }
-}
-void DiskWakesUp() {
-    static const char* const s_slow = std::getenv("SH_CARD_SLOW_MS");
-    if (s_slow != nullptr)
-        std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(s_slow)));
-}
-
 bool IsThere(const fs::path& path) {
     std::error_code ec;
     return fs::symlink_status(path, ec).type() != fs::file_type::not_found;
@@ -95,11 +79,9 @@ bool WriteTemporary(const fs::path& temporary, const std::vector<uint8_t>& conte
     FILE* f = plat::Fopen(temporary, "wb");
     if (f == nullptr)
         return false;
-    DiskStep();
     bool ok = std::fwrite(contents.data(), 1, contents.size(), f) == contents.size();
     ok = plat::SyncFile(f) && ok;
     ok = std::fclose(f) == 0 && ok;
-    DiskStep();
     if (!ok)
         fs::remove(temporary, ec);
     return ok;
@@ -185,7 +167,6 @@ bool SaveNow(const std::vector<uint8_t>& card) {
         fs::remove(temporary, ec);
         return false;
     }
-    DiskStep();
     g_known = card;
     return true;
 }
@@ -226,7 +207,6 @@ struct Writer {
 Writer& g_writer = *new Writer;
 
 bool Do(const Job& job) {
-    DiskWakesUp();
     std::lock_guard lock(g_file);
     if (!job.card)
         return RehearseNow();
@@ -333,10 +313,8 @@ bool ReplaceWholeFile(const fs::path& path, const std::vector<uint8_t>& contents
     const fs::path temporary = TemporaryName(path);
     if (!WriteTemporary(temporary, contents))
         return false;
-    if (plat::MoveOver(temporary, path)) {
-        DiskStep();
+    if (plat::MoveOver(temporary, path))
         return true;
-    }
     std::error_code ec;
     fs::remove(temporary, ec);
     return false;
