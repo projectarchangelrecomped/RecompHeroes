@@ -461,9 +461,9 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
 }
 
 // The game runs one world tick per frame (two in split screen at 30 FPS), so it went in slow motion when a frame took
-// more refreshes than that. Here, once the frame's own ticks are done, the ticks owed (refreshes x ticks per refresh - ticks run) run too:
-// fn_8001AB48 reads the count again after fn_800215A8 and ticks while it is above 0. More than 5 refreshes in one
-// frame (a load, a hitch): nothing caught up.
+// more refreshes than that. Here, once the frame's own ticks are done, the ticks owed (refreshes x ticks per refresh -
+// ticks run) run too: fn_8001AB48 reads the count again after fn_800215A8 and ticks while it is above 0. More than 5
+// refreshes in one frame (a load, a hitch): nothing caught up.
 // Notas: docs/notas_codigo.md#hle-steady-speed
 static void SteadySpeedTick(game::Action action) {
     constexpr uint32_t kMostRefreshes = 5u;
@@ -494,8 +494,6 @@ static void SteadySpeedTick(game::Action action) {
     }
 }
 
-// fn_800215A8 ends each world tick in fn_8001AB48, the loop that runs the frame's ticks (what else it does is not
-// known). The count of ticks left is one less by then: changed here, the frame runs more or fewer.
 // Tests: SH_TICK_LOG=1 logs the world ticks (one per call) and the frames of each second. The ticks stay at 60 on any PC.
 static void LogSpeed(const char* players) {
     using clock = std::chrono::steady_clock;
@@ -513,6 +511,8 @@ static void LogSpeed(const char* players) {
     s_start = clock::now(), s_ticks = 0, s_frames = sh::g_frames_drawn;
 }
 
+// fn_800215A8 ends each world tick in fn_8001AB48, the loop that runs the frame's ticks (what else it does is not
+// known). The count of ticks left is one less by then: changed here, the frame runs more or fewer.
 void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     constexpr uint32_t kTickLoop = 0x8001AE9Cu;  // return address there
     if (ctx.lr != kTickLoop)
