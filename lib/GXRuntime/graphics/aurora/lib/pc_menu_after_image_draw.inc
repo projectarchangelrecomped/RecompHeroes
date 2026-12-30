@@ -18,8 +18,6 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
     character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
   if (g_afterImages >= kLookPage && g_afterImages < kFirstTeam)
     type = look_type();
-  else if (page.opts[g_row].lo == kAfterImagesButton + kLookPage)
-    type = page.opts[g_row].hi;
   for (int i = 0; i <= g_row; ++i)  // the one of the row
     move += page.opts[i].kind == Kind::Move;
   const ImVec2 size(L.pic1.x - L.pic0.x, L.pic1.y - L.pic0.y);

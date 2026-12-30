@@ -292,7 +292,7 @@
 {"Mover con el ratón", "Move with the mouse", "Mit der Maus bewegen", "Se déplacer à la souris", "Muovi con il mouse"},
 // After-image (pc_menu_after_image.inc; the names of the moves, runtime afterimage_moves.cpp and
 // afterimages_by_character.cpp).
-{"Brillo, color, cantidad y separación de este tipo. El otro tipo tiene los suyos.", "Glow, colour, amount and spacing of this type. The other type has its own.", "Leuchten, Farbe, Menge und Abstand dieser Art. Die andere Art hat ihre eigenen.", "Lueur, couleur, quantité et écart de ce type. L'autre type a les siens.", "Bagliore, colore, quantità e distanza di questo tipo. L'altro tipo ha i suoi."},
+{"Brillo, color, cantidad y separación de cada tipo.", "Glow, colour, amount and spacing of each type.", "Leuchten, Farbe, Menge und Abstand jeder Art.", "Lueur, couleur, quantité et écart de chaque type.", "Bagliore, colore, quantità e distanza di ogni tipo."},
 {"Del personaje", "Character's own", "Je nach Figur", "Du personnage", "Del personaggio"},
 {"Del personaje: cada uno, el de su bola de salto. Propio: el que elijas, para todos.", "Character's own: each one uses the colour of its jump ball. Custom: the one you pick, for everybody.", "Je nach Figur: jede in der Farbe ihrer Sprungkugel. Eigene: die gewählte Farbe, für alle.", "Du personnage : chacun a celle de sa boule de saut. Personnalisée : celle que vous choisissez, pour tous.", "Del personaggio: ognuno ha quello della sua palla di salto. Personalizzato: quello che scegli, per tutti."},
 {"Elegir color", "Pick a colour", "Farbe wählen", "Choisir la couleur", "Scegli il colore"},
@@ -320,8 +320,7 @@
 {"Dinámica: las siluetas van detrás del personaje. Estática: cada una se queda donde se dejó y se desvanece.", "Follow: the silhouettes trail behind the character. Static: each one stays where it was left and fades out.", "Dynamisch: Die Silhouetten ziehen hinter der Figur her. Fest: Jede bleibt an ihrer Stelle und verblasst.", "Dynamique : les silhouettes suivent le personnage. Statique : chacune reste à sa place et s'estompe.", "Dinamica: le sagome seguono il personaggio. Statica: ognuna resta dov'è e svanisce."},
 {"Brillo", "Glow", "Leuchten", "Lueur", "Bagliore"},
 {"Sí: las siluetas brillan como la bola del salto. No: color plano y transparente.", "On: the silhouettes glow like the jump ball. Off: a flat, see-through colour.", "Ein: Die Silhouetten leuchten wie die Sprungkugel. Aus: flache, durchscheinende Farbe.", "Oui : les silhouettes brillent comme la boule de saut. Non : couleur unie et transparente.", "Sì: le sagome brillano come la palla di salto. No: colore piatto e trasparente."},
-{"Configurar Dinámica", "Configure Follow", "„Dynamisch“ einstellen", "Régler Dynamique", "Configura Dinamica"},
-{"Configurar Estática", "Configure Static", "„Fest“ einstellen", "Régler Statique", "Configura Statica"},
+{"Config. Avanzada", "Advanced Config.", "Erweiterte Konfig.", "Config. avancée", "Config. avanzata"},
 {"Qué movimientos de cada personaje dejan siluetas.", "Which moves of each character leave silhouettes.", "Welche Bewegungen jeder Figur Silhouetten hinterlassen.", "Les mouvements de chaque personnage qui laissent des silhouettes.", "Quali mosse di ogni personaggio lasciano sagome."},
 {"Como arriba", "Same as Top", "Wie oben", "Comme en haut", "Come sopra"},
 {"Activa", "Active", "Aktiv", "Active", "Attiva"},

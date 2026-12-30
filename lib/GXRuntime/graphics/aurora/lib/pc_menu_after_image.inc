@@ -56,14 +56,12 @@ void add_move(std::vector<Opt>& rows, const AuroraAfterImageMove& move) {
 }
 
 std::vector<Opt> after_image_rows(const AuroraAfterImages& a) {
-  const char* own = T("Brillo, color, cantidad y separación de este tipo. El otro tipo tiene los suyos.");
   std::vector<Opt> rows = {
       {T("After-image"), T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas."), Kind::Toggle,
        [on = a.on] { return int(*on); }, [on = a.on](int v) { *on = v != 0; }, {T("No"), T("Sí")}, 0, 0, 1},
       choice(a.type, T("Tipo"), T("Dinámica: las siluetas van detrás del personaje. Estática: cada una se queda donde se dejó y se desvanece."),
              {T(kTypes[0]), T(kTypes[1])}),
-      opens_after_images(T("Configurar Dinámica"), own, kLookPage, 0),
-      opens_after_images(T("Configurar Estática"), own, kLookPage, 1),
+      opens_after_images(T("Config. Avanzada"), T("Brillo, color, cantidad y separación de cada tipo."), kLookPage, *a.type),
   };
   for (int i = 0; i < a.move_count; ++i)
     add_move(rows, a.move(i));
