@@ -140,21 +140,28 @@ struct AfterImageLook {
 struct AfterImageSettings {
     struct Move {
         const char* id;  // in the ini
-        int on = 0;
+        int on = 1;
         int type = 0;  // 0 the one of all, 1 follows, 2 stays
     };
-    // Those of the Speed characters, in the order of kMoves (afterimage_moves.cpp).
-    Move moves[5] = {{"ground_trick", 1}, {"light_dash"}, {"homing_attack"}, {"after_homing"}, {"running"}};
-    int running_speed = 50;  // from which running leaves them, percent
-    int type = 1;            // 0 they follow the character, 1 each one stays where it was left
-    int glow = 1;
-    int copies = 4, frames_apart = 4, whole_at = 4, fade_ms = 300;  // as in AfterImageLook
-    int newest[2] = {86, 100}, oldest[2] = {35, 60};                // without and with glow
-    int own_colour = 0, rgb[3] = {0, 170, 255};
+    struct Look {  // as in AfterImageLook
+        int glow = 1;
+        int copies = 4, frames_apart = 1, whole_at = 0, fade_ms = 200;
+        int newest[2] = {86, 100}, oldest[2] = {35, 10};  // without and with glow
+        int own_colour = 0, rgb[3] = {255, 189, 0};
 
-    AfterImageLook look(bool glows) const {
-        return {glows, copies, frames_apart, newest[glows], oldest[glows], whole_at, fade_ms, own_colour, {rgb[0], rgb[1], rgb[2]}};
-    }
+        AfterImageLook with(bool glows) const {
+            return {glows, copies, frames_apart, newest[glows], oldest[glows], whole_at, fade_ms, own_colour, {rgb[0], rgb[1], rgb[2]}};
+        }
+        AfterImageLook chosen() const { return with(glow != 0); }
+    };
+    bool on = false;
+    int type = 1;   // 0 they follow the character, 1 each one stays where it was left
+    Look looks[2];  // of each type
+    // Those of the Speed characters, in the order of kMoves (afterimage_moves.cpp).
+    Move moves[5] = {{"ground_trick"}, {"light_dash"}, {"homing_attack"}, {"after_homing", 1, 1}, {"running", 1, 1}};
+    int running_speed = 85;  // from which running leaves them, percent
+
+    bool stays(int type_of_move) const { return (type_of_move == 0 ? type : type_of_move - 1) != 0; }
 };
 // afterimages.cpp: `who`, any of the twelve characters, leaves see-through copies of itself behind. They follow it, or
 // each one `stays` where it was left. To be called in every game frame while they are wanted; then they go out by
@@ -164,7 +171,7 @@ extern uint32_t g_afterimage;  // the copy being drawn, from 1; 0: none
 // afterimage_viewer.cpp: the character of the After-image pages, in the frame that is about to be shown, where the menu
 // leaves room for it.
 void AfterImageViewerFrame(PPCContext& ctx, uint8_t* base);
-int AfterImageView(int character, int move, float left, float top, float right, float bottom, float shape);
+int AfterImageView(int character, int move, int type, float left, float top, float right, float bottom, float shape);
 void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset and jump_tricks
 bool InJumpTrick(game::Character who);  // moveset.cpp: in one of the tricks of jump_tricks
 // afterimage_moves.cpp: the after-images chosen in Others > Modifiers.

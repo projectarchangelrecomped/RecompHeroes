@@ -211,8 +211,9 @@ const char kDefaultIni[] =
     "uncapped_combo = false\n"
     "; jump_tricks: un salto desde el ataque en el suelo del boton de accion hace una acrobacia al azar\n"
     "jump_tricks = false\n"
-    "; after_image_*: siluetas que dejan Sonic, Shadow, Amy y Espio en cada movimiento. _type: follow (siguen al\n"
-    ";     personaje), static (se quedan donde se dejan) o same (lo que diga after_image_type). Estan al final del archivo\n"
+    "; after_image: siluetas que dejan Sonic, Shadow, Amy y Espio. Al final del archivo, after_image_<movimiento>_type: follow\n"
+    ";     (siguen al personaje), static (se quedan donde se dejan) o same (lo que diga after_image_type), y como es cada tipo\n"
+    "after_image = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
     "pal60_speed = false\n"
     "; steady_speed: 1 jugador por debajo de 60 FPS sin camara lenta (la logica recupera los fotogramas perdidos)\n"
@@ -269,24 +270,33 @@ constexpr std::string_view kTeamBlastAudio[] = {"blast", "both", "stage"};  // i
 constexpr std::string_view kAfterImageType[] = {"follow", "static"};
 constexpr std::string_view kAfterImageMoveType[] = {"same", "follow", "static"};
 struct Number {
-    const char* key;
+    std::string key;
     int* value;
     int least, most;
 };
-std::array<Number, 13> AfterImageNumbers(AfterImageSettings& a) {
-    return {{{"after_image_silhouettes", &a.copies, 1, 15},
-             {"after_image_frames_apart", &a.frames_apart, 1, 30},
-             {"after_image_fade_ms", &a.fade_ms, 50, 3000},
-             {"after_image_whole_at", &a.whole_at, 0, 20},
-             {"after_image_opacity", &a.newest[0], 0, 100},
-             {"after_image_opacity_last", &a.oldest[0], 0, 100},
-             {"after_image_brightness", &a.newest[1], 0, 100},
-             {"after_image_brightness_last", &a.oldest[1], 0, 100},
-             {"after_image_own_colour", &a.own_colour, 0, 1},
-             {"after_image_red", &a.rgb[0], 0, 255},
-             {"after_image_green", &a.rgb[1], 0, 255},
-             {"after_image_blue", &a.rgb[2], 0, 255},
-             {"after_image_running_speed", &a.running_speed, 0, 100}}};
+std::vector<Number> AfterImageNumbers(AfterImageSettings& a) {
+    std::vector<Number> all = {{"after_image_running_speed", &a.running_speed, 0, 100}};
+    for (int type = 0; type < 2; ++type) {
+        const std::string of = "after_image_" + std::string(kAfterImageType[type]) + "_";
+        AfterImageSettings::Look& look = a.looks[type];
+        const Number both[] = {{of + "glow", &look.glow, 0, 1},
+                               {of + "frames_apart", &look.frames_apart, 1, 30},
+                               {of + "whole_at", &look.whole_at, 0, 20},
+                               {of + "opacity", &look.newest[0], 0, 100},
+                               {of + "brightness", &look.newest[1], 0, 100},
+                               {of + "own_colour", &look.own_colour, 0, 1},
+                               {of + "red", &look.rgb[0], 0, 255},
+                               {of + "green", &look.rgb[1], 0, 255},
+                               {of + "blue", &look.rgb[2], 0, 255}};
+        all.insert(all.end(), std::begin(both), std::end(both));
+        if (type == 0) {
+            all.push_back({of + "silhouettes", &look.copies, 1, 15});
+            all.push_back({of + "opacity_last", &look.oldest[0], 0, 100});
+            all.push_back({of + "brightness_last", &look.oldest[1], 0, 100});
+        } else
+            all.push_back({of + "fade_ms", &look.fade_ms, 50, 3000});
+    }
+    return all;
 }
 constexpr std::string_view kButtonStyles[] = {"auto", "gamecube", "xbox", "playstation", "switch"};
 constexpr std::string_view kMouseModes[] = {"off", "buttons", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
@@ -523,8 +533,8 @@ void SettingsLoad(const std::filesystem::path& path) {
     AfterImageSettings& after = s.after_image;
     if (auto it = kv.find("after_image_type"); it != kv.end())
         after.type = ChoiceOrFirst(kAfterImageType, it->second);
-    if (auto it = kv.find("after_image_glow"); it != kv.end())
-        after.glow = ParseBool(it->second);
+    if (auto it = kv.find("after_image"); it != kv.end())
+        after.on = ParseBool(it->second);
     for (const Number& number : AfterImageNumbers(after))
         if (auto it = kv.find(number.key); it != kv.end())
             *number.value = std::clamp(std::atoi(it->second.c_str()), number.least, number.most);
@@ -741,7 +751,7 @@ void SettingsSave() {
     };
     AfterImageSettings after = s.after_image;
     values["after_image_type"] = kAfterImageType[after.type != 0];
-    values["after_image_glow"] = after.glow ? "true" : "false";
+    values["after_image"] = after.on ? "true" : "false";
     for (const Number& number : AfterImageNumbers(after))
         values[number.key] = std::to_string(*number.value);
     for (const AfterImageSettings::Move& move : after.moves) {

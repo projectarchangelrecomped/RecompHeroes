@@ -85,11 +85,7 @@ struct MoveOfCharacter {
     uint16_t characters;
     bool (*now)(Character who);
     const char* name;  // in the menu
-    struct {
-        uint16_t animation;
-        float forward, up;  // units a frame
-        bool falls = false;
-    } act;              // in the view of the menu
+    Acting acting;
     const char* about = nullptr;      // null: nothing of its own to say
     bool by_speed = false;            // it has a minimum speed
 };
@@ -161,9 +157,10 @@ uint32_t MoveOf(uint32_t character, int nth) {
     return move;
 }
 
-bool Stays(const Choice& c) { return (c.type == 0 ? g_settings.after_image.type : c.type - 1) != 0; }
+bool Stays(const Choice& c) { return g_settings.after_image.stays(c.type); }
 AfterImageLook LookOf(const Choice& c) {
-    return g_settings.after_image.look((c.glow == 0 ? g_settings.after_image.glow : c.glow - 1) != 0);
+    const AfterImageSettings::Look& look = g_settings.after_image.looks[Stays(c)];
+    return c.glow == 0 ? look.chosen() : look.with(c.glow == 2);
 }
 }  // namespace
 
@@ -239,10 +236,8 @@ AuroraAfterImageMove afterimages::MenuMoveOf(int character, int nth) {
 }
 
 afterimages::Act afterimages::ActOf(uint32_t character, int nth) {
-    if (nth < 0)
-        return Running();
     const uint32_t i = MoveOf(character, nth);
     const Choice& c = g_choices[character].moves[i];
-    return {kMoves[i].act.animation, kMoves[i].act.forward, kMoves[i].act.up, kMoves[i].act.falls, c.on != 0, Stays(c), LookOf(c)};
+    return {kMoves[i].acting, c.on != 0, Stays(c), LookOf(c)};
 }
 }  // namespace sh

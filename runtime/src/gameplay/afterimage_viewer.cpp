@@ -186,7 +186,7 @@ void Measure(Clip& clip, Skeleton skeleton) {
 
 constexpr int kNobody = -2, kAnyone = -1;  // instead of a character; anyone: the first Speed one of the stage
 struct Request {
-    int character = kNobody, move = 0;
+    int character = kNobody, move = 0, type = 0;
     std::array<float, 4> window{};  // left, top, right and bottom, as parts of the picture
     float shape = 1.0f;             // how many times as wide as high it is on screen
 };
@@ -484,10 +484,10 @@ bool Show(PPCContext& ctx, uint8_t* base, const Request& request) {
     const game::Character who = CharacterOfStage(request.character);
     if (who.address == 0u || !IsGuestRam(game::camera_task().address))
         return false;
+    Act act = request.move < 0 ? Running(request.type) : ActOf(request.move);
 #ifdef SH_DEBUG_TOOLS
-    Act act = ActOf(who.id(), request.move);
-#else
-    Act act = Running();
+    if (request.character != kAnyone)
+        act = ActOf(who.id(), request.move);
 #endif
     act.look = WithinLimits(act.look);
     const std::vector<Part> parts = PartsOf(who, act.animation);
@@ -590,10 +590,11 @@ void AfterImageViewerFrame(PPCContext& ctx, uint8_t* base) {
     }
 }
 
-int AfterImageView(int character, int move, float left, float top, float right, float bottom, float shape) {
+int AfterImageView(int character, int move, int type, float left, float top, float right, float bottom, float shape) {
     std::lock_guard lock(g_lock);
     g_request.character = character;
     g_request.move = move;
+    g_request.type = type;
     g_request.window = {left, top, right, bottom};
     g_request.shape = shape;
     return g_shown != 0;

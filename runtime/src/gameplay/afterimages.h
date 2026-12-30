@@ -163,19 +163,22 @@ bool DoesATrick(game::Character who);   // in the air: one of the three of the S
 bool RunsAtLeast(game::Character who, int percent);  // of its top speed
 bool AfterHoming(game::Character who);  // in the air since a Homing Attack that hit
 
-struct Act {
+struct Acting {
     uint16_t animation = 0;            // by its place in the list of the character
     float forward = 0.0f, up = 0.0f;  // units a frame
     bool falls = false;                // and comes down after going up
+};
+struct Act : Acting {
     bool leaves = true;  // after-images
     bool stays = false;
     AfterImageLook look;
 };
-Act Running();  // with what is chosen for all of them
+Act Running(int type);  // with the after-images of a type: 0 follows, 1 stays
+Act ActOf(int move);     // one of those of the four Speed characters at once, by its place in the menu
 
 // ---- debugHeroes only ----
 bool ByCharacter(game::Character who);  // leaves the after-images chosen for that character alone; false: none now
 int MoveCountOf(int character);         // for the menu
 AuroraAfterImageMove MenuMoveOf(int character, int nth);
-Act ActOf(uint32_t character, int move);  // `move`: its place among the ones of that character; -1: Running
+Act ActOf(uint32_t character, int move);  // `move`: its place among the ones of that character
 }  // namespace sh::afterimages

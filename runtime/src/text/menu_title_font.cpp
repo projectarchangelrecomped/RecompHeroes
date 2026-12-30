@@ -729,6 +729,13 @@ void Complete(Alphabet& A) {
         if (MakeY(A, y))
             A.g['y'] = std::move(y), A.made += " y(u stems + g under its counter)";
     }
+    if (const auto p = A.g.find('p'); !A.g.count('q') && p != A.g.end()) {  // the p in a mirror
+        Glyph q = p->second;
+        for (int y = 0; y < q.h; ++y)
+            std::reverse(q.px.begin() + y * q.w, q.px.begin() + (y + 1) * q.w);
+        q.fx0 = q.w - 1 - p->second.fx1, q.fx1 = q.w - 1 - p->second.fx0;
+        A.g['q'] = std::move(q), A.made += " q(p mirrored)";
+    }
     if (const auto v = A.g.find('v'); !A.g.count('w') && v != A.g.end()) {  // two v that share the stroke in the middle
         constexpr int kStroke = 5;
         const int next = v->second.fx1 - v->second.fx0 + 1 - kStroke;

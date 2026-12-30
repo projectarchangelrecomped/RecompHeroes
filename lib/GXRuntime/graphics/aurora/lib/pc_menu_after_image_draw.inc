@@ -13,14 +13,17 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   v.wanted = true;
   const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
   v.a = pixel(L.view0), v.b = pixel(L.view1);
-  int character = -1, move = -1;  // the Speed one of the stage, running
-  if (g_afterImages >= kFirstTeam) {
+  int character = -1, move = -1, type = *m.after_images->type;  // the Speed one of the stage, running
+  if (g_afterImages >= kFirstTeam)
     character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
-    for (int i = 0; i <= g_row; ++i)
-      move += page.opts[i].kind == Kind::Move;
-  }
+  if (g_afterImages >= kLookPage && g_afterImages < kFirstTeam)
+    type = look_type();
+  else if (page.opts[g_row].lo == kAfterImagesButton + kLookPage)
+    type = page.opts[g_row].hi;
+  for (int i = 0; i <= g_row; ++i)  // the one of the row
+    move += page.opts[i].kind == Kind::Move;
   const ImVec2 size(L.pic1.x - L.pic0.x, L.pic1.y - L.pic0.y);
-  v.shown = m.after_images->view(character, move, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
+  v.shown = m.after_images->view(character, move, type, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
                                  (v.b.x - L.pic0.x) / size.x, (v.b.y - L.pic0.y) / size.y,
                                  (v.b.x - v.a.x) / (v.b.y - v.a.y)) != 0;
   return v;
@@ -51,7 +54,7 @@ public:
   enum Part { kSquare, kHue, kStrength, kParts, kNone };
 
   // The arrows of the controller or the keyboard move the part of the open tab: slowly at first, to be exact.
-  bool keys(const AuroraAfterImages& a, Part part, float dt) {
+  bool keys(const AuroraAfterImageLook& a, Part part, float dt) {
     const float x = float(down({ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow, ImGuiKey_D})) -
                     float(down({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}));
     const float y = float(down({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S})) -
@@ -67,7 +70,7 @@ public:
   }
 
   // Draws it, and moves what the mouse holds; `held`: that part, or kNone.
-  Part draw(ImDrawList* dl, const Layout& L, const AuroraAfterImages& a, Part open, float alpha, ImVec2 mouse, bool click) {
+  Part draw(ImDrawList* dl, const Layout& L, const AuroraAfterImageLook& a, Part open, float alpha, ImVec2 mouse, bool click) {
     const float s = L.s;
     const auto P = [&](float x, float y) { return ImVec2(L.o.x + x * s, L.o.y + y * s); };
     const float x0 = L.nameX, x1 = L.sbX1;
@@ -130,10 +133,10 @@ public:
   }
 
 private:
-  static int& strength(const AuroraAfterImages& a) { return a.newest[*a.glow != 0]; }
+  static int& strength(const AuroraAfterImageLook& a) { return a.newest[*a.glow != 0]; }
 
   // From the settings, unless they are what it wrote: a grey has no hue, nor a black any saturation, and they would be lost.
-  void read(const AuroraAfterImages& a) {
+  void read(const AuroraAfterImageLook& a) {
     if (!std::equal(rgb_, rgb_ + 3, a.rgb)) {
       ImGui::ColorConvertRGBtoHSV(a.rgb[0] / 255.f, a.rgb[1] / 255.f, a.rgb[2] / 255.f, hue_, saturation_, value_);
       std::copy(a.rgb, a.rgb + 3, rgb_);
@@ -144,7 +147,7 @@ private:
   ImVec2 place(Part part) const {  // of its handle, 0 to 1
     return part == kSquare ? ImVec2(saturation_, 1.f - value_) : ImVec2(part == kHue ? hue_ : strength_, 0.f);
   }
-  void set(const AuroraAfterImages& a, Part part, ImVec2 at) {
+  void set(const AuroraAfterImageLook& a, Part part, ImVec2 at) {
     if (part == kStrength) {
       strength_ = at.x;
       strength(a) = int(at.x * 100.f + 0.5f);

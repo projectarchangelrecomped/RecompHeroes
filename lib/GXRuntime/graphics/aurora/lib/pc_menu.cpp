@@ -48,7 +48,7 @@ bool g_open = false;
 int g_cat = 0, g_row = 0;
 int g_otherSub = -1;  // Otros: the section open (-1 the list)
 // The page of After-image that is open, in Otros > Modificadores.
-constexpr int kNoAfterImages = 0, kAfterImages = 1, kLookPage = 2, kColourPage = 3, kFirstTeam = 4;
+constexpr int kNoAfterImages = 0, kAfterImages = 1, kLookPage = 2, kColourPage = 3, kFirstTeam = 5;  // a colour page for each type
 int g_afterImages = kNoAfterImages;
 int g_moveCell = 0;  // Kind::Move: the cell selected
 constexpr int kOtherSectionButton = 10, kAfterImagesButton = 20;  // Opt::lo of the buttons that open them
@@ -127,7 +127,9 @@ const char* action_name(int i);
 #include "pc_menu_after_image.inc"
 
 std::vector<Category> build(const AuroraRecompMenu& m) {
-  if (g_afterImages == kColourPage)
+  if (g_afterImages == kLookPage)
+    return look_tabs(*m.after_images);
+  if (g_afterImages >= kColourPage && g_afterImages < kFirstTeam)
     return colour_tabs();
   if (g_afterImages >= kFirstTeam)
     return team_tabs(*m.after_images, g_afterImages - kFirstTeam);
@@ -576,8 +578,6 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     if (g_otherSub >= 0 && g_otherSub < kSecs && !secs[g_otherSub].opts->empty()) {
       if (g_afterImages == kAfterImages)
         nit.opts = after_image_rows(*m.after_images);
-      else if (g_afterImages != kNoAfterImages)
-        nit.opts = look_rows(*m.after_images);
       else
         nit.opts = std::move(*secs[g_otherSub].opts);
     } else {
@@ -1892,7 +1892,7 @@ void draw(const AuroraRecompMenu* mp) {
   auto show_page = [&](const Page& p) {
     g_otherSub = p.otherSub;
     g_afterImages = p.afterImages;
-    if (g_catTarget != p.cat || g_afterImages >= kColourPage) {  // other tabs
+    if (g_catTarget != p.cat || g_afterImages >= kLookPage) {  // other tabs
       g_catTarget = p.cat;
       g_catFrom = g_catPos = static_cast<float>(p.cat);
     }
@@ -1913,7 +1913,7 @@ void draw(const AuroraRecompMenu* mp) {
       g_backTo.push_back({g_otherSub, g_afterImages, g_catTarget, g_row});
       const int page = o.lo - kAfterImagesButton;
       show_page({page < 0 ? o.lo - kOtherSectionButton : g_otherSub, std::max(page, kNoAfterImages),
-                 page >= kColourPage ? 0 : g_catTarget, 0});
+                 page >= kLookPage ? o.hi : g_catTarget, 0});
       snd(2);
       return;
     }
@@ -1967,7 +1967,7 @@ void draw(const AuroraRecompMenu* mp) {
     snd(1);
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
-    if (g_afterImages < kColourPage) {  // else the tabs are its own
+    if (g_afterImages < kLookPage) {  // else the tabs are its own
       g_otherSub = -1;
       g_afterImages = kNoAfterImages;
       g_backTo.clear();
@@ -2026,7 +2026,7 @@ void draw(const AuroraRecompMenu* mp) {
     } else {
       Category& c = cats[g_cat];
       if (c.opts[0].kind == Kind::Colour)
-        changed |= g_picker.keys(*m.after_images, ColourPicker::Part(g_cat), dt);
+        changed |= g_picker.keys(m.after_images->looks[look_type()], ColourPicker::Part(g_cat), dt);
       const int n = static_cast<int>(c.opts.size());
       const int rowBefore = g_row;
       if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
@@ -2326,7 +2326,7 @@ void draw(const AuroraRecompMenu* mp) {
   else if (pv_open())
     pv_body(dl, L, cur.opts[g_row], now, cA, click);
   else if (cur.opts[0].kind == Kind::Colour) {
-    if (const auto held = g_picker.draw(dl, L, *m.after_images, ColourPicker::Part(g_cat), cA, mouse, clickMenu);
+    if (const auto held = g_picker.draw(dl, L, m.after_images->looks[look_type()], ColourPicker::Part(g_cat), cA, mouse, clickMenu);
         held != ColourPicker::kNone) {
       changed = true;
       g_catTarget = held;
@@ -2485,6 +2485,7 @@ void draw(const AuroraRecompMenu* mp) {
         const auto [first, last] = move_cell(L, opt, 0);
         name_of(opt, (first - L.nameX - 20.f) * s, cy, a, sel);
         const bool on = opt.cells[0].get() != 0;
+        const int type_chosen = opt.cells[1].get(), type = type_chosen == 0 ? *m.after_images->type : type_chosen - 1;
         for (int cell = 0; cell < static_cast<int>(opt.cells.size()); ++cell) {
           const Opt& value = opt.cells[cell];
           const auto [x0, x1] = move_cell(L, opt, cell);
@@ -2492,8 +2493,8 @@ void draw(const AuroraRecompMenu* mp) {
           const bool here = sel && g_moveCell == cell;
           // "As above" also says, smaller, what that is now.
           const bool above = cell > 0 && value.get() == 0;
-          const std::string now_is = !above ? "" : cell == 1 ? T(*m.after_images->type != 0 ? "Estática" : "Sigue")
-                                                             : T(*m.after_images->glow != 0 ? "Sí" : "No");
+          const std::string now_is = !above ? "" : cell == 1 ? T(kTypes[type])
+                                                             : T(*m.after_images->looks[type].glow != 0 ? "Sí" : "No");
           const std::string lines[] = {value_text(value), now_is};
           const float shown = a * (on || here ? 1.f : 0.6f);
           for (int line = 0; line < (above ? 2 : 1); ++line) {

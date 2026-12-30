@@ -14,22 +14,27 @@ extern "C" struct AuroraAfterImageMove {
   int* glow;       // the same, 1 no, 2 yes; null: always as at the top
   int* min_speed;  // null: it does not depend on the speed
 };
-extern "C" struct AuroraAfterImages {
-  int* type;  // 0 follows, 1 stays
+extern "C" struct AuroraAfterImageLook {
   int* glow;  // 0 no, 1 yes
   int *copies, *frames_apart, *whole_at, *fade_ms;
   int *newest, *oldest;  // two each: opacity without glow, brightness with it, percent
   int* own_colour;       // 0 that of each character, 1 rgb
   int* rgb;              // three, 0 to 255
+};
+extern "C" struct AuroraAfterImages {
+  bool* on;
+  int* type;                      // 0 follows, 1 stays
+  AuroraAfterImageLook looks[2];  // of each type
   int move_count;                 // those of the Speed characters, for the four at once
   AuroraAfterImageMove (*move)(int index);
   // debugHeroes; null in the game: the moves of each character, by the game's own number.
   int (*count_of)(int character);
   AuroraAfterImageMove (*move_of)(int character, int index);
-  // The live view: asks for a character (-1: the Speed one of the stage) doing one of its moves (-1: running) in the next
-  // frame of the game, in that part of its picture (0 to 1), `shape` times as wide as high on screen, as it is set.
+  // The live view: asks for a character (-1: the Speed one of the stage) doing one of its moves (-1: running, with the
+  // after-images of `type`) in the next frame of the game, in that part of its picture (0 to 1), `shape` times as wide as
+  // high on screen, as it is set.
   // Whether it is there already: only the characters of the stage can be shown.
-  int (*view)(int character, int index, float left, float top, float right, float bottom, float shape);
+  int (*view)(int character, int index, int type, float left, float top, float right, float bottom, float shape);
 };
 
 // Recomp options bridge (filled by the game runtime; layout shared with runtime/src/core/settings.cpp).
