@@ -239,13 +239,8 @@ AuroraAfterImageMove afterimages::MenuMoveOf(int character, int nth) {
 }
 
 afterimages::Act afterimages::ActOf(uint32_t character, int nth) {
-    Act act;
-    if (nth < 0) {
-        const auto running = std::find_if(std::begin(kMoves), std::end(kMoves), [](const auto& m) { return m.by_speed; });
-        act = {running->act.animation, running->act.forward, running->act.up, false, true, g_settings.after_image.type != 0,
-               g_settings.after_image.look(g_settings.after_image.glow != 0)};
-        return act;
-    }
+    if (nth < 0)
+        return Running();
     const uint32_t i = MoveOf(character, nth);
     const Choice& c = g_choices[character].moves[i];
     return {kMoves[i].act.animation, kMoves[i].act.forward, kMoves[i].act.up, kMoves[i].act.falls, c.on != 0, Stays(c), LookOf(c)};

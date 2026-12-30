@@ -311,9 +311,7 @@ static void PublishCamera() {
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
     PublishCamera();  // interp: this frame's camera to the interpolation
-#ifdef SH_DEBUG_TOOLS
     sh::AfterImageViewerFrame(ctx, base);
-#endif
     ++sh::g_frames_drawn;
     sh::NoteGameBeat();
     if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos

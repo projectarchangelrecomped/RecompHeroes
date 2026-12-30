@@ -1,6 +1,6 @@
 // Others > Modifiers > After-image: which moves of the Speed characters leave after-images, the four characters at once.
-// How they are drawn is in afterimages.cpp. debugHeroes adds the moves of each character (afterimages_by_character.cpp)
-// and a live view of them (afterimage_viewer.cpp).
+// How they are drawn is in afterimages.cpp, and the live view of the menu in afterimage_viewer.cpp. debugHeroes adds the
+// moves of each character (afterimages_by_character.cpp).
 #include <iterator>
 
 #include <aurora/recomp_bridge.h>
@@ -52,6 +52,11 @@ bool afterimages::RunsAtLeast(Character who, int percent) {
 }
 bool afterimages::AfterHoming(Character who) { return g_after_homing[who.slot() % game::kMaxCharacters]; }
 
+afterimages::Act afterimages::Running() {
+    const AfterImageSettings& chosen = g_settings.after_image;
+    return {.animation = 0x08, .forward = 6.0f, .stays = chosen.type != 0, .look = chosen.look(chosen.glow != 0)};
+}
+
 void AfterImageMovesFrame() {
     for (uint32_t slot = 0; slot < game::kMaxCharacters; ++slot) {
         const Character who = game::character(slot);
@@ -92,8 +97,8 @@ const AuroraAfterImages* AfterImagesMenu() {
 #ifdef SH_DEBUG_TOOLS
         .count_of = afterimages::MoveCountOf,
         .move_of = afterimages::MenuMoveOf,
-        .view = AfterImageView,
 #endif
+        .view = AfterImageView,
     };
     return &s_menu;
 }

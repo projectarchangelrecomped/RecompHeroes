@@ -1,6 +1,6 @@
 // The live view of the After-image pages and the colour picker. Included by pc_menu.cpp, after Layout.
 
-// ---- The live view, in debugHeroes (runtime afterimage_viewer.cpp) ----
+// ---- The live view (runtime afterimage_viewer.cpp) ----
 // The game draws the character in that part of its own picture; here only the frame, and what the menu covers.
 struct LiveView {
   bool wanted = false, shown = false;
@@ -13,7 +13,7 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   v.wanted = true;
   const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
   v.a = pixel(L.view0), v.b = pixel(L.view1);
-  int character = -1, move = -1;  // the first of the stage, running
+  int character = -1, move = -1;  // the Speed one of the stage, running
   if (g_afterImages >= kFirstTeam) {
     character = kTeams[g_afterImages - kFirstTeam].characters[g_cat];
     for (int i = 0; i <= g_row; ++i)

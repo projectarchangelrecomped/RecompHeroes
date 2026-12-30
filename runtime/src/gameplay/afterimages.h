@@ -1,5 +1,5 @@
-// What the files of the after-images share: afterimages.cpp and afterimage_moves.cpp, and in debugHeroes
-// afterimages_by_character.cpp and afterimage_viewer.cpp.
+// What the files of the after-images share: afterimages.cpp, afterimage_moves.cpp and afterimage_viewer.cpp, and in
+// debugHeroes afterimages_by_character.cpp.
 #pragma once
 #include <array>
 #include <optional>
@@ -163,11 +163,6 @@ bool DoesATrick(game::Character who);   // in the air: one of the three of the S
 bool RunsAtLeast(game::Character who, int percent);  // of its top speed
 bool AfterHoming(game::Character who);  // in the air since a Homing Attack that hit
 
-// ---- debugHeroes only ----
-bool ByCharacter(game::Character who);  // leaves the after-images chosen for that character alone; false: none now
-int MoveCountOf(int character);         // for the menu
-AuroraAfterImageMove MenuMoveOf(int character, int nth);
-
 struct Act {
     uint16_t animation = 0;            // by its place in the list of the character
     float forward = 0.0f, up = 0.0f;  // units a frame
@@ -176,6 +171,11 @@ struct Act {
     bool stays = false;
     AfterImageLook look;
 };
-Act ActOf(uint32_t character, int move);  // `move`: its place among the ones of that character; -1: running, with
-                                          // what is chosen for all of them
+Act Running();  // with what is chosen for all of them
+
+// ---- debugHeroes only ----
+bool ByCharacter(game::Character who);  // leaves the after-images chosen for that character alone; false: none now
+int MoveCountOf(int character);         // for the menu
+AuroraAfterImageMove MenuMoveOf(int character, int nth);
+Act ActOf(uint32_t character, int move);  // `move`: its place among the ones of that character; -1: Running
 }  // namespace sh::afterimages

@@ -1246,7 +1246,7 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
   Layout L;
   L.four3 = m.aspect != nullptr && *m.aspect == 0;
   L.narrow = L.four3 || ds.x / ds.y < 1.5f;
-  const bool live_view = g_afterImages != kNoAfterImages && m.after_images->view != nullptr;
+  const bool live_view = g_afterImages != kNoAfterImages;
   L.bw = L.narrow ? 1440.f : 1920.f;
   L.s = std::min(ds.x / L.bw, ds.y / 1080.f);
   L.o = ImVec2((ds.x - L.bw * L.s) * 0.5f, (ds.y - 1080.f * L.s) * 0.5f);
@@ -1278,10 +1278,12 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.sbX0 = 1528.f, L.sbX1 = 1580.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
     L.promptR = 1872.f, L.helpY = 931.f, L.backY = 1016.f;
     L.noteW = 1180.f;
-    if (live_view) {  // the live view of the character goes at their right
-      for (float* x : {&L.shL, &L.shR, &L.tabCX, &L.nameX, &L.arrowL, &L.arrowR, &L.valueCX, &L.sliderX0, &L.sliderX1, &L.sbX0,
-                       &L.sbX1})
-        *x -= 270.f;
+    if (live_view) {  // the live view of the character goes at their right; L1 and R1, over the ends of the list
+      L.shL = 122.f, L.shR = 1274.f;
+      L.tabCX = 698.f;
+      L.nameX = 82.f;
+      for (float* x : {&L.arrowL, &L.arrowR, &L.valueCX, &L.sliderX0, &L.sliderX1, &L.sbX0, &L.sbX1})
+        *x -= 232.f;
       L.view0 = ImVec2(1396.f, 251.f), L.view1 = ImVec2(1872.f, 914.f);
     }
   } else {

@@ -23,11 +23,11 @@ extern "C" struct AuroraAfterImages {
   int* rgb;              // three, 0 to 255
   int move_count;                 // those of the Speed characters, for the four at once
   AuroraAfterImageMove (*move)(int index);
-  // debugHeroes; null in the game: the moves of each character, by the game's own number, and a live view.
+  // debugHeroes; null in the game: the moves of each character, by the game's own number.
   int (*count_of)(int character);
   AuroraAfterImageMove (*move_of)(int character, int index);
-  // Asks for a character (-1: the first of the stage) doing one of its moves in the next frame of the game, in that part
-  // of its picture (0 to 1), `shape` times as wide as high on screen, as it is set.
+  // The live view: asks for a character (-1: the Speed one of the stage) doing one of its moves (-1: running) in the next
+  // frame of the game, in that part of its picture (0 to 1), `shape` times as wide as high on screen, as it is set.
   // Whether it is there already: only the characters of the stage can be shown.
   int (*view)(int character, int index, float left, float top, float right, float bottom, float shape);
 };

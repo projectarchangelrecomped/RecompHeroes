@@ -161,7 +161,7 @@ struct AfterImageSettings {
 // themselves.
 void AfterImages(game::Character who, const AfterImageLook& look, bool stays);
 extern uint32_t g_afterimage;  // the copy being drawn, from 1; 0: none
-// afterimage_viewer.cpp (debugHeroes): the character of the After-image pages, in the frame that is about to be shown, where the menu
+// afterimage_viewer.cpp: the character of the After-image pages, in the frame that is about to be shown, where the menu
 // leaves room for it.
 void AfterImageViewerFrame(PPCContext& ctx, uint8_t* base);
 int AfterImageView(int character, int move, float left, float top, float right, float bottom, float shape);
