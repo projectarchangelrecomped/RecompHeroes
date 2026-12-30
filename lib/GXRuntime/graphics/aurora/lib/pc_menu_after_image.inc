@@ -47,6 +47,8 @@ void add_move(std::vector<Opt>& rows, const AuroraAfterImageMove& move) {
   row.cells.push_back(choice(move.type, nullptr, nullptr, {T("Como arriba"), T(kTypes[0]), T(kTypes[1])}));
   if (move.glow != nullptr)
     row.cells.push_back(choice(move.glow, nullptr, nullptr, {T("Como arriba"), T("No"), T("Sí")}));
+  if (rows.empty() || (rows.back().kind != Kind::Move && rows.back().kind != Kind::Slider))  // the first of them
+    rows.push_back({"", "", Kind::Columns, [] { return 0; }, [](int) {}});
   rows.push_back(std::move(row));
   if (move.min_speed != nullptr)
     rows.push_back(slider(move.min_speed, T("Correr: velocidad mínima"), T("Al correr, solo deja siluetas desde esta velocidad. 100% es algo más que su velocidad máxima en llano."), 0,

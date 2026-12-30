@@ -94,7 +94,7 @@ struct Page {
 };
 std::vector<Page> g_backTo;  // those that opened the one on screen, the last one at the end
 
-enum class Kind { Toggle, Choice, Slider, Button, Bind, Move, Colour };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
+enum class Kind { Toggle, Choice, Slider, Button, Bind, Move, Columns, Colour };  // Button: centred label, opens its own panel (lo: 1 / 2 reset the controller / keyboard remap, 10+ an Otros section, -1 none: information); Bind: a Controles action (bind)
 
 struct Opt {
   const char* label;
@@ -109,7 +109,7 @@ struct Opt {
   const char* unit = " %";    // Slider
   ImU32 tint = 0;             // Slider: of its bar; Choice: a sample of it beside the value
   int team = -1;              // Button: the faces of a team beside its label (kTeams)
-  std::vector<Opt> cells;     // Kind::Move: Check, Type, Glow
+  std::vector<Opt> cells;     // Kind::Move: Check, Type, Glow. Their names: a Kind::Columns row above, never selected
 };
 struct Category {
   const char* name;
@@ -2028,9 +2028,13 @@ void draw(const AuroraRecompMenu* mp) {
       const int n = static_cast<int>(c.opts.size());
       const int rowBefore = g_row;
       if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
-        g_row = (g_row + n - 1) % n;
+        do
+          g_row = (g_row + n - 1) % n;
+        while (c.opts[g_row].kind == Kind::Columns);
       if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
-        g_row = (g_row + 1) % n;
+        do
+          g_row = (g_row + 1) % n;
+        while (c.opts[g_row].kind == Kind::Columns);
       g_wheelRows = wheel_rows();
       if (g_row != rowBefore)
         snd(1);
@@ -2133,6 +2137,8 @@ void draw(const AuroraRecompMenu* mp) {
         snd(1);
       g_wheelRows = 0;
     }
+    if (cur.opts[g_row].kind == Kind::Columns)
+      g_mouseRow = ++g_row;
     const float a = 1.f - std::exp(-dt / 0.06f);
     g_scroll += (g_scrollTarget - g_scroll) * a;
     g_selY += (static_cast<float>(g_row) - g_selY) * a;
@@ -2346,17 +2352,6 @@ void draw(const AuroraRecompMenu* mp) {
         text(dl, ImVec2(x, P(0, L.listY0 - 20.f).y - mid_off(kh)), kh, rgba(205, 220, 255, 0.95f * rowsA), names[col]);
       }
     }
-    // The names of the columns of the moves, over the first of them.
-    if (const auto first = std::find_if(cur.opts.begin(), cur.opts.end(), [](const Opt& o) { return o.kind == Kind::Move; });
-        first != cur.opts.end()) {
-      const float k = 1.05f * s, y = L.listY0 - 8.f + L.pitch * (static_cast<float>(first - cur.opts.begin()) - g_scroll);
-      const char* names[] = {T("Activa"), T("Tipo"), T("Brillo")};
-      for (int cell = 0; y > L.listY0 - 24.f && y < listY1 - 20.f && cell < static_cast<int>(first->cells.size()); ++cell) {
-        const auto [x0, x1] = move_cell(L, *first, cell);
-        text(dl, ImVec2(P((x0 + x1) * 0.5f + slide, 0).x - text_w(names[cell], k) * 0.5f, P(0, y).y - mid_off(k)), k,
-             rgba(205, 220, 255, 0.95f * rowsA), names[cell]);
-      }
-    }
     dl->PushClipRect(ca, cb, true);
     // Selection: a light blue translucent bar that breathes, as in the game's pause menu.
     {
@@ -2397,6 +2392,16 @@ void draw(const AuroraRecompMenu* mp) {
       const float a = rowsA * edge;
       if (a <= 0.01f)
         continue;
+      if (opt.kind == Kind::Columns) {
+        const char* names[] = {T("Activa"), T("Tipo"), T("Brillo")};
+        const Opt& move = cur.opts[i + 1];
+        const float k = 1.3f * s, y = P(0, cy + 10.f).y - mid_off(k);  // nearer to its rows than to the one above
+        for (int cell = 0; cell < static_cast<int>(move.cells.size()); ++cell) {
+          const auto [x0, x1] = move_cell(L, move, cell);
+          text(dl, ImVec2(P((x0 + x1) * 0.5f + slide, 0).x - text_w(names[cell], k) * 0.5f, y), k, rgba(205, 220, 255, a), names[cell]);
+        }
+        continue;
+      }
       const bool sel = i == g_row;
       const ImVec2 ra = P(L.nameX - 34.f, top), rb = P(L.sbX0 - 22.f, top + L.pitch);
       if (!g_closing && hover(ra, rb) && mouse.y >= ca.y && mouse.y < cb.y) {
