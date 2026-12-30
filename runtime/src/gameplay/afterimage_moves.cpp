@@ -29,7 +29,7 @@ struct SpeedMove {
     afterimages::Acting acting;
 };
 constexpr SpeedMove kMoves[] = {
-    {InJumpTrick, "Truco desde el suelo", "Los trucos de la opción Trucos desde el suelo.",
+    {InJumpTrick, "Voltereta", "Las acrobacias de la opción Voltereta.",
      {0x5D, 4, 1.66f, true}},
     {[](Character who) { return who.move() == Move::LightDash; }, "Light Speed Dash", "La carrera que sigue una fila de anillos.",
      {0x5A, 10, 0}},

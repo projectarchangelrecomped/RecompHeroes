@@ -1,5 +1,5 @@
 // Others > Modifiers: two options of the Speed characters. Off = the original game.
-// Ground Tricks (jump_tricks): JumpTricksFrame, below.
+// Somersault (jump_tricks): JumpTricksFrame, below.
 // Amy's and Espio's full moveset (full_speed_moveset; issue #25, the Action Replay code "Amy and Espio's Restricted
 // Moveset Unlocked"):
 // - config/recomp.ini [patch] 0 and 1: two instructions switched at run time (g_ppc_patch_on). The

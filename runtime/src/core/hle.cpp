@@ -887,6 +887,7 @@ void wrap_fn_1_5E8C(PPCContext& ctx, uint8_t* base) {
         ctx.r[3] = character;
         sub_90005F78_orig(ctx, base);
     }
+    sh::MoveChallengeCheese(ctx, base, character);
 }
 
 // Story select (advertiseD ADV_STORY OnExec, once per frame, r3 = the task): the controller light

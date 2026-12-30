@@ -317,6 +317,8 @@ void PrefetchMenus() {
                     list.push_back(it->path());
         list.push_back(files / "mte_gcn.mtd");
         list.push_back(files / "null.dff");
+        if (g_settings.challenge_cheese)
+            list.push_back(files / "playmodel" / "cheese.one");
         std::vector<char> buf(1u << 20);
         size_t total = 0;
         const double t0 = PerfSeconds();

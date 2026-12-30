@@ -501,6 +501,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En las fases especiales del juego original, las voces de los Chao de la nave no se oyen: su alcance es menor que la distancia a la que vuela. Activado: se oyen. Desactivado: como el juego original."));
     add(fixes, m.spanish_challenge_title, T("Título de Desafío en español"),
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
+    add(fixes, m.challenge_cheese, T("Cheese en el modo Desafío"),
+        T("En el juego original, Cream sale sin Cheese en la selección de equipo del modo Desafío, aunque su modelo sigue en el disco. Activado: Cheese la acompaña. Desactivado: como el juego original."));
     if (m.after_images != nullptr)
       modifiers.push_back(opens_after_images(T("After-image"),
                                              T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas."),
@@ -511,7 +513,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
     add(modifiers, m.uncapped_combo, T("Combo sin límite (1J)"),
         T("En el juego original, una cadena de 5 enemigos o más vale siempre 2000 puntos. Activado: cada enemigo a partir del sexto suma 250 más, y el total se ve transparente hasta que acaba la cadena, en los colores del arcoíris. Los enemigos que destruye un Team Blast no cuentan. Desactivado: como el juego original."));
-    add(modifiers, m.jump_tricks, T("Trucos desde el suelo"),
+    add(modifiers, m.jump_tricks, T("Voltereta"),
         T("Un salto desde el ataque en el suelo del botón de acción hace una de las tres acrobacias que salen al destruir a un enemigo con el Homing Attack, al azar. El salto es el mismo de siempre: solo cambia la animación. Para los personajes de Velocidad."));
     if (m.team_blast_audio != nullptr) {
       auto [g, s] = integer(m.team_blast_audio);

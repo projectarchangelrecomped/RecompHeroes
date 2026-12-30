@@ -100,6 +100,7 @@ extern "C" struct AuroraRecompMenu {
   bool* nitpick_team_blast_gate;  // Otros: formation gates do nothing during a Team Blast (no softlock)
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible
   bool* spanish_challenge_title;  // Otros: Challenge's title is seen in Spanish (runtime challenge_title.cpp)
+  bool* challenge_cheese;         // Otros: Cheese is with Cream in Challenge (runtime challenge_cheese.cpp)
   bool* jp_mouths;  // Otros > JP Disc settings (runtime japanese.cpp): mouths of the scenes drawn by the game
   bool* jp_logo;    // title logo
   bool* jp_voices;  // short voices
