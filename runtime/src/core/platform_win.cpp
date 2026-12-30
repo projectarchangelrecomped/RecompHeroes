@@ -284,11 +284,11 @@ void EndNow() {
     TerminateProcess(GetCurrentProcess(), 1);
     std::abort();
 }
-bool StartAnother(const char* mark) {
+bool StartAnother(const char* mark, const char* value) {
     std::wstring exe(32768, L'\0');
     exe.resize(GetModuleFileNameW(nullptr, exe.data(), (DWORD)exe.size()));
     std::wstring line = GetCommandLineW();  // CreateProcessW may write in it
-    SetEnvironmentVariableA(mark, "1");
+    SetEnvironmentVariableA(mark, value);
     STARTUPINFOW start{};
     start.cb = sizeof start;
     PROCESS_INFORMATION started{};

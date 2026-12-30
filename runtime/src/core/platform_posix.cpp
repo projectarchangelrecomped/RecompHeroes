@@ -374,8 +374,8 @@ void ErrorBox(const char* title, const char* message) {
 void DebugOut(const char*) {}
 void ExitNow(int code) { _exit(code); }
 void EndNow() { _exit(1); }
-bool StartAnother(const char* mark) {
-    setenv(mark, "1", 1);
+bool StartAnother(const char* mark, const char* value) {
+    setenv(mark, value, 1);
     // An AppImage is opened by its own file: what it has inside goes away with this process.
     const char* image = std::getenv("APPIMAGE");
     const std::string program = image != nullptr && *image != '\0' ? image : "/proc/self/exe";

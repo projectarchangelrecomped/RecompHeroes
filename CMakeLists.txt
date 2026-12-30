@@ -165,6 +165,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/core/dsp.cpp
         runtime/src/core/hle.cpp
         runtime/src/core/settings.cpp
+        runtime/src/core/black_picture.cpp
         runtime/src/core/perf.cpp
         runtime/src/core/profiler.cpp
         runtime/src/launcher/updater.cpp

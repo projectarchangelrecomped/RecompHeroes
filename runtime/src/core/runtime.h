@@ -528,6 +528,10 @@ void StartProfiler(const char* tag = "game");  // SH_PROFILE=start:duration
 // ---- log ----
 void Log(const char* fmt, ...);
 void CloseLog();
+
+// black_picture.cpp: another renderer when the one in use shows nothing
+int RendererToStart();       // the player's choice, or the next one to try
+void WatchForBlackPicture();  // every half second
 [[noreturn]] void Fatal(const char* fmt, ...);
 
 }  // namespace sh

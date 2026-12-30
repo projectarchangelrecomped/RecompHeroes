@@ -598,6 +598,7 @@ void StartHangWatchdog() {
                 shown.Remake(game, s_still >= PictureWatch::kStuck);
                 drawn.Check(n_drawn, game, why, false);
                 LogPictureMinute(game, n_drawn, n_shown);
+                WatchForBlackPicture();
             }
             const auto now = Clock::now();
             const double secs = std::chrono::duration<double>(now - since).count();
@@ -872,6 +873,11 @@ void sh::ClearCachesOnExit() {
 }
 
 #ifdef _WIN32
+// Laptops with two graphics cards: the drivers of NVIDIA and AMD read these in the program and use the fast one.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
 #endif
 
@@ -1102,7 +1108,7 @@ static int RunGameImpl() {
     if (const char* mode = std::getenv("RECOMPLAUNCHER_MODE"); mode != nullptr && std::strcmp(mode, "bigpicture") == 0)
         cfg.start_fullscreen = true;
     cfg.msaa = g_settings.msaa;
-    cfg.backend = g_settings.renderer;
+    cfg.backend = RendererToStart();
     LauncherPaths(cfg);
 #ifndef _WIN32
     static const std::string res_dir = plat::ResourceDir().string();  // AppImage: inside the image

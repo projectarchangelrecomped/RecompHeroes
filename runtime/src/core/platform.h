@@ -90,7 +90,7 @@ void DebugOut(const char* line);
 [[noreturn]] void ExitNow(int code);
 [[noreturn]] void EndNow();  // without waiting for any other thread or library: one of them is stuck
 // Opens this program again, with the same command line and the environment variable `mark` set to 1.
-bool StartAnother(const char* mark);
+bool StartAnother(const char* mark, const char* value = "1");
 
 // Windows' Sticky Keys and Filter Keys shortcuts (Shift five times, right Shift held): off while playing, and back
 // as they were without the focus and on the way out. Nothing on POSIX. Notas: docs/notas_codigo.md#pc_controls

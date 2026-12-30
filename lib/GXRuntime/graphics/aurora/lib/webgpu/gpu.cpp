@@ -1104,8 +1104,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
     g_textureComponentSwizzleSupported = false;
     wgpu::SupportedFeatures supportedFeatures;
     g_adapter.GetFeatures(&supportedFeatures);
+    // Tests: SH_GPU_NO_CORE=1 runs as on a D3D11 card of feature level 11_0 (Intel HD 4000 and older).
+    const bool noCore = std::getenv("SH_GPU_NO_CORE") != nullptr;
     for (size_t i = 0; i < supportedFeatures.featureCount; ++i) {
       const auto feature = supportedFeatures.features[i];
+      if (noCore && feature == wgpu::FeatureName::CoreFeaturesAndLimits)
+        continue;
       if (feature == wgpu::FeatureName::CoreFeaturesAndLimits || feature == wgpu::FeatureName::TextureCompressionBC ||
           feature == wgpu::FeatureName::TextureCompressionASTC ||
           feature == wgpu::FeatureName::TextureComponentSwizzle) {
