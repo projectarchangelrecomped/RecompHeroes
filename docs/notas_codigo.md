@@ -53,6 +53,8 @@ Three things keep the speed on a slow PC:
   Exec) add 1/60 s to their animation in each frame, and run once per retrace of the frame
   (StepEachRefresh). The stage starts when that screen has ended: at 3 FPS it took 30 s to come in.
   The pause's cursor reads the controllers once per frame.
+- After the goal (state 12) the ticks run, but the wait for the results is 300 frames (150 after the last
+  bosses), +0x27C: the frames owed are added to it. At 20 FPS it was 15 s instead of 5.
 The sound never waits for the picture:
 - With a slow graphics card the game's thread spends most of the frame waiting for the renderer
   (gx_thread_present). It runs its interrupts there (ServeInterrupts): a block of sound every 5 ms,

@@ -287,6 +287,7 @@ struct Action {
     Value<uint32_t> pause_cursor() const { return {address + 0x24Cu}; }  // 0 Continue, 1 Restart, 2 Quit
     Value<uint32_t> ticks_per_frame() const { return {address + 0x264u}; }  // steps of the game each frame runs
     Value<uint32_t> ticks_left() const { return {address + 0x268u}; }       // of this frame's
+    Value<uint32_t> goal_frames() const { return {address + 0x27Cu}; }      // since the goal: at 300, the results
 };
 constexpr Action action() { return {0x8029C310u}; }
 inline Value<uint32_t> stage_entry_id(uint32_t entry) { return {entry + 4u}; }

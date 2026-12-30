@@ -470,8 +470,11 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
     g_refreshes_of_frame = std::min({now - s_last, sh::RefreshesExpected(), kMost});
     // The game reads the controllers now, for the first of the ticks that catch up. The pause menu runs none.
     const uint32_t own_ticks = at_30 ? 2u : 1u;
-    const bool behind = g_refreshes_of_frame > own_ticks && game::action().state() != game::ActionState::Paused;
-    sh::PadsBehind(behind ? g_refreshes_of_frame - own_ticks : 0u);
+    const uint32_t behind = std::max(g_refreshes_of_frame, own_ticks) - own_ticks;
+    const game::Action action = game::action();
+    sh::PadsBehind(action.state() == game::ActionState::Paused ? 0u : behind);
+    if (behind > 0 && action.state() == game::ActionState::Goal)  // its wait for the results counts frames
+        action.goal_frames() = action.goal_frames() + behind / own_ticks;
     s_last = now;
 }
 
@@ -545,7 +548,7 @@ void wrap_fn_800A99F8(PPCContext& ctx, uint8_t* base) {
     const uint32_t refreshes = g_refreshes_of_frame;
     for (uint32_t tick = 1; tick < refreshes && running(); ++tick) {
         LogSpeed("Menu");
-        sh::PadsBehind(refreshes - tick);
+        sh::PadsBehind(refreshes - tick - 1u);  // for the tick after this one: it reads them at its end
         g_menu_tick_only = true;
         sub_800A99F8_orig(ctx, base);
         g_menu_tick_only = false;
