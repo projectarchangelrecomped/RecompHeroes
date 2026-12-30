@@ -284,6 +284,8 @@ struct Action {
     Value<uint32_t> pausing_player() const { return {address + 0x24u}; }  // 1 or 2: whose pause menu it is
     Value<uint32_t> stage() const { return {address + 0x2Cu}; }
     Value<uint32_t> stage_entry() const { return {address + 0x34u}; }  // the stage's row in the game's table; 0 none
+    // Of player 0 or 1: 0 Sonic, 1 Dark, 2 Rose, 3 Chaotix; ~0 none.
+    Value<uint32_t> team(uint32_t player) const { return {address + 0x23Cu + player * 4u}; }
     Value<uint32_t> pause_cursor() const { return {address + 0x24Cu}; }  // 0 Continue, 1 Restart, 2 Quit
     Value<uint32_t> ticks_per_frame() const { return {address + 0x264u}; }  // steps of the game each frame runs
     Value<uint32_t> ticks_left() const { return {address + 0x268u}; }       // of this frame's

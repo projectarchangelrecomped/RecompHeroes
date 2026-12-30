@@ -327,4 +327,12 @@ void BlockShiftShortcuts(bool block) {
     }
 }
 
+void PreloadProgram() {
+    auto* const program = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    const auto& dos = *reinterpret_cast<IMAGE_DOS_HEADER*>(program);
+    const auto& pe = *reinterpret_cast<IMAGE_NT_HEADERS*>(program + dos.e_lfanew);
+    WIN32_MEMORY_RANGE_ENTRY all{program, pe.OptionalHeader.SizeOfImage};
+    PrefetchVirtualMemory(GetCurrentProcess(), 1, &all, 0);
+}
+
 }  // namespace sh::plat

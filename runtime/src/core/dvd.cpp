@@ -1,6 +1,7 @@
 // Disc reads served from the exported game/ directory: disc offsets are mapped back to the
 // files they came from through the disc's own FST (game/sys/fst.bin).
 #include "background.h"
+#include "game_memory.h"
 #include "bytes.h"
 #include "disc_assets.h"
 #include "runtime.h"
@@ -62,6 +63,51 @@ std::list<OpenFile> g_open;  // LRU of open handles
 // FST names are Shift-JIS; the exporter wrote them as Unicode file names.
 std::filesystem::path FstName(const std::string& name) { return plat::FstName(name); }
 
+// Reads the files whole, in the background: only the system's cache keeps them, nothing is held here. Bytes read.
+size_t ReadAhead(const std::vector<std::filesystem::path>& files) {
+    std::vector<char> block(1u << 20);
+    size_t total = 0;
+    for (const auto& file : files) {
+        std::ifstream f(file, std::ios::binary);
+        while (f.read(block.data(), std::streamsize(block.size())) || f.gcount() > 0)
+            total += size_t(f.gcount());
+    }
+    return total;
+}
+
+// The files of a stage and its teams, read ahead while the stage's card shows: the game opens the card (`file`), waits two
+// seconds and then asks for the rest one by one. On a hard disk finding each one takes longer than reading it.
+void PrefetchStage(const DiscFile& file) {
+    if (!file.name.starts_with("stg") || file.name.find("title_disp") != 5u)
+        return;
+    const std::string stage = file.name.substr(3, 2);  // of stg01title_disp.one: the rest of its files have the same number
+    static std::atomic<bool> s_reading{false};
+    if (s_reading.exchange(true))
+        return;
+    std::vector<std::string> starts;  // of the names, in the order the game asks for them
+    constexpr const char* kMembers[][3] = {{"so", "ta", "kn"}, {"sh", "ro", "om"}, {"am", "cr", "bi"}, {"es", "be", "ve"}};
+    for (uint32_t player : {0u, 1u})
+        if (const uint32_t team = game::action().team(player); team < std::size(kMembers))
+            for (const std::string member : kMembers[team])
+                starts.insert(starts.end(), {member + "_", member + "."});
+    for (const char* of_stage : {"s", "stg", "SE_S", "se_s"})
+        starts.push_back(of_stage + stage);
+    starts.insert(starts.end(), {"cmn_", "eff_", "ef_", "en_"});
+    std::vector<std::filesystem::path> list;
+    for (const std::string& start : starts)
+        for (const DiscFile& f : g_files)
+            if (f.name.starts_with(start))
+                list.push_back(f.path);
+    if (!RunBackground("precarga de la fase", [list = std::move(list), stage] {
+            const double t0 = PerfSeconds();
+            const size_t total = ReadAhead(list);
+            s_reading = false;
+            Log("dvd: fase %s leida por adelantado (%zu archivos, %zu KB, %.0f ms)", stage.c_str(), list.size(), total / 1024u,
+                (PerfSeconds() - t0) * 1000.0);
+        }))
+        s_reading = false;
+}
+
 // The file open, or nullptr with errno.
 FILE* Handle(const DiscFile* file) {
     for (auto it = g_open.begin(); it != g_open.end(); ++it) {
@@ -89,6 +135,7 @@ FILE* Handle(const DiscFile* file) {
         errno = error;
         return nullptr;
     }
+    PrefetchStage(*file);
     g_open.push_front({file, fp});
     if (g_open.size() > 16) {
         std::fclose(g_open.back().fp);
@@ -303,7 +350,7 @@ namespace {
 // The menus' files (advertise\<language>\*.one, advertise\*.one, the 2P menu's mte_gcn.mtd and
 // null.dff) read once in the background a few seconds after start: the first time a menu opens
 // them, the open no longer waits on a cold disk / the antivirus scan (entering 2P: a 15 ms open
-// inside a 35-75 ms load frame). Only the OS cache keeps them; nothing is held here.
+// inside a 35-75 ms load frame).
 void PrefetchMenus() {
     RunBackground("precarga de menus", [] {
         std::this_thread::sleep_for(std::chrono::seconds(3));
@@ -319,18 +366,8 @@ void PrefetchMenus() {
         list.push_back(files / "null.dff");
         if (g_settings.challenge_cheese)
             list.push_back(files / "playmodel" / "cheese.one");
-        std::vector<char> buf(1u << 20);
-        size_t total = 0;
         const double t0 = PerfSeconds();
-        for (const auto& p : list) {
-            std::ifstream f(p, std::ios::binary);
-            while (f.read(buf.data(), std::streamsize(buf.size())) || f.gcount() > 0) {
-                total += size_t(f.gcount());
-                if (!f)
-                    break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
+        const size_t total = ReadAhead(list);
         Log("dvd: menus precargados (%zu archivos, %zu KB, %.0f ms)", list.size(), total / 1024u,
             (PerfSeconds() - t0) * 1000.0);
     });
@@ -469,6 +506,13 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
     }();
     bool started = false;  // something of another file is read already
     while (length) {
+        // Reads are rounded up to 32 bytes, and most files have the next one that close: it is not what the game asked for, and
+        // opening it costs as much as the file itself.
+        if (started && length < 32) {
+            if (dst)
+                std::memset(dst, 0, length);
+            return true;
+        }
         auto it = std::upper_bound(g_files.begin(), g_files.end(), offset,
                                    [](uint64_t o, const DiscFile& f) { return o < f.offset; });
         const DiscFile* file = nullptr;
@@ -507,12 +551,7 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
         }
         if (!ok) {
             ReadFailed(file);
-            // Reads are rounded up to 32 bytes, and most files have the next one that close: it is not what the game asked for.
-            if (!started || length >= 32)
-                return false;
-            if (dst)
-                std::memset(dst, 0, length);
-            return true;
+            return false;
         }
         started = true;
         const double t_read = PerfSeconds();

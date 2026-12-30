@@ -31,10 +31,12 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace sh::plat {
 
@@ -390,5 +392,15 @@ bool StartAnother(const char* mark, const char* value) {
 }
 void ForgetEnv(const char* name) { unsetenv(name); }
 void BlockShiftShortcuts(bool) {}
+
+// What is read of the file is in the system's cache when its code runs.
+void PreloadProgram() {
+    if (FILE* f = std::fopen("/proc/self/exe", "rb")) {
+        std::vector<char> block(1u << 20);
+        while (std::fread(block.data(), 1, block.size(), f) == block.size()) {
+        }
+        std::fclose(f);
+    }
+}
 
 }  // namespace sh::plat

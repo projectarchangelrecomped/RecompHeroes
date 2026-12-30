@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cwchar>
 #include <cstdlib>
+#include "background.h"
 #include "bytes.h"
 #include "card_file.h"
 #include "runtime.h"
@@ -1008,6 +1009,7 @@ static int RunGameImpl() {
     plat::MoveOver(exe_dir / "SonicHeroes.log", exe_dir / "SonicHeroes.previous.log");
     g_log = plat::Fopen(exe_dir / "SonicHeroes.log", "w");
     InstallCrashHandlers();
+    RunBackground("precarga del programa", plat::PreloadProgram);
     std::signal(SIGABRT, OnAbort);
     std::set_terminate(OnTerminate);
     StartHangWatchdog();
