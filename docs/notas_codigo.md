@@ -41,13 +41,18 @@ Three things keep the speed on a slow PC:
   fn_8004AF4C, a step of the animated textures). +0x264 is set to that for every tick owed: without
   it a button just pressed was new in all of them (a jump and a homing attack from one press). At
   the end +0x264 is the ticks the frame ran, which is how far back fn_8004ACF4 looks for the next
-  picture of those textures. At most 8 retraces are caught up (full speed down to 8 FPS), and none
-  after half a second (a load).
+  picture of those textures. Up to 60 retraces are caught up (full speed down to 1 FPS), and in each
+  frame twice those of the one before, and 8 more, at most (RefreshesExpected): a slow PC gets there
+  in two frames, and a load or a hitch among short frames moves the game on by 0.17 s and no more.
 - The menus (EasySelect_Loop, 800A99F8) do in one call: buttons (MakeGameKeyData), the screen's tasks, the
   drawing (fn_800A96D4) and fn_8001D718 (the wait, then ChkController). The ticks owed are whole calls
   made first, with the drawing and the wait skipped: the controllers are read again in each one, so
   a button that is held is new in the first tick only. Not while a screen loads (state other than 4)
   or a video plays.
+- The pause menu and the stage's loading screen run no ticks: fn_800BFCD0 and fn_8012DD34 (TObjStageTitle's
+  Exec) add 1/60 s to their animation in each frame, and run once per retrace of the frame
+  (StepEachRefresh). The stage starts when that screen has ended: at 3 FPS it took 30 s to come in.
+  The pause's cursor reads the controllers once per frame.
 The sound never waits for the picture:
 - With a slow graphics card the game's thread spends most of the frame waiting for the renderer
   (gx_thread_present). It runs its interrupts there (ServeInterrupts): a block of sound every 5 ms,
@@ -874,8 +879,11 @@ Ports whose SI input buffer holds this retrace's latch. The real SI polls twice 
 here the second one found RDST clear -> PAD_ERR_TRANSFER with zeroed buttons, and every held
 button turned into a new press each frame (jump repeating). A status read re-arms RDST for a
 latched port whose data the game already took (same data, as a poll in between would give).
-Below 60 FPS the game reads a latch only now and then, and a press shorter than a frame was lost:
-the buttons of a latch it has not read are added to the next one, for up to 15 retraces.
+Below 60 FPS the ticks of a frame run one after another (SteadySpeedTick): each one gets the latch
+of its own refresh (PadsBehind, SiTakeLatch), so a press starts, lasts and ends as it did. With
+the newest for all of them a short press was lost, or held for the whole frame: at 1 FPS the menus
+repeated it. The buttons of the latches that no tick reads are added to the next one, for as long
+as a frame is expected to take (RefreshesExpected).
 ```
 
 ## devices XF tags

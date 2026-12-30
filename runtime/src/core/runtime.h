@@ -72,6 +72,8 @@ uint64_t HostTicksToTimebase(uint64_t host_ticks);
 void MachineInit();
 void RaiseIrq();    // something became pending: check at the next safe point
 void WakeIdle();    // RaiseIrq from another host thread, ending the idle wait now
+uint32_t RefreshesExpected();  // the most screen refreshes the game's next frame takes, unless it is a load or a hitch
+void PadsBehind(uint32_t refreshes);  // the tick that is about to run is of that many refreshes ago
 void IdleForGpu();  // game thread waiting on the render thread: sleep, not spin
 int ServeInterrupts();  // the same wait, inside the renderer: runs those that are due; microseconds until the next look
 double GuestIdleSeconds();  // game thread time in the guest OS idle loop

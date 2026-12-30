@@ -221,7 +221,31 @@ static uint32_t g_connected_mask = 1u;
 // Notas: docs/notas_codigo.md#devices-si-latch
 static std::atomic<uint16_t> g_host_pad_buttons[4]{};  // pads' own buttons this retrace (HostPadButtons)
 static uint32_t g_si_latched = 0;
-static uint32_t g_si_unread[4] = {};  // latches since the game last read each controller
+
+// The controllers in each of the last refreshes. With slow frames the game runs the ticks of several refreshes one after
+// another, and each one reads them as they were in its own: a press lasts what it lasted.
+struct PadsLatch {
+    uint32_t h[4], l[4];
+};
+static PadsLatch g_si_past[256];
+static uint32_t g_si_latches = 0;  // the newest is number g_si_latches
+static uint32_t g_si_read[4] = {};  // the last one that the game has read
+static uint32_t g_pads_behind = 0;  // refreshes from the one of the tick that runs to the newest
+static PadsLatch& SiPast(uint32_t number) { return g_si_past[number % std::size(g_si_past)]; }
+
+// The game reads a controller. A press in the refreshes that no tick has read counts too, but not one during a load.
+static void SiTakeLatch(uint32_t ch) {
+    constexpr uint32_t kButtons = 0x1F7F0000u;
+    const uint32_t number = g_si_latches - g_pads_behind;
+    if (static_cast<int32_t>(number - g_si_read[ch]) <= 0)
+        return;
+    const uint32_t unread = std::min(number - g_si_read[ch], RefreshesExpected());
+    g_si_in_h[ch] = SiPast(number).h[ch];
+    g_si_in_l[ch] = SiPast(number).l[ch];
+    for (uint32_t i = 1; i < unread; ++i)
+        g_si_in_h[ch] |= SiPast(number - i).h[ch] & kButtons;
+    g_si_read[ch] = number;
+}
 // SH_PAD_TRACE=1: logs the game's PADStatus (button/err of ports 1-2; port 1's sticks
 // after the game's PADClamp) when it changes, and how many times the game read each port's SI buffer
 // since the last retrace.
@@ -273,6 +297,8 @@ void SiLatchPads() {
     }
     g_connected_mask = connected;
     g_si_latched = 0;
+    PadsLatch& latch = SiPast(g_si_latches + 1) = SiPast(g_si_latches);
+    ++g_si_latches;
     pads[0].button |= AutoInputButtons() | SkipIntroButtons() | RaPadButtons();
     if (connected & 2u) {
         pads[1].button |= AutoInputButtons(1);
@@ -315,20 +341,14 @@ void SiLatchPads() {
             continue;
         }
         const DolPadState& p = pads[ch];
-        constexpr uint32_t kButtons = 0x1F7Fu;
-        constexpr uint32_t kLongestKept = 15u;  // a quarter of a second; a press during a load is not for later
-        uint32_t buttons = p.button & kButtons;
-        // On a slow PC the game reads the controllers a few times a second: a short press waits until it does.
-        if (g_si_unread[ch] != 0 && g_si_unread[ch] < kLongestKept)
-            buttons |= (g_si_in_h[ch] >> 16) & kButtons;
-        ++g_si_unread[ch];
+        const uint32_t buttons = p.button & 0x1F7Fu;
         if (ch == 0)  // prompts: the menus' buttons outside the stages (the HUD keeps the game's in the pause)
             ButtonIconsDevice(Player1Keyboard(), front);
-        g_si_in_h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
-                        (uint8_t)(p.stick_y + 128);
-        g_si_in_l[ch] = ((uint32_t)(uint8_t)(p.substick_x + 128) << 24) |
-                        ((uint32_t)(uint8_t)(p.substick_y + 128) << 16) |
-                        ((uint32_t)p.trigger_left << 8) | p.trigger_right;
+        latch.h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
+                      (uint8_t)(p.stick_y + 128);
+        latch.l[ch] = ((uint32_t)(uint8_t)(p.substick_x + 128) << 24) |
+                      ((uint32_t)(uint8_t)(p.substick_y + 128) << 16) |
+                      ((uint32_t)p.trigger_left << 8) | p.trigger_right;
         g_si_status |= 0x20u << (24 - 8 * ch);  // RDST
         g_si_latched |= 1u << ch;
     }
@@ -396,7 +416,7 @@ uint32_t SiRead(uint32_t off) {
         if (r == 0) return g_si_out[ch];
         if (r == 4) {
             g_si_reads[ch]++;
-            g_si_unread[ch] = 0;
+            SiTakeLatch(ch);
             g_si_status &= ~(0x20u << (24 - 8 * ch));
             UpdateSi();
             return g_si_in_h[ch];
@@ -1030,6 +1050,8 @@ bool MemoryCardFlush() {
         return true;
     return card_file::WaitFor(AskToSaveCard(), kLongestWaitMs) == card_file::Answer::Written;
 }
+
+void PadsBehind(uint32_t refreshes) { g_pads_behind = refreshes; }
 
 bool MemoryCardWait() {
     constexpr unsigned kLongestWaitMs = 5000;

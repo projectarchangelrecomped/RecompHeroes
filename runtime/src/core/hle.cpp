@@ -433,10 +433,14 @@ void hook_fn_801AD5E0(PPCContext& ctx, uint8_t*) {
     if (sh::g_settings.two_player_60 && retraces_per_frame == 2u)
         retraces_per_frame = 1u;
 }
-// How many screen refreshes the game's last frame took: 1 when the PC keeps up.
+// How many screen refreshes the game's last frame took, as far as they are caught up: 1 when the PC keeps up.
 static uint32_t g_refreshes_of_frame = 1;
-constexpr uint32_t kMostRefreshes = 8u;   // full speed down to 8 FPS; after a longer hitch, the game goes on from there
-constexpr uint32_t kLoadRefreshes = 30u;  // half a second in one frame is a load: counted as 0, nothing to catch up
+// A slow PC takes about the same for every frame: all of it is caught up. A load or a hitch comes alone among short
+// frames: the game goes on from there, or the player would be somewhere else after it.
+uint32_t sh::RefreshesExpected() {
+    constexpr uint32_t kHitch = 8u;
+    return g_refreshes_of_frame * 2u + kHitch;
+}
 static bool g_menu_tick_only = false;  // a tick of the menus is running, with no picture and no wait
 
 // VIWaitForRetrace: sleeps until the next screen refresh. The game ends every frame here, and a frame that was a
@@ -462,8 +466,12 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
     if (!late)
         sub_801DC758_orig(ctx, base);
     const uint32_t now = refreshes();
-    const uint32_t took = now - s_last;
-    g_refreshes_of_frame = took < kLoadRefreshes ? std::min(took, kMostRefreshes) : 0u;
+    constexpr uint32_t kMost = 60u;  // full speed down to 1 FPS
+    g_refreshes_of_frame = std::min({now - s_last, sh::RefreshesExpected(), kMost});
+    // The game reads the controllers now, for the first of the ticks that catch up. The pause menu runs none.
+    const uint32_t own_ticks = at_30 ? 2u : 1u;
+    const bool behind = g_refreshes_of_frame > own_ticks && game::action().state() != game::ActionState::Paused;
+    sh::PadsBehind(behind ? g_refreshes_of_frame - own_ticks : 0u);
     s_last = now;
 }
 
@@ -474,7 +482,10 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
 static void SteadySpeedTick(game::Action action, bool one_own_tick) {
     // The loop reads the controllers again before one tick only: the one with ticks_per_frame - 1 to go (the second of
     // a split screen frame). Each extra tick is made that one, or a button just pressed would be new in all of them.
-    const auto read_controllers_first = [&] { action.ticks_per_frame() = action.ticks_left() + 1u; };
+    const auto read_controllers_first = [&] {
+        action.ticks_per_frame() = action.ticks_left() + 1u;
+        sh::PadsBehind(action.ticks_left() - 1u);
+    };
     static unsigned s_ran = 0;    // ticks run this frame
     static bool s_extra = false;  // ... and the extra ones are running
     static double s_debt = 0.0;   // ticks owed
@@ -492,7 +503,7 @@ static void SteadySpeedTick(game::Action action, bool one_own_tick) {
         return;
     }
     const double per_refresh = sh::g_settings.pal60_speed ? 1.2 : 1.0;
-    s_debt = g_refreshes_of_frame == 0 ? 0.0 : std::max(s_debt + g_refreshes_of_frame * per_refresh - s_ran, -2.0);
+    s_debt = std::max(s_debt + g_refreshes_of_frame * per_refresh - s_ran, -2.0);
     if (s_debt < 1.0) {
         action.ticks_per_frame() = std::exchange(s_ran, 0u);
         return;
@@ -534,6 +545,7 @@ void wrap_fn_800A99F8(PPCContext& ctx, uint8_t* base) {
     const uint32_t refreshes = g_refreshes_of_frame;
     for (uint32_t tick = 1; tick < refreshes && running(); ++tick) {
         LogSpeed("Menu");
+        sh::PadsBehind(refreshes - tick);
         g_menu_tick_only = true;
         sub_800A99F8_orig(ctx, base);
         g_menu_tick_only = false;
@@ -541,6 +553,7 @@ void wrap_fn_800A99F8(PPCContext& ctx, uint8_t* base) {
             return;
         ctx.r[3] = menus;
     }
+    sh::PadsBehind(0u);
     if (running())
         LogSpeed("Menu");
     sub_800A99F8_orig(ctx, base);
@@ -549,6 +562,31 @@ PPC_EXTERN_FUNC(sub_800A96D4_orig);
 void wrap_fn_800A96D4(PPCContext& ctx, uint8_t* base) {
     if (!g_menu_tick_only)
         sub_800A96D4_orig(ctx, base);
+}
+
+// The pause menu and the stage's loading screen move on by 1/60 s per call. With no world ticks, a frame calls them
+// once: here, once for each refresh it took.
+static void StepEachRefresh(PPCContext& ctx, uint8_t* base, void (*step)(PPCContext&, uint8_t*)) {
+    const uint32_t screen = ctx.r[3];
+    for (uint32_t i = std::max(g_refreshes_of_frame, 1u); i > 0; --i) {
+        ctx.r[3] = screen;
+        step(ctx, base);
+    }
+}
+PPC_EXTERN_FUNC(sub_800BFCD0_orig);
+void wrap_fn_800BFCD0(PPCContext& ctx, uint8_t* base) {
+    if (game::action().state() == game::ActionState::Paused)
+        StepEachRefresh(ctx, base, sub_800BFCD0_orig);
+    else
+        sub_800BFCD0_orig(ctx, base);
+}
+PPC_EXTERN_FUNC(sub_8012DD34_orig);
+void wrap_fn_8012DD34(PPCContext& ctx, uint8_t* base) {
+    constexpr uint32_t kReading = 0x80112D00u, kStageLoop = 0x8001B3FCu;  // return addresses of the calls per frame
+    if (ctx.lr == kReading || ctx.lr == kStageLoop)
+        StepEachRefresh(ctx, base, sub_8012DD34_orig);
+    else
+        sub_8012DD34_orig(ctx, base);
 }
 
 // fn_800215A8 ends each world tick in fn_8001AB48, the loop that runs the frame's ticks (what else it does is not
