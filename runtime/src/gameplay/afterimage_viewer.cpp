@@ -211,12 +211,32 @@ private:
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> kept_;
 };
 
+constexpr uint32_t kWorld = 0x802B75ECu;   // the stage (RpWorld)
+constexpr uint32_t kLights = 0x802D5E80u;  // CLIGHT: first, its two lights
+
+// Puts the lights of the stage back in its list: while the pause menu is open they are in another, or in none.
+void BringLights(Borrowed& borrowed) {
+    constexpr uint32_t kListInWorld = 0x3Cu, kLinkInLight = 0x34u, kLinkSize = 8u;  // the next one, and the one before
+    const uint32_t list = Read32(kWorld) + kListInWorld;
+    borrowed.Keep(list, kLinkSize);
+    uint32_t last = list;
+    for (const uint32_t place : {kLights, kLights + 4u})
+        if (const uint32_t light = IsGuestRam(Read32(place)) ? Read32(Read32(place) + 8u) : 0u; light != 0u) {  // RpLight
+            const uint32_t link = light + kLinkInLight;
+            borrowed.Keep(link, kLinkSize);
+            Write32(last, link);
+            Write32(link + 4u, last);
+            last = link;
+        }
+    Write32(last, list);
+    Write32(list + 4u, last);
+}
+
 // A copy of the stage's camera, in the stack, that looks from another place and draws in a part of the picture.
 class Camera {
 public:
     static constexpr uint32_t kRoom = 0x700u;
     static constexpr float kView = 0.32f;                    // half of the height that it sees, at distance 1
-    static constexpr uint32_t kWorld = 0x802B75ECu;          // the stage (RpWorld)
     static constexpr uint32_t kWorldInCamera = 0x8042C918u;  // where a camera keeps its stage
 
     Camera(const PPCContext& ctx, uint8_t* base, uint32_t room, const Placement& place, const std::array<float, 4>& window, float shape)
@@ -256,7 +276,7 @@ public:
         PPCContext sync = ctx_;
         sync.r[3] = address_;
         CallGuest(sync, Read32(address_ + 0x10u));  // what follows from its place: the matrix and the sides of the view
-        // The stage is taken away from its camera once it is drawn, and its lights with it.
+        // The stage is taken away from its camera once it is drawn, and its lights with it: see BringLights.
         Write32(address_ + Read32(kWorldInCamera) + 0xCu, Read32(kWorld));
         Call(ctx_, base_, sub_8019CC28, address_);
         GxTagRenderTexture(true);  // its place in the picture is exact: not one more piece of the screen to rearrange
@@ -523,7 +543,10 @@ bool Show(PPCContext& ctx, uint8_t* base, const Request& request) {
     middle[1] += (body.low + high) * 0.5f;
     const Camera camera(c, base, room, CameraFor(middle, (high - body.low) * 0.5f + kFlesh, body.wide + kFlesh, request.shape),
                         request.window, request.shape);
-    constexpr uint32_t kLights = 0x802D5E80u;
+    BringLights(borrowed);
+    constexpr uint32_t kPlayers = 0x8042C204u;  // with two, a character far from the camera of a view is not drawn in it
+    borrowed.Keep(kPlayers, 4u);
+    Write32(kPlayers, 1u);
     Call(c, base, sub_80052BE0, kLights, game::Value<uint8_t>{who.address + 0x760u});
     {
         using State = DrawingState;
