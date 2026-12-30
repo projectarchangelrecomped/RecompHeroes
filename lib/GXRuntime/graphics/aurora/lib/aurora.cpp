@@ -968,6 +968,10 @@ void end_frame() noexcept {
     const auto buffer = encoder.Finish(&cmdBufDescriptor);
     const bool refused = webgpu::error_count() != errorsBefore;
     gfx::ptrace_mark(ptId, 5);
+    // Presenting destroys the window's texture in the submit thread. Let go of it here first: Dawn frees its views in
+    // both places, and at the same moment they were freed twice (heap corruption, the game closed).
+    currentView = {};
+    currentTexture = {};
     gfx::render_worker::post_submit(
         gfx::render_worker::g_curFrameId,
         [buffer, refused, canPresent, hold, surfaceStatus, gpuTimeSlot, ptId, newGameFrame] {
