@@ -111,7 +111,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Mods made for the PC release:** voices, music and videos. Their other files only work on PC and are skipped.
 - **Gecko codes** from Dolphin `.ini` files. Codes that write data work. Codes that patch the game's machine code cannot apply, because that code is recompiled.
 - One folder per mod in `mods/`, extracted exactly as downloaded.
-- **This port's own images** (button icons, PC Settings logo, menu backgrounds): put your PNG in `customreplacements/`. [List of images and rules](docs/customreplacements.md).
+- **Images this port adds** (button icons, PC Settings logo, menu backgrounds): put your PNG in `customreplacements/`. [List of images and rules](docs/customreplacements.md).
 
 ### Other improvements
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.

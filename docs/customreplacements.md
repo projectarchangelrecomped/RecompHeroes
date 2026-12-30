@@ -1,8 +1,8 @@
-# Your own images: `customreplacements/`
+# Custom images (`customreplacements/`)
 
 Put a PNG in `customreplacements/`, next to the game's executable, and it is shown instead of the one this port adds. The game makes the folder the first time it runs.
 
-It is only for **this port's own images**: button icons, the PC Settings title and logo, the menu backgrounds and the achievements screen. The game's own textures, and the HD words that stand for them, are not in it: use a texture mod in `mods/` for those.
+It only works with **the images this port adds**: button icons, the PC Settings title and logo, the menu backgrounds and the achievements screen. The game's own textures, and the HD words that stand for them, are not in it: use a texture mod in `mods/` for those.
 
 ## How
 
