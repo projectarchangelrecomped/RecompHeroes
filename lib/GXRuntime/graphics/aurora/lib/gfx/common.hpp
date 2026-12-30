@@ -188,8 +188,9 @@ inline constexpr uint64_t UniformBufferSize = 12582912;  // 12mb
 // (Dolphin-ported core, triangle-list expansion) exceeds the menu-scale sizes
 // the live SDK path used. Per-frame staging; costs ~staging_count * delta RAM.
 inline constexpr uint64_t VertexBufferSize = 25165824;   // 24mb
-inline constexpr uint64_t IndexBufferSize = 8388608;     // 8mb
-inline constexpr uint64_t StorageBufferSize = 8388608;   // 8mb
+// The indices of a frame with VertexBufferSize full (88 bytes a vertex, 3 indices of 2 bytes for each) take 1.6 MB.
+inline constexpr uint64_t IndexBufferSize = 2097152;     // 2mb
+inline constexpr uint64_t StorageBufferSize = 1048576;   // 1mb, not used by the game's draws
 inline constexpr uint64_t TextureUploadSize = 25165824;  // 24mb
 
 extern AuroraStats g_stats;
@@ -213,8 +214,9 @@ extern wgpu::Buffer g_indexBuffer;
 extern wgpu::Buffer g_storageBuffer;
 // Persistent geometry cache (gxcore draws whose final vertex/index bytes repeat frame after frame:
 // decoded and pushed to staging once, then drawn from here). Two halves used as generations.
-inline constexpr uint64_t GeomCacheVertexSize = 50331648;  // 48mb (2 x 24)
-inline constexpr uint64_t GeomCacheIndexSize = 12582912;   // 12mb (2 x 6)
+// Seaside Hill fills 6 MB of vertices in 17 s, Bullet Station 2.4 (2026-12-30).
+inline constexpr uint64_t GeomCacheVertexSize = 25165824;  // 24mb (2 x 12)
+inline constexpr uint64_t GeomCacheIndexSize = 2097152;    // 2mb (2 x 1), as IndexBufferSize to VertexBufferSize
 extern wgpu::Buffer g_geomVertexBuffer;
 extern wgpu::Buffer g_geomIndexBuffer;
 extern uint32_t g_geomCacheEpoch;  // bumped when the cache buffers are (re)created

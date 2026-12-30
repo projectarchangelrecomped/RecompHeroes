@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <tuple>
 
 #include "afterimages.h"
 #include "anim_retarget.h"
@@ -360,7 +361,8 @@ struct Part {
     Placement held;   // where it is from that bone
 };
 std::vector<Part> PartsOf(game::Character who, uint16_t animation) {
-    static std::map<std::pair<uint32_t, uint16_t>, Clip> s_clips;  // by the list they are in, and their place there
+    // By character, model, the list they are in and their place there: another stage puts other lists there.
+    static std::map<std::tuple<uint8_t, uint32_t, uint32_t, uint16_t>, Clip> s_clips;
     std::vector<Part> parts;
     for (uint32_t i = 0; i < kModels; ++i) {
         const anim::ClipPlayer player{i == 0u ? who.animation_player() : who.second_animation_player()};
@@ -368,7 +370,7 @@ std::vector<Part> PartsOf(game::Character who, uint16_t animation) {
         if (!skeleton.valid())
             break;
         const uint16_t number = i == 0u ? animation : uint16_t(player.playing());
-        const auto [clip, fresh] = s_clips.try_emplace({player.definitions(), number});
+        const auto [clip, fresh] = s_clips.try_emplace({who.id(), i, player.definitions(), number});
         if (fresh) {
             clip->second = Load(player, number, skeleton.count());
             Measure(clip->second, skeleton);

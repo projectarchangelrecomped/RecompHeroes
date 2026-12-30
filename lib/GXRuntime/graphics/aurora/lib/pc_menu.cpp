@@ -779,7 +779,7 @@ void take_loaded() {
   for (const Loaded& l : done) {
     Tex& t = g_tex[l.key];
     if (l.ok && l.im.rgba != nullptr && l.im.width > 0 && l.im.height > 0) {
-      t.id = aurora_imgui_add_texture(l.im.width, l.im.height, l.im.rgba);
+      t.id = aurora_imgui_add_lasting_texture(l.im.width, l.im.height, l.im.rgba);
       t.w = static_cast<float>(l.im.width);
       t.h = static_cast<float>(l.im.height);
       t.rgba = l.im.rgba;
@@ -871,7 +871,7 @@ SubFont* font_for(bool hd) {
       AuroraMenuFont* d = g_fontData[hd ? 1 : 0];
       if (done == 1) {
         for (int i = 0; i < 2; ++i)
-          f.tex[i] = aurora_imgui_add_texture(d->atlas[i].width, d->atlas[i].height, d->atlas[i].rgba);
+          f.tex[i] = aurora_imgui_add_lasting_texture(d->atlas[i].width, d->atlas[i].height, d->atlas[i].rgba);
         std::memcpy(f.g, d->glyphs, sizeof f.g);
         f.top = d->top, f.bottom = d->bottom, f.cap = d->cap, f.base = d->base;
       }

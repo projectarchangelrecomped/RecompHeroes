@@ -1552,4 +1552,10 @@ to the frame's upload chunk (push_upload_chunk: 4 MB, or the upload's size if la
 creation, unmapped when the next one starts and at frame end, before the Submit); a load takes
 2-3 chunks, and Dawn frees them once the GPU read them. Staging in RAM 165 -> 95 MB; working set
 stage 2 577 -> 507 MB, stage 9 581 -> 492, stage 16 591 -> 516.
+
+A slot is made at its first use (2026-12-30): the pool hands out the first free one, and at 60 FPS three frames at
+most are at once in flight, so the other two were 38 MB never written. The shared index and storage buffers and the
+geometry cache were also far larger than a frame can fill (indices 8 -> 2 MB, storage 8 -> 1, cache 60 -> 26). Seaside
+Hill, D3D12: RAM 395 -> 326 MB, video memory 232 -> 183. The interpolation keeps a margin in every buffer before it
+draws an in-between picture (aurora_interp.cpp, kMargin): one larger than a buffer leaves the game at 60 without a word.
 ```

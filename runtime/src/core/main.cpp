@@ -1152,6 +1152,7 @@ static int RunGameImpl() {
         ModsLoadTextures(exe_dir / "mods");
         ModsLoadCheats(exe_dir / "mods", dol);
     }
+    std::vector<uint8_t>().swap(dol);
     ButtonIconsInit();
     SettingsApplyRenderer();  // after the mods: the PC Settings art picks its HD title by them
     dol_platform_set_guest_address_resolver(ResolveGuest, nullptr);

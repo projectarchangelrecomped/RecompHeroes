@@ -68,7 +68,7 @@ static std::string pass_label(std::string_view kind) {
 }
 
 // Staging regions, in buffer order. Each slot is sized for what frames have needed so far, not for
-// the most one could: at the maximum (76 MB) the 5 slots were 380 MB of upload memory, all of it in
+// the most one could: at the maximum (then 76 MB) the 5 slots were 380 MB of upload memory, all of it in
 // RAM, of which a frame used at most ~18 MB (2026-12-17: verts 5 MB, uniforms 1.8, indices 0.3,
 // storage 0, texture uploads 11.4 at loads, in 7 stages). A region filled past half, or that ran
 // out, raises the size every slot is rebuilt at when it next comes free, up to the maximum.
@@ -98,7 +98,7 @@ struct StagingLayout {
 // in-between present still leaves one free for the game frame, and up to three can be in flight
 // (SH_INTERP_DEPTH, frame_slot_free).
 constexpr size_t FrameSlotCount = 4;
-constexpr size_t StagingBufferCount = 5;  // 5 x 76 MB, as with 2 and 3 frame slots
+constexpr size_t StagingBufferCount = 5;
 
 struct StagingHighWater {
   uint32_t verts = 0;
@@ -597,7 +597,8 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
   if (staging_stress())  // back to the stress floor: the next frame in this slot grows again
     for (size_t r = 0; r < StRegionCount; ++r)
       want.size[r] = StagingMax[r] != 0 ? StagingStressFloor : 0;
-  bool grow = s_remakeStaging[slot].exchange(false, std::memory_order_relaxed);
+  // Or its first use: at 60 FPS three slots are enough, and the others are never made.
+  bool grow = s_remakeStaging[slot].exchange(false, std::memory_order_relaxed) || !g_stagingBuffers[slot];
   for (size_t r = 0; r < StRegionCount; ++r)
     grow = grow || want.size[r] > g_stagingLayout[slot].size[r] ||
            (staging_stress() && want.size[r] != g_stagingLayout[slot].size[r]);
@@ -627,6 +628,13 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
     if (const uint32_t n = s_kept.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1u)) == 0u)
       Log.warn("staging buffer {}: could not make one of {} bytes, keeping {} ({} times)", slot, l.total(),
                g_stagingLayout[slot].total(), n);  // mapped again below at its size
+    if (!g_stagingBuffers[slot]) {
+      s_mappingStates[slot].store(BufferMapState::Unmapped, std::memory_order_release);
+      if (releaseSlotOnCompletion)
+        g_stagingSlots.release(slot);
+      g_stagingSlots.notify();  // wait_for_staging_buffer
+      return;
+    }
   }
 
   g_stagingBuffers[slot].MapAsync(
@@ -1467,17 +1475,8 @@ void initialize() {
     g_stagingWant[r].store(std::max(g_stagingWant[r].load(), s_stagingMax    ? StagingMax[r]
                                                              : staging_stress() ? std::min(StagingMax[r], StagingStressFloor)
                                                                                 : StagingFloor[r]));
-  for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
-    const auto label = fmt::format("Staging Buffer {}", i);
-    g_stagingLayout[i] = staging_want();
-    createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
-                 g_stagingLayout[i].total(), label.c_str());
-  }
   for (auto& state : s_mappingStates) {
     state.store(BufferMapState::Unmapped, std::memory_order_release);
-  }
-  for (size_t slot = 0; slot < g_stagingBuffers.size(); ++slot) {
-    map_staging_buffer(slot);
   }
 
   {

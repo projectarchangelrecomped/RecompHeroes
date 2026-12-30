@@ -332,8 +332,8 @@ double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out) 
                 lk.unlock();
                 std::this_thread::yield();
             }
-        } else if (left > microseconds(1500))
-            std::this_thread::sleep_for(left - microseconds(1200));
+        } else if (left > microseconds(700))
+            precise_sleep_until(target - microseconds(500));
         else
             std::this_thread::yield();
     }

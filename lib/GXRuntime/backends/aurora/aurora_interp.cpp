@@ -3130,11 +3130,12 @@ void draw_again(float alpha) {
             }
         }
     }
-    constexpr std::uint64_t kMargin = 4ull << 20;  // EFB copies, overlay, end-of-frame padding
+    // For EFB copies, overlay and end-of-frame padding. They hardly take indices, and those buffers are small.
+    constexpr std::uint64_t kMargin = 4ull << 20, kSmallMargin = 256ull << 10;
     if (g_cur->mark.uniforms + pushes * 2560ull + kMargin > aurora::gfx::UniformBufferSize ||
         g_cur->mark.verts + morph_bytes + kMargin > aurora::gfx::VertexBufferSize ||
-        g_cur->mark.indices + kMargin > aurora::gfx::IndexBufferSize ||
-        g_cur->mark.storage + kMargin > aurora::gfx::StorageBufferSize) {
+        g_cur->mark.indices + kSmallMargin > aurora::gfx::IndexBufferSize ||
+        g_cur->mark.storage + kSmallMargin > aurora::gfx::StorageBufferSize) {
         ++g_skipped_full;
         return;
     }
