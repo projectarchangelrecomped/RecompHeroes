@@ -1408,7 +1408,10 @@ void initialize() {
   // stage (el grupo estático ya tiene dos) y poder enlazar el búfer de uniformes entero.
   {
     const char* e = std::getenv("SH_VS_STORAGE");
-    const int want = e == nullptr ? 1 : std::atoi(e);
+    // D3D11 cannot read one buffer both ways: Dawn kept two and copied all 12 MB of it from one to the other several
+    // times per frame, ten times the work of the rest of the picture.
+    const int fastest = webgpu::g_backendType == wgpu::BackendType::D3D11 ? 0 : 1;
+    const int want = e == nullptr ? fastest : std::atoi(e);
     const bool supported = webgpu::g_hasCoreFeatures && g_cachedLimits.maxStorageBuffersPerShaderStage >= 3 &&
                            g_cachedLimits.maxStorageBufferBindingSize >= UniformBufferSize;
     g_vsStorageMode = supported ? std::clamp(want, 0, 2) : 0;
