@@ -21,14 +21,14 @@ Detalle de diseño e ingeniería inversa sacado de los comentarios del código (
 
 ## hle steady speed
 
-`runtime/src/core/hle.cpp` wrap_VIWaitForRetrace, SteadySpeedTick
+`runtime/src/core/hle.cpp` wrap_VIWaitForRetrace, SteadySpeedTick, wrap_fn_800A99F8
 
 ```
 The game runs one world tick per VI retrace it sees (1P tick table 1,1,1,1,1; PAL60 1,1,1,1,2).
 A frame waits for the next retrace, so a frame longer than one loses the retraces it spanned (the
 guest's VI retraceCount counts the ones delivered meanwhile, DevicesUpdate drops the rest when it
 was late: RetracesSkipped) and below 60 FPS the whole game is in slow motion, as on the console.
-Two things keep the speed on a slow PC:
+Three things keep the speed on a slow PC:
 - The wait at the end of a frame (VIWaitForRetrace called by fn_8001D718) returns at once when a
   retrace went by while the frame was being made. It used to sleep until the next one: a frame of
   17 ms took 33 (60 FPS became 30) and one of 34 ms took 50 (30 became 20). Split screen at 30 FPS
@@ -39,7 +39,12 @@ Two things keep the speed on a slow PC:
   above 0. A count of +0x264 - 1 is the original's second tick of a split screen frame (it reads
   the controllers again first); in 1P +0x264 is 1, so it never is. More than 5 retraces in one
   frame (a load, a hitch) catches nothing up. Split screen at 60 FPS keeps its own accumulator.
-Both use the same count, taken when the wait returns: a retrace in the middle of a tick is not
+- The menus (EasySelect_Loop, 800A99F8) do in one call: buttons (MakeGameKeyData), the screen's tasks, the
+  drawing (fn_800A96D4) and fn_8001D718 (the wait, then ChkController). The ticks owed are whole calls
+  made first, with the drawing and the wait skipped: the controllers are read again in each one, so
+  a button that is held is new in the first tick only. Not while a screen loads (state other than 4)
+  or a video plays.
+All use the same count, taken when the wait returns: a retrace in the middle of a tick is not
 counted twice.
 Tests: SH_TICK_LOG=1 logs ticks/s.
 ```

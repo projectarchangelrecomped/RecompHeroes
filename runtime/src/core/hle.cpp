@@ -434,6 +434,8 @@ void hook_fn_801AD5E0(PPCContext& ctx, uint8_t*) {
 }
 // How many screen refreshes the game's last frame took: 1 when the PC keeps up.
 static uint32_t g_refreshes_of_frame = 1;
+constexpr uint32_t kMostRefreshes = 5u;  // more in one frame is a load or a hitch: nothing to catch up
+static bool g_menu_tick_only = false;  // a tick of the menus is running, with no picture and no wait
 
 // VIWaitForRetrace: sleeps until the next screen refresh. The game ends every frame here, and a frame that was a
 // moment late slept through a whole refresh more: 17 ms became 33, and 60 FPS became 30. The refresh it waits for
@@ -446,6 +448,8 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
         sub_801DC758_orig(ctx, base);
         return;
     }
+    if (g_menu_tick_only)
+        return;
     const auto refreshes = [] { return game::retrace_count() + sh::RetracesSkipped(); };
     static uint32_t s_last = 0;
     const game::ModeSwitch mode = game::mode_switch();
@@ -466,7 +470,6 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
 // refreshes in one frame (a load, a hitch): nothing caught up.
 // Notas: docs/notas_codigo.md#hle-steady-speed
 static void SteadySpeedTick(game::Action action) {
-    constexpr uint32_t kMostRefreshes = 5u;
     static unsigned s_own = 0;    // ticks the game ran this frame
     static bool s_extra = false;  // this frame's extra ticks are running
     static double s_debt = 0.0;   // ticks owed
@@ -494,8 +497,8 @@ static void SteadySpeedTick(game::Action action) {
     }
 }
 
-// Tests: SH_TICK_LOG=1 logs the world ticks (one per call) and the frames of each second. The ticks stay at 60 on any PC.
-static void LogSpeed(const char* players) {
+// Tests: SH_TICK_LOG=1 logs the ticks (one per call) and the frames of each second. The ticks stay at 60 on any PC.
+static void LogSpeed(const char* what) {
     using clock = std::chrono::steady_clock;
     static const bool s_log = std::getenv("SH_TICK_LOG") != nullptr;
     static clock::time_point s_start = clock::now();
@@ -506,9 +509,37 @@ static void LogSpeed(const char* players) {
     ++s_ticks;
     if (clock::now() - s_start < std::chrono::seconds(1))
         return;
-    sh::Log("%s: %u ticks de mundo/s, %llu frames/s", players, s_ticks,
+    sh::Log("%s: %u ticks de mundo/s, %llu frames/s", what, s_ticks,
             static_cast<unsigned long long>(sh::g_frames_drawn - s_frames));
     s_start = clock::now(), s_ticks = 0, s_frames = sh::g_frames_drawn;
+}
+
+// EasySelect_Loop: a frame of the menus, which run one tick per frame too. The ticks owed run first, without the picture
+// or the wait. Each one reads the controllers again, so a button that is pressed counts once.
+PPC_EXTERN_FUNC(sub_800A99F8_orig);
+void wrap_fn_800A99F8(PPCContext& ctx, uint8_t* base) {
+    const uint32_t menus = ctx.r[3];
+    const auto running = [] {
+        return game::menu_host().state() == game::MenuHost::kStateRunning && !sh::MovieLoaded();
+    };
+    const uint32_t refreshes = g_refreshes_of_frame;
+    for (uint32_t tick = 1; tick < refreshes && refreshes <= kMostRefreshes && running(); ++tick) {
+        LogSpeed("Menu");
+        g_menu_tick_only = true;
+        sub_800A99F8_orig(ctx, base);
+        g_menu_tick_only = false;
+        if (ctx.r[3] != 0)  // the menus end here
+            return;
+        ctx.r[3] = menus;
+    }
+    if (running())
+        LogSpeed("Menu");
+    sub_800A99F8_orig(ctx, base);
+}
+PPC_EXTERN_FUNC(sub_800A96D4_orig);
+void wrap_fn_800A96D4(PPCContext& ctx, uint8_t* base) {
+    if (!g_menu_tick_only)
+        sub_800A96D4_orig(ctx, base);
 }
 
 // fn_800215A8 ends each world tick in fn_8001AB48, the loop that runs the frame's ticks (what else it does is not
