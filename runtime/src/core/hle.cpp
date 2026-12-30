@@ -432,23 +432,44 @@ void hook_fn_801AD5E0(PPCContext& ctx, uint8_t*) {
     if (sh::g_settings.two_player_60 && retraces_per_frame == 2u)
         retraces_per_frame = 1u;
 }
-// Steady speed (Otros steady_speed), 1P: the game runs one world tick per frame and a frame waits
-// for the next VI retrace, so a frame longer than a retrace loses the retraces it spanned (seen by
-// the guest's retrace count, or dropped by DevicesUpdate when it was late) and the whole game runs
-// in slow motion. Here, once the frame's own ticks are done, the ticks owed (retraces elapsed x
-// ticks per retrace - ticks run) run too: fn_8001AB48 reads the count again after fn_800215A8 and
-// ticks while it is above 0. More than 5 retraces in one frame (a load, a hitch): nothing caught up.
+// How many screen refreshes the game's last frame took: 1 when the PC keeps up.
+static uint32_t g_refreshes_of_frame = 1;
+
+// VIWaitForRetrace: sleeps until the next screen refresh. The game ends every frame here, and a frame that was a
+// moment late slept through a whole refresh more: 17 ms became 33, and 60 FPS became 30. The refresh it waits for
+// has gone by already, so it goes on at once.
+// Notas: docs/notas_codigo.md#hle-steady-speed
+PPC_EXTERN_FUNC(sub_801DC758_orig);
+void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
+    constexpr uint32_t kEndOfFrame = 0x8001D738u;  // return address in fn_8001D718, the game's wait for a frame
+    if (uint32_t(ctx.lr) != kEndOfFrame) {
+        sub_801DC758_orig(ctx, base);
+        return;
+    }
+    const auto refreshes = [] { return game::retrace_count() + sh::RetracesSkipped(); };
+    static uint32_t s_last = 0;
+    const game::ModeSwitch mode = game::mode_switch();
+    const bool at_30 = sh::IsGuestRam(mode.address, kSettingsSize) && mode.two_players() != 0 &&
+                       !sh::g_settings.two_player_60;
+    // A video sets the pace of its own frames.
+    const bool late = refreshes() - s_last >= (at_30 ? 2u : 1u) && !sh::MovieLoaded();
+    if (!late)
+        sub_801DC758_orig(ctx, base);
+    const uint32_t now = refreshes();
+    g_refreshes_of_frame = now - s_last;
+    s_last = now;
+}
+
+// The game runs one world tick per frame (two in split screen at 30 FPS), so it went in slow motion when a frame took
+// more refreshes than that. Here, once the frame's own ticks are done, the ticks owed (refreshes x ticks per refresh - ticks run) run too:
+// fn_8001AB48 reads the count again after fn_800215A8 and ticks while it is above 0. More than 5 refreshes in one
+// frame (a load, a hitch): nothing caught up.
 // Notas: docs/notas_codigo.md#hle-steady-speed
 static void SteadySpeedTick(game::Action action) {
-    constexpr uint32_t kMostRetraces = 5u;
-    static uint32_t s_rc = 0, s_skip = 0;
+    constexpr uint32_t kMostRefreshes = 5u;
     static unsigned s_own = 0;    // ticks the game ran this frame
     static bool s_extra = false;  // this frame's extra ticks are running
     static double s_debt = 0.0;   // ticks owed
-    if (!sh::g_settings.steady_speed) {
-        s_extra = false, s_own = 0, s_debt = 0.0;
-        return;
-    }
     if (!s_extra)
         ++s_own;
     if ((int32_t)action.ticks_left() > 0)
@@ -457,15 +478,13 @@ static void SteadySpeedTick(game::Action action) {
         s_extra = false;
         return;
     }
-    const uint32_t rc = game::retrace_count(), skip = sh::RetracesSkipped();
-    const uint32_t elapsed = (rc - s_rc) + (skip - s_skip);
     const unsigned own = s_own;
-    s_rc = rc, s_skip = skip, s_own = 0;
-    if (elapsed == 0 || elapsed > kMostRetraces) {
+    s_own = 0;
+    if (g_refreshes_of_frame > kMostRefreshes) {
         s_debt = 0.0;
         return;
     }
-    s_debt += elapsed * (sh::g_settings.pal60_speed ? 1.2 : 1.0) - own;  // PAL60: 1.2 ticks per retrace
+    s_debt += g_refreshes_of_frame * (sh::g_settings.pal60_speed ? 1.2 : 1.0) - own;  // PAL60: 1.2 ticks per refresh
     s_debt = std::clamp(s_debt, -2.0, 4.0);
     const uint32_t extra = s_debt >= 1.0 ? static_cast<uint32_t>(s_debt) : 0u;
     if (extra != 0) {
@@ -477,6 +496,23 @@ static void SteadySpeedTick(game::Action action) {
 
 // fn_800215A8 ends each world tick in fn_8001AB48, the loop that runs the frame's ticks (what else it does is not
 // known). The count of ticks left is one less by then: changed here, the frame runs more or fewer.
+// Tests: SH_TICK_LOG=1 logs the world ticks (one per call) and the frames of each second. The ticks stay at 60 on any PC.
+static void LogSpeed(const char* players) {
+    using clock = std::chrono::steady_clock;
+    static const bool s_log = std::getenv("SH_TICK_LOG") != nullptr;
+    static clock::time_point s_start = clock::now();
+    static unsigned s_ticks = 0;
+    static uint64_t s_frames = 0;
+    if (!s_log)
+        return;
+    ++s_ticks;
+    if (clock::now() - s_start < std::chrono::seconds(1))
+        return;
+    sh::Log("%s: %u ticks de mundo/s, %llu frames/s", players, s_ticks,
+            static_cast<unsigned long long>(sh::g_frames_drawn - s_frames));
+    s_start = clock::now(), s_ticks = 0, s_frames = sh::g_frames_drawn;
+}
+
 void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     constexpr uint32_t kTickLoop = 0x8001AE9Cu;  // return address there
     if (ctx.lr != kTickLoop)
@@ -488,25 +524,16 @@ void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     // 1P tick table also has 2-tick frames, which must stay as they are.
     const game::ModeSwitch settings = game::mode_switch();
     if (!sh::IsGuestRam(settings.address, kSettingsSize) || settings.two_players() == 0) {
+        LogSpeed("1P");
         SteadySpeedTick(action);
-        // Tests: SH_TICK_LOG=1 logs 1P world ticks and drawn frames per second (with steady_speed
-        // ticks stay ~60 on a slow PC); every call of this hook is one world tick.
-        static const bool s_log1 = std::getenv("SH_TICK_LOG") != nullptr;
-        if (s_log1) {
-            using clock = std::chrono::steady_clock;
-            static clock::time_point s_t0 = clock::now();
-            static unsigned s_ticks = 0;
-            static uint64_t s_f0 = sh::g_frames_drawn;
-            ++s_ticks;
-            if (clock::now() - s_t0 >= std::chrono::seconds(1)) {
-                sh::Log("1P: %u ticks de mundo/s, %llu frames/s", s_ticks,
-                        (unsigned long long)(sh::g_frames_drawn - s_f0));
-                s_t0 = clock::now(), s_ticks = 0, s_f0 = sh::g_frames_drawn;
-            }
-        }
         return;
     }
-    if (!sh::g_settings.two_player_60 || action.ticks_per_frame() < 2u)
+    LogSpeed("2P");
+    if (!sh::g_settings.two_player_60) {
+        SteadySpeedTick(action);
+        return;
+    }
+    if (action.ticks_per_frame() < 2u)
         return;
     const uint32_t left = action.ticks_left();
     if ((int32_t)left <= 0)
@@ -536,17 +563,6 @@ void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
         action.ticks_left() = 0u;
     }
     s_acc = std::max(s_acc, -kTick);
-    // Tests: SH_TICK_LOG=1 logs world ticks and frames per second (ticks must stay ~60 at any frame rate).
-    static const bool s_log = std::getenv("SH_TICK_LOG") != nullptr;
-    if (s_log) {
-        static clock::time_point s_t0 = now;
-        static unsigned s_world = 0, s_frames = 0;
-        s_world += two ? 2u : 1u, ++s_frames;
-        if (now - s_t0 >= std::chrono::seconds(1)) {
-            sh::Log("2P a 60: %u ticks de mundo/s, %u frames/s", s_world, s_frames);
-            s_t0 = now, s_world = s_frames = 0;
-        }
-    }
 }
 
 // GXDrawDone: the game waits until everything drawn so far is finished.

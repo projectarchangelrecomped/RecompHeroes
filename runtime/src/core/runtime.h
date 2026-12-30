@@ -326,7 +326,6 @@ struct Settings {
     AfterImageSettings after_image;  // Others > Modifiers > After-image
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
-    bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
     // Otros > Opciones JP del disco (japanese.cpp)
     bool jp_mouths = false;  // mouths of the scenes drawn by the game

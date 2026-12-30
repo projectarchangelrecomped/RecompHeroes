@@ -216,8 +216,6 @@ const char kDefaultIni[] =
     "after_image = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
     "pal60_speed = false\n"
-    "; steady_speed: 1 jugador por debajo de 60 FPS sin camara lenta (la logica recupera los fotogramas perdidos)\n"
-    "steady_speed = false\n"
     "; rumble_strength: fuerza de la vibracion del mando 0-100 (0 = sin vibracion; el juego la pide si esta activada en sus Opciones)\n"
     "rumble_strength = 100\n"
     "; team_blast_audio: que suena en un Team Blast: blast (su cancion, como el original), both (su cancion y la musica de la fase) o stage (solo la musica de la fase)\n"
@@ -556,8 +554,6 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.jump_tricks = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
         s.pal60_speed = ParseBool(it->second);
-    if (auto it = kv.find("steady_speed"); it != kv.end())
-        s.steady_speed = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
         s.rumble_strength = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("team_blast_audio"); it != kv.end())
@@ -729,7 +725,6 @@ void SettingsSave() {
         {"uncapped_combo", s.uncapped_combo ? "true" : "false"},
         {"jump_tricks", s.jump_tricks ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
-        {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"team_blast_audio", std::string(kTeamBlastAudio[std::clamp(s.team_blast_audio, 0, int(std::size(kTeamBlastAudio)) - 1)])},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
@@ -950,7 +945,6 @@ void SettingsApplyRenderer() {
             .cheat_spboost = &g_settings.cheat_spboost,
             .cheat_sptime = &g_settings.cheat_sptime,
             .cheat_keepkey = &g_settings.cheat_keepkey,
-            .steady_speed = &g_settings.steady_speed,
             .retroachievements = &g_settings.retroachievements,
             .ach_popup = &g_settings.ach_popup,
             .ach_volume = &g_settings.ach_volume,

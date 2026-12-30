@@ -121,7 +121,6 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_spboost;   // endless boost in the special stages
   bool* cheat_sptime;    // the special stages' clock does not run
   bool* cheat_keepkey;   // a hit or a lost life does not take the Special Stage key away
-  bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
   bool* retroachievements;  // Logros: RetroAchievements on (runtime retroachievements.cpp); null = the tab hidden
   int* ach_popup;           // Logros: unlock popup 0 full, 1 reduced, 2 minimal, 3 none
   int* ach_volume;          // Logros: the popup's sounds, percent
