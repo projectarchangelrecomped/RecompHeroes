@@ -57,7 +57,7 @@ constexpr CardSpec kAchCard{28, 29, {6, 8},
 bool g_ach = false;           // the Achievements card has the cursor
 bool g_open_pending = false;  // decide segment playing; open the screen when it ends
 
-// HD menu words, per card (plain, lit): our 1x art and, built the first time the texture hook sees it
+// HD menu words, per card (plain, lit): our 1x art and, built with it or the first time the texture hook sees it
 // with HD menu words ready (Fuente HD may be switched on later), its 4x version: CG Theater's 4x card
 // with its word's box cleaned and our 4x word on top. The word layers (ach_plain / ach_lit) are fitted on
 // the 1x art SH_ACH_DUMP writes (debugHeroes).
@@ -72,7 +72,8 @@ struct HdCard {
     std::vector<uint8_t> high;  // empty: none
 };
 std::mutex g_hd_mu;
-HdCard g_hd[2];  // under g_hd_mu
+HdCard g_hd[2];        // under g_hd_mu
+int g_hd_language = -1;  // of the cards in it
 
 // Straight-alpha "over" of `top` onto `dst` (same size).
 void Over(std::vector<uint8_t>& dst, const std::vector<uint8_t>& top) {
@@ -408,11 +409,33 @@ const char* Label(int lang) {
     }
 }
 
+void BuildHigh(HdCard& c, int k) {
+    c.built = true;
+    std::vector<uint8_t> layer;
+    uint32_t lw = 0, lh = 0;
+    if (sh::MenuWordsLayer(kLayer[k], layer, lw, lh) && lw == c.src.w * kScale && lh == c.src.h * kScale &&
+        sh::MenuWordsParts(c.src_hash, c.src.w, c.src.h, c.src.rgba.data(), &c.high, nullptr) &&
+        c.high.size() == layer.size())
+        Over(c.high, layer);
+    else
+        c.high.clear();
+    sh::Log("logros: tarjeta %s de EXTRA en HD: %s", k == 0 ? "normal" : "iluminada", c.high.empty() ? "no" : "si");
+}
+
 }  // namespace
 
 namespace sh {
 bool AchievementsCard(MainCardArt& out) {
     const int lang = GuestLanguage();
+    {
+        std::lock_guard<std::mutex> lock(g_hd_mu);
+        if (g_hd_language == lang && (g_hd[0].built || !MenuWordsReady())) {
+            for (int i = 0; i < 2; ++i)
+                out.rgba[i] = g_hd[i].low, out.w[i] = g_hd[i].w, out.h[i] = g_hd[i].h;
+            out.spec = &kAchCard;
+            return true;
+        }
+    }
     static const char* const kDir[7] = {"J", "E", "F", "S", "G", "I", "K"};
     const char* dir = kDir[std::clamp(lang, 0, 6)];
     auto one = disc::ReadAll(g_game_dir / "files" / "advertise" / dir / "adv_mainmenu.one");
@@ -445,12 +468,13 @@ bool AchievementsCard(MainCardArt& out) {
         hd[i].low = out.rgba[i], hd[i].w = out.w[i], hd[i].h = out.h[i];
         hd[i].src_hash = XXH3_64bits(texels[i].data(), texels[i].size());
         hd[i].src = std::move(src[i]);
+        if (MenuWordsReady())
+            BuildHigh(hd[i], i);
     }
-    {
-        std::lock_guard<std::mutex> lock(g_hd_mu);
-        for (int i = 0; i < 2; ++i)
-            g_hd[i] = std::move(hd[i]);
-    }
+    std::lock_guard<std::mutex> lock(g_hd_mu);
+    for (int i = 0; i < 2; ++i)
+        g_hd[i] = std::move(hd[i]);
+    g_hd_language = lang;
     out.spec = &kAchCard;
     return true;
 }
@@ -465,18 +489,8 @@ bool AchievementsReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
         if (c.w != w || c.h != h || c.low.size() != size_t(w) * h * 4 ||
             std::memcmp(rgba, c.low.data(), c.low.size()) != 0)
             continue;
-        if (!c.built) {
-            c.built = true;
-            std::vector<uint8_t> layer;
-            uint32_t lw = 0, lh = 0;
-            if (MenuWordsLayer(kLayer[k], layer, lw, lh) && lw == c.src.w * kScale && lh == c.src.h * kScale &&
-                MenuWordsParts(c.src_hash, c.src.w, c.src.h, c.src.rgba.data(), &c.high, nullptr) &&
-                c.high.size() == layer.size())
-                Over(c.high, layer);
-            else
-                c.high.clear();
-            Log("logros: tarjeta %s de EXTRA en HD: %s", k == 0 ? "normal" : "iluminada", c.high.empty() ? "no" : "si");
-        }
+        if (!c.built)
+            BuildHigh(c, k);
         if (c.high.empty())
             return false;
         out = c.high;

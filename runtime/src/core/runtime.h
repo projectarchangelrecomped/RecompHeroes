@@ -34,10 +34,6 @@ bool MemoryInit();
 // Joins the RAM above kMem1Size to the game heap; false while the game has no heap yet (true when
 // joined now or before). Game thread only.
 bool JoinExtraRam();
-// The guest RAM in use, for scans of it (read only): the console's 24 MB whole, then the allocated
-// heap blocks above it (the rest of that RAM is a free block never touched, kept out of the
-// working set). f(ea, bytes) per range. Game thread only.
-void ForEachUsedRamRange(void (*f)(uint32_t ea, uint32_t bytes, void* user), void* user);
 // Host pointer for a guest virtual (0x8/0xC) or physical address, or nullptr.
 uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
 // `ea` is a guest RAM address with at least `span` bytes after it (pointer sanity check).
@@ -336,6 +332,7 @@ struct Settings {
     bool jp_voices = false;  // short voices and Team Chaotix's Team Blast song
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool spanish_challenge_title = false;    // Challenge's title is seen in Spanish (challenge_title.cpp)
+    bool challenge_cheese = false;           // Cheese is with Cream in Challenge (challenge_cheese.cpp)
     int team_blast_audio = kBlastSongOnly;  // what sounds during a Team Blast (japanese.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
@@ -420,6 +417,9 @@ struct MainCardArt {
 uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);
 uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);  // options_hex.cpp
 void ChallengeTitleAfterExpand(uint32_t file, uint32_t size);  // challenge_title.cpp
+void MoveChallengeCheese(PPCContext& ctx, uint8_t* base, uint32_t character);  // challenge_cheese.cpp
+// Draws their art ahead, in the background: 60-80 ms of the title screen if the menu has to do it as it loads.
+void PrepareMainMenuCards();
 // Index of the card's first FRAME label in the menu's label table (`obj`: ADV_MAINMENU); 0 if this
 // movie has no such card.
 uint32_t MainMenuCardLabels(uint32_t obj, MainCard card);

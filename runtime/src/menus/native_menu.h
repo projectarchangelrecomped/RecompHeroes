@@ -78,6 +78,8 @@ struct GuestFrame {
 };
 
 bool IsRam(uint32_t ea);
+// The object of the screen on show; 0 none. With `class_name`, only if it is one of that class ("ADV_TITLE").
+uint32_t ScreenOnShow(const char* class_name = nullptr);
 void PutString(uint32_t ea, const char* s);
 
 constexpr uint32_t kLeft = 1, kRight = 2, kDown = 4, kUp = 8;

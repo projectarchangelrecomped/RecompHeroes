@@ -10,6 +10,7 @@
 #include <zstd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -811,8 +812,6 @@ void Build(LangWords& L) {
     }
     if (PakLoad(L.dir + "pause_opciones.png", L.pause_word, L.pause_w, L.pause_h))
         L.pause_ready.store(true, std::memory_order_release);
-    static std::once_flag s_hud;  // the same in every language
-    std::call_once(s_hud, BuildHudDigits);
     for (Mission& m : L.missions) {
         std::vector<uint8_t> out;
         uint32_t ow = 0, oh = 0;
@@ -832,6 +831,8 @@ void Build(LangWords& L) {
 
 void Worker(LangWords* L) {
     plat::LowerThreadPriority();
+    static std::once_flag s_hud;  // the same in every language
+    std::call_once(s_hud, BuildHudDigits);  // first: the render thread takes 70 ms if it has to make them
     Load(*L);         // the hash of each texture: the hook can tell them (ready)
     if (L->ready.load(std::memory_order_acquire))
         Build(*L);    // then every final texture
@@ -1036,6 +1037,13 @@ void MenuWordsFrame() {
     if (flush)
         ++gxruntime::gxcore::g_texture_replace_generation;
     was_ready = ready;
+
+    // The main menu's own cards take their letters from the menu's: drawn again with another language or font.
+    static std::array<int, 3> cards = {-1, -1, -1};
+    if (const std::array<int, 3> now = {lang, GuestLanguage(), ready}; (ready || !want) && now != cards) {
+        cards = now;
+        RunBackground("tarjetas del menu principal", PrepareMainMenuCards);
+    }
 }
 
 }  // namespace sh

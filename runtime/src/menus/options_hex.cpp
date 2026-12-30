@@ -903,14 +903,13 @@ std::vector<OldTexts> g_old_texts;
 // one's address back, so the address alone never showed the old one gone (the texts piled up,
 // ~300 KB a change, until the heap ran out: Options without its hexagons, then a crash).
 uint32_t g_screen_gen = 0;
-uint32_t ActiveScreen();
 
 // Frees the texts a language change replaced once the screen alive then is gone (the game's own
 // free functions, with the old ones put back in the globals for the call).
 void FreeOldTexts(PPCContext& ctx, uint8_t* base) {
     for (size_t i = 0; i < g_old_texts.size();) {
         const OldTexts o = g_old_texts[i];
-        if (ActiveScreen() == o.screen && g_screen_gen == o.gen) {
+        if (ScreenOnShow() == o.screen && g_screen_gen == o.gen) {
             ++i;
             continue;
         }
@@ -944,7 +943,7 @@ bool ReloadMenuTexts(PPCContext& ctx, uint8_t* base, game::ModeSwitch settings) 
     // (crash in the next screen's malloc). The new ones are loaded beside them.
     // MESSAGE is the font: OnLangChange builds the one western font (a_euascii) for every PC
     // language (1..5) only when there is none, so it stays; only Japanese / Korean ones change it.
-    OldTexts old{ActiveScreen(), g_screen_gen, message_font(), utx_file(), utx_table()};
+    OldTexts old{ScreenOnShow(), g_screen_gen, message_font(), utx_file(), utx_table()};
     if (const uint8_t lang = settings.language(); lang >= 1u && lang <= 5u)
         old.message = 0u;
     else
@@ -966,13 +965,6 @@ bool ReloadMenuTexts(PPCContext& ctx, uint8_t* base, game::ModeSwitch settings) 
     game::menu_host().texts_language() = uint32_t(int32_t(int8_t(settings.language())));
     Log("idioma: textos y pistas del menú recargados");
     return true;
-}
-
-// The object of the screen on show; 0 none.
-uint32_t ActiveScreen() {
-    constexpr uint32_t kFirstChild = 0x14u;  // of a TObject, the game's tree of tasks
-    const uint32_t container = game::menu_host().container();
-    return IsGuestRam(container, 0x18u) ? Read32(container + kFirstChild) : 0u;
 }
 
 // Whether screen `id` in `mode` can be reloaded now; keeps what it needs to come back to.
@@ -1017,7 +1009,7 @@ bool Reloadable(game::MenuScreenId id, uint32_t mode, uint32_t obj, Place& place
 // The screen on show waits for the player (what Reloadable takes, and the title / Audio room ones).
 bool ScreenIdle() {
     const game::MenuHost host = game::menu_host();
-    const game::MenuScreen screen{ActiveScreen()};
+    const game::MenuScreen screen{ScreenOnShow()};
     if (host.state() != host.kStateRunning || !IsGuestRam(screen.address, screen.kSize))
         return false;
     const game::MenuScreenId id = host.screen_id();
@@ -1125,7 +1117,7 @@ void HeapFree(uint32_t& total_kb, uint32_t& big_kb) {
 void StepScreenReload(PPCContext& ctx, uint8_t* base, ScreenReload& r, bool want) {
     const game::MenuHost host = game::menu_host();
     const uint32_t state = host.state();
-    const game::MenuScreen screen{ActiveScreen()};
+    const game::MenuScreen screen{ScreenOnShow()};
     if (r.phase == 0) {
         if (!want || state != host.kStateRunning || !IsGuestRam(screen.address, screen.kSize))
             return;

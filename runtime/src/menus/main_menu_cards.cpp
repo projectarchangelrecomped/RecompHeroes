@@ -50,6 +50,13 @@ const char* const kName[sh::kNumMainCards] = {"SALIR", "Logros"};
 }  // namespace
 
 namespace sh {
+void PrepareMainMenuCards() {
+    for (int c = 0; c < kNumMainCards; ++c) {
+        MainCardArt art;
+        GetArt(MainCard(c), art);
+    }
+}
+
 uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size) {
     if (g_guest_scratch == 0 || size < 0x100u || size > 0x200000u)
         return size;

@@ -105,26 +105,4 @@ bool JoinExtraRam() {
     return true;
 }
 
-// The console's RAM, and of the RAM above it the blocks in use. A block is free when it is in the free list (it has a
-// previous or a next one there, or it is the only one).
-void ForEachUsedRamRange(void (*f)(uint32_t ea, uint32_t bytes, void* user), void* user) {
-    f(kGuestRamStart, kMem1Size, user);
-    if (kFence.size() != kFenceSize)
-        return;  // not joined yet: the RAM above 24 MB is unused
-    const uint32_t head = game::first_free_block();
-    game::HeapBlock block = kFence;
-    for (uint32_t i = 0; i < kMostBlocks && IsGuestRam(block.address, block.kHeaderSize) && block.address >= kFence.address;
-         ++i) {
-        const uint32_t size = block.size(), up = block.above();
-        if (size < block.kHeaderSize || size > kGuestRamEnd - block.address)
-            break;  // not a block header
-        const bool free = block.previous_free() != 0 || block.next_free() != 0 || block.address == head;
-        if (!free)
-            f(block.address, size, user);
-        if (up <= block.address)
-            break;  // the top block
-        block = {up};
-    }
-}
-
 }  // namespace sh

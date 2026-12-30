@@ -249,6 +249,8 @@ bool BuildArt(int lang, bool hd, Art& out) {
 }
 
 std::shared_ptr<const Art> GetArt() {
+    static std::mutex s_building;  // only once, if the menu needs it while PrepareMainMenuCards is at it
+    std::lock_guard<std::mutex> building(s_building);
     const int lang = std::clamp(sh::GameLanguageOr(sh::g_settings.language), 0, 4);
     const bool hd = sh::MenuWordsReady();
     const int key = lang * 2 + (hd ? 1 : 0);

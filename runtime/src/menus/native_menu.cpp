@@ -23,6 +23,16 @@ GuestFrame::~GuestFrame() { ctx.r[1] = sp; }
 
 bool IsRam(uint32_t ea) { return IsGuestRam(ea, 0x40u); }
 
+uint32_t ScreenOnShow(const char* class_name) {
+    constexpr uint32_t kFirstChild = 0x14u;  // of a TObject, the game's tree of tasks. The first field is its class name
+    const uint32_t container = game::menu_host().container();
+    const uint32_t screen = IsRam(container) ? Read32(container + kFirstChild) : 0u;
+    if (class_name == nullptr)
+        return screen;
+    const uint32_t name = IsRam(screen) ? Read32(screen) : 0u;
+    return IsRam(name) && std::strcmp(reinterpret_cast<const char*>(g_base + name), class_name) == 0 ? screen : 0u;
+}
+
 void PutString(uint32_t ea, const char* s) {
     const size_t n = std::strlen(s) + 1;
     std::memcpy(GuestPtr(ea, uint32_t(n)), s, n);

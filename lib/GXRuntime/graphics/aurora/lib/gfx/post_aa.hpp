@@ -19,11 +19,13 @@ struct Target {
   uint32_t msaaSamples;  // of the pass apply() draws in
 };
 
-// Between the two passes: copies the picture and finds its edges. False (no GPU memory): nothing to apply.
+// Every frame, with what the option said when it was recorded. On: its shaders start to be made, in the background, long
+// before the first 3D picture (0.2 s). Off: everything leaves video memory.
+void follow(Mode option, uint32_t msaaSamples);
+// Between the two passes: copies the picture and finds its edges. False (shaders not made yet, no GPU memory): nothing to apply.
 bool prepare(const wgpu::CommandEncoder& cmd, Mode mode, const Target& target);
 // First draw of the second pass: the smoothed picture over the EFB (color only: alpha and depth stay).
 void apply(const wgpu::RenderPassEncoder& pass, Mode mode, const Target& target);
-void release();  // turned off: its textures leave video memory
 void shutdown();
 
 } // namespace aurora::gfx::post_aa

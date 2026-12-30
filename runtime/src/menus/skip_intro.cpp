@@ -4,8 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iterator>
-#include <mutex>
+#include <utility>
 
 #include "native_menu.h"
 #include "ppc_recomp_shared.h"
@@ -28,107 +27,7 @@ struct FileSelectScreen : game::MenuScreen {
 enum class FileStatus : uint32_t { Empty = 0, Save = 1, NotLookedAt = 2 };  // read like the game's fn_801248E8
 game::Value<FileStatus> file_status(uint32_t card_manager, uint32_t file) { return {card_manager + 0xD8u + file * 4u}; }
 
-// Every task of the menus starts with the address of its class name and has its vtable after a few more fields. In the
-// module's data, the vtables come just after the names.
-constexpr uint32_t kTaskVtable = 0x18u, kTaskHeaderSize = 0x1Cu;
-constexpr uint32_t kNamesSize = 0x1000u, kNamesToVtables = 0x2000u;  // at most
-constexpr uint32_t kNearNames = 0x20000u;                            // the module's own data, where no task is
-
-struct Task {
-    const char* name;
-    uint32_t str = 0;  // address of the class name string in advertiseD's data
-    uint32_t obj = 0;  // the live task (0 none)
-};
-Task g_tasks[] = {{"ADV_TITLE"}, {"ADV_FILESELECT"}, {"ADV_MAINMENU"}};
-// g_tasks: guest thread (SkipIntroFrame) and render thread (TitleQuitPhase, on a Back press).
-std::mutex g_tasksMutex;
-
-// Both scans cover the guest RAM in use, not only the console's 24 MB: the RAM above it joins the
-// game heap at boot (JoinExtraRam) and big allocations (modules, tasks) are cut from it.
-struct FindStr {
-    const char* s;
-    size_t n;
-    uint32_t found;
-};
-uint32_t FindString(const char* s) {
-    FindStr q{s, std::strlen(s) + 1, 0};
-    ForEachUsedRamRange(
-        [](uint32_t ea, uint32_t bytes, void* user) {
-            auto& q = *static_cast<FindStr*>(user);
-            const uint8_t* m = g_base + ea;
-            for (uint32_t off = 0; q.found == 0 && off + q.n < bytes; off += 4)
-                if (m[off] == uint8_t(q.s[0]) && std::memcmp(m + off, q.s, q.n) == 0)
-                    q.found = ea + off;
-        },
-        &q);
-    return q.found;
-}
-
-// One pass over the RAM in use for all the missing tasks, the module's
-// own data skipped; words compared as stored (big-endian).
-void FindObjects() {
-    static_assert(std::size(g_tasks) == 3);
-    // Byte-swapped class name pointers of the missing tasks; unused slots repeat one of them.
-    uint32_t want[3] = {};
-    size_t n = 0;
-    for (const Task& t : g_tasks)
-        if (t.obj == 0 && t.str != 0)
-            want[n++] = __builtin_bswap32(t.str);
-    if (n == 0)
-        return;
-    for (size_t i = n; i < 3; ++i)
-        want[i] = want[0];
-    ForEachUsedRamRange(
-        [](uint32_t base_ea, uint32_t bytes, void* user) {
-            const uint32_t* want = static_cast<const uint32_t*>(user);
-            const uint32_t* w = reinterpret_cast<const uint32_t*>(g_base + base_ea);
-            const uint32_t words = bytes / 4;
-            for (uint32_t k = 0; k < words; ++k) {
-                const uint32_t x = w[k];
-                if (x != want[0] && x != want[1] && x != want[2])
-                    continue;
-                const uint32_t ea = base_ea + k * 4;
-                if (!IsGuestRam(ea, kTaskHeaderSize))
-                    continue;
-                for (Task& t : g_tasks) {
-                    if (t.obj != 0 || t.str == 0 || x != __builtin_bswap32(t.str) ||
-                        (ea > t.str - kNearNames && ea < t.str + kNearNames))
-                        continue;
-                    const uint32_t vt = Read32(ea + kTaskVtable);
-                    if (vt > t.str && vt - t.str < kNamesToVtables)
-                        t.obj = ea;
-                }
-            }
-        },
-        want);
-}
-
-// Keeps g_tasks up to date: a cheap check per frame, a scan every `period` frames while one is missing.
-void Track(unsigned frame, unsigned period) {
-    bool missing = false;
-    for (Task& t : g_tasks) {
-        if (t.str != 0 && std::memcmp(g_base + t.str, t.name, std::strlen(t.name) + 1) != 0)
-            t.str = 0;  // advertiseD unlinked / moved
-        if (t.obj != 0 && (t.str == 0 || Read32(t.obj) != t.str))
-            t.obj = 0;
-        missing |= t.obj == 0 && t.str != 0;
-    }
-    if ((!missing && g_tasks[0].str != 0) || frame % period != 0)
-        return;
-    if (g_tasks[0].str == 0) {  // the names sit together in advertiseD's data
-        const uint32_t first = FindString(g_tasks[0].name);
-        if (first == 0)
-            return;
-        for (Task& t : g_tasks) {
-            for (uint32_t ea = first; ea < first + kNamesSize; ea += 4)
-                if (std::memcmp(g_base + ea, t.name, std::strlen(t.name) + 1) == 0) {
-                    t.str = ea;
-                    break;
-                }
-        }
-    }
-    FindObjects();
-}
+constexpr char kTitleClass[] = "ADV_TITLE", kFileSelectClass[] = "ADV_FILESELECT", kMainMenuClass[] = "ADV_MAINMENU";
 
 uint16_t g_buttons = 0;  // pressed on pad 1 this frame (SkipIntroButtons)
 bool g_done = false;     // reached the main menu (or gave up): never again this run
@@ -159,8 +58,7 @@ void StartTitleTheme(PPCContext& ctx, uint8_t* base) {
     sub_800CCC6C(sub, base);  // PlayBGM(adx)
 }
 
-void DriveTitle(const Task& t, PPCContext& ctx, uint8_t* base) {
-    const game::TitleScreen title{t.obj};
+void DriveTitle(const game::TitleScreen& title, PPCContext& ctx, uint8_t* base) {
     const uint32_t mode = title.mode(), next = title.next_mode();
     if (mode == title.kModeLogos && next == title.kModeLogos) {
         title.next_mode() = title.kModePressStart;  // logos over: what the game does when their timeline ends
@@ -189,8 +87,7 @@ void PressA(uint32_t screen) {
 
 // File select, with the cursor where the game put it. Only a file that holds a save
 // is opened, with the box's first line (Start, the default); anything else is left to the player.
-void DriveFileSelect(const Task& t) {
-    const FileSelectScreen screen{t.obj};
+void DriveFileSelect(const FileSelectScreen& screen) {
     const uint32_t mode = screen.mode(), next = screen.next_mode();
     if (mode != next)
         return;
@@ -233,8 +130,7 @@ uint16_t SkipIntroButtons() { return g_buttons; }
 
 // Back-to-quit dialog (aurora pc_menu_quit.inc asks on a Back press, render thread): 1 the title
 // (boot logos, PRESS START), 2 an attract demo (a stage with ModeSwitch::demo), 0
-// anywhere else. The title task must be in one of its two modes with START not taken and no file
-// select / main menu task alive (a freed title task keeps its last mode 2 / 3, or START taken).
+// anywhere else. The title must be in one of its two modes with START not taken.
 int TitleQuitPhase() {
     const game::ModeSwitch settings = game::mode_switch();
     if (!sh::IsGuestRam(settings.address, 0x40u))
@@ -243,10 +139,8 @@ int TitleQuitPhase() {
         return settings.demo() != 0 ? 2 : 0;
     if (MovieLoaded())
         return 0;
-    std::lock_guard lk{g_tasksMutex};
-    Track(0, 1);  // a missing task: one MEM1 pass (~3 ms), only on the press
-    const game::TitleScreen title{g_tasks[0].obj};
-    if (title.address == 0 || g_tasks[1].obj != 0 || g_tasks[2].obj != 0)
+    const game::TitleScreen title{menu::ScreenOnShow(kTitleClass)};
+    if (title.address == 0)
         return 0;
     const uint32_t mode = title.mode(), next = title.next_mode();
     return (mode == title.kModeLogos || mode == title.kModePressStart) && next == mode && title.start_pressed() == 0 ? 1
@@ -271,26 +165,26 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base) {
         return;
     static unsigned frame = 0;
     ++frame;
-    std::lock_guard lk{g_tasksMutex};
     if (StageLoaded() || MovieLoaded()) {  // past the title (a video: debug player, story)
         g_done = true;
         return;
     }
-    Track(frame, drive || relogos ? 8u : 30u);
-    const game::TitleScreen title{g_tasks[0].obj};
+    const game::TitleScreen title{menu::ScreenOnShow(kTitleClass)};
+    const FileSelectScreen files{menu::ScreenOnShow(kFileSelectClass)};
+    const game::MainMenuScreen main_menu{menu::ScreenOnShow(kMainMenuClass)};
     if (relogos && title.address != 0 && title.mode() == title.kModeLogos && title.next_mode() == title.kModeLogos) {
         title.next_mode() = title.kModePressStart;
         StartTitleTheme(ctx, base);
         Log("skip_intro: logos skipped (back to the title)");
     }
     if (drive) {
-        if (g_tasks[2].obj != 0) {
+        if (main_menu.address != 0) {
             g_done = true;  // main menu
             Log("skip_intro: main menu at %.2f s", double(TimebaseNow()) / double(kTimebaseHz));
-        } else if (g_tasks[1].obj != 0) {
-            DriveFileSelect(g_tasks[1]);
-        } else if (g_tasks[0].obj != 0) {
-            DriveTitle(g_tasks[0], ctx, base);
+        } else if (files.address != 0) {
+            DriveFileSelect(files);
+        } else if (title.address != 0) {
+            DriveTitle(title, ctx, base);
         }
         if (frame > 60 * 60)
             g_done = true;  // safety: never drive past the first minute
@@ -304,10 +198,12 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base) {
     // Mode, next mode and the fields each screen has after the common ones. 0x84 changes every frame on the title.
     const uint32_t offs[] = {0x28, 0x2C, 0x80, 0x84, 0x88, 0xA0, 0xA8};
     int n = 1;
-    for (const Task& t : g_tasks) {
-        cur[n++] = t.obj;
+    const std::pair<const char*, uint32_t> screens[] = {
+        {kTitleClass, title.address}, {kFileSelectClass, files.address}, {kMainMenuClass, main_menu.address}};
+    for (const auto& [name, screen] : screens) {
+        cur[n++] = screen;
         for (uint32_t o : offs)
-            cur[n++] = t.obj ? Read32(t.obj + o) : 0;
+            cur[n++] = screen ? Read32(screen + o) : 0;
     }
     if (std::memcmp(cur, last, sizeof cur) != 0) {
         char buf[512];
@@ -317,9 +213,9 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base) {
             if (c[0] == 0)
                 continue;
             p += std::snprintf(buf + p, sizeof buf - p, " | %s %08X m%d s%d 80=%X 84=%X 88=%X A0=%d A8=%d",
-                               g_tasks[i].name + 4, c[0], int(c[1]), int(c[2]), c[3], c[4], c[5], int(c[6]), int(c[7]));
+                               screens[i].first + 4, c[0], int(c[1]), int(c[2]), c[3], c[4], c[5], int(c[6]), int(c[7]));
         }
-        if (const FileSelectScreen files{g_tasks[1].obj}; files.address != 0) {
+        if (files.address != 0) {
             const uint32_t mgr = files.card_manager();
             const auto status = [mgr](uint32_t file) { return uint32_t(FileStatus(file_status(mgr, file))); };
             if (sh::IsGuestRam(mgr))

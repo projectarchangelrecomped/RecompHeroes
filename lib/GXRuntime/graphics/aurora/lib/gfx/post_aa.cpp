@@ -9,7 +9,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -457,11 +459,18 @@ struct Texture {
   wgpu::Texture texture;
   wgpu::TextureView view;
 };
+struct Tables {
+  std::vector<uint8_t> area, search;
+};
+using Pipeline = std::shared_future<wgpu::RenderPipeline>;
+struct Shaders {  // made on other threads: see follow()
+  std::array<Pipeline, 2> apply;  // FXAA, SMAA
+  Pipeline edges, weights;
+  std::shared_future<Tables> tables;
+};
 struct State {
   wgpu::Sampler sampler;
-  std::array<wgpu::RenderPipeline, 2> applyPipeline;  // FXAA, SMAA
-  std::array<wgpu::BindGroup, 2> applyGroup;
-  wgpu::RenderPipeline edgesPipeline, weightsPipeline;
+  std::array<wgpu::BindGroup, 2> applyGroup;  // FXAA, SMAA
   wgpu::BindGroup edgesGroup, weightsGroup;
   Texture area, search;  // SMAA's tables
   Texture color, edges, weights;  // of the EFB's size
@@ -470,6 +479,7 @@ struct State {
   std::chrono::steady_clock::time_point retry{};  // no video memory for its textures: not before then
 };
 } // namespace
+static Shaders g_shaders;
 static State g;
 
 static Texture make_texture(const char* label, uint32_t w, uint32_t h, wgpu::TextureFormat format, wgpu::TextureUsage usage) {
@@ -501,8 +511,7 @@ static Texture make_table(const char* label, uint32_t w, uint32_t h, wgpu::Textu
 }
 
 // `samples` 0: a pass of its own, no depth. Else: a draw in the EFB's pass.
-static wgpu::RenderPipeline make_pipeline(const char* label, std::string_view fragment, wgpu::TextureFormat format,
-                                          uint32_t samples) {
+static Pipeline make_pipeline(const char* label, std::string_view fragment, wgpu::TextureFormat format, uint32_t samples) {
   const std::string code = std::string{kVertex} + std::string{fragment};
   wgpu::ShaderSourceWGSL source{};
   source.code = std::string_view{code};
@@ -532,7 +541,46 @@ static wgpu::RenderPipeline make_pipeline(const char* label, std::string_view fr
       .multisample = {.count = std::max(samples, 1u), .mask = UINT32_MAX},
       .fragment = &fragmentState,
   };
-  return g_device.CreateRenderPipeline(&descriptor);
+  const auto made = std::make_shared<std::promise<wgpu::RenderPipeline>>();
+  g_device.CreateRenderPipelineAsync(
+      &descriptor, wgpu::CallbackMode::AllowSpontaneous,
+      [made](wgpu::CreatePipelineAsyncStatus status, wgpu::RenderPipeline pipeline, wgpu::StringView message) {
+        if (status != wgpu::CreatePipelineAsyncStatus::Success)
+          Log.error("no antialiasing: {}", message);
+        made->set_value(std::move(pipeline));
+      });
+  return made->get_future().share();
+}
+
+template <typename T>
+static bool is_made(const std::shared_future<T>& thing) {
+  return thing.valid() && thing.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+static bool is_ready(const Pipeline& pipeline) { return is_made(pipeline) && pipeline.get() != nullptr; }
+
+void follow(Mode option, uint32_t msaaSamples) {
+  if (option == Mode::Off) {
+    if (g_shaders.apply[0].valid() || g_shaders.apply[1].valid())
+      shutdown();
+    return;
+  }
+  const bool smaa = option == Mode::Smaa;
+  auto& apply = g_shaders.apply[smaa];  // the EFB's sample count does not change while the device lives
+  if (apply.valid())
+    return;
+  apply = make_pipeline(smaa ? "SMAA blend" : "FXAA", smaa ? kSmaaBlend : kFxaa,
+                        webgpu::g_graphicsConfig.surfaceConfiguration.format, msaaSamples);
+  if (!smaa)
+    return;
+  g_shaders.edges = make_pipeline("SMAA edges", kSmaaEdges, wgpu::TextureFormat::RG8Unorm, 0);
+  g_shaders.weights = make_pipeline("SMAA weights", kSmaaWeights, wgpu::TextureFormat::RGBA8Unorm, 0);
+  g_shaders.tables = std::async(std::launch::async, [] { return Tables{build_area_table(), build_search_table()}; });
+}
+
+static bool shaders_ready(Mode mode) {
+  if (mode == Mode::Fxaa)
+    return is_ready(g_shaders.apply[0]);
+  return is_ready(g_shaders.apply[1]) && is_ready(g_shaders.edges) && is_ready(g_shaders.weights) && is_made(g_shaders.tables);
 }
 
 static wgpu::BindGroup make_group(const wgpu::RenderPipeline& pipeline, std::initializer_list<wgpu::BindGroupEntry> entries) {
@@ -576,9 +624,11 @@ static bool make_targets(Mode mode, const wgpu::Extent3D& size) {
     return true;
   }
   if (!g.area.view)
-    g.area = make_table("SMAA areas", kAreaW, kAreaH, wgpu::TextureFormat::RG8Unorm, 2, build_area_table());
+    g.area = make_table("SMAA areas", kAreaW, kAreaH, wgpu::TextureFormat::RG8Unorm, 2,
+                        g_shaders.tables.get().area);
   if (!g.search.view)
-    g.search = make_table("SMAA searches", kSearchW, kSearchH, wgpu::TextureFormat::R8Unorm, 1, build_search_table());
+    g.search = make_table("SMAA searches", kSearchW, kSearchH, wgpu::TextureFormat::R8Unorm, 1,
+                          g_shaders.tables.get().search);
   if (!g.edges.view)
     g.edges = make_texture("SMAA edges", size.width, size.height, wgpu::TextureFormat::RG8Unorm,
                            wgpu::TextureUsage::RenderAttachment);
@@ -587,17 +637,13 @@ static bool make_targets(Mode mode, const wgpu::Extent3D& size) {
                              wgpu::TextureUsage::RenderAttachment);
   if (!g.area.view || !g.search.view || !g.edges.view || !g.weights.view)
     return false;
-  if (!g.edgesPipeline)
-    g.edgesPipeline = make_pipeline("SMAA edges", kSmaaEdges, wgpu::TextureFormat::RG8Unorm, 0);
-  if (!g.weightsPipeline)
-    g.weightsPipeline = make_pipeline("SMAA weights", kSmaaWeights, wgpu::TextureFormat::RGBA8Unorm, 0);
   if (!g.edgesGroup)
-    g.edgesGroup = make_group(g.edgesPipeline, {{.binding = 0, .textureView = g.color.view}});
+    g.edgesGroup = make_group(g_shaders.edges.get(), {{.binding = 0, .textureView = g.color.view}});
   if (!g.weightsGroup)
-    g.weightsGroup = make_group(g.weightsPipeline, {{.binding = 0, .sampler = g.sampler},
-                                                    {.binding = 1, .textureView = g.edges.view},
-                                                    {.binding = 2, .textureView = g.area.view},
-                                                    {.binding = 3, .textureView = g.search.view}});
+    g.weightsGroup = make_group(g_shaders.weights.get(), {{.binding = 0, .sampler = g.sampler},
+                                                          {.binding = 1, .textureView = g.edges.view},
+                                                          {.binding = 2, .textureView = g.area.view},
+                                                          {.binding = 3, .textureView = g.search.view}});
   return true;
 }
 
@@ -624,7 +670,7 @@ static void draw_pass(const wgpu::CommandEncoder& cmd, const char* label, const 
 bool prepare(const wgpu::CommandEncoder& cmd, Mode mode, const Target& target) {
   g.ready = false;
   const auto now = std::chrono::steady_clock::now();
-  if (mode == Mode::Off || !target.color || now < g.retry)
+  if (mode == Mode::Off || !target.color || now < g.retry || !shaders_ready(mode))
     return false;
   if (!make_targets(mode, target.size)) {
     g = {};  // what it did get goes back; the picture stays as it is
@@ -635,8 +681,8 @@ bool prepare(const wgpu::CommandEncoder& cmd, Mode mode, const Target& target) {
   const wgpu::Extent3D size{target.size.width, target.size.height, 1};
   cmd.CopyTextureToTexture(&src, &dst, &size);
   if (mode == Mode::Smaa) {
-    draw_pass(cmd, "SMAA edges", g.edges.view, g.edgesPipeline, g.edgesGroup);
-    draw_pass(cmd, "SMAA weights", g.weights.view, g.weightsPipeline, g.weightsGroup);
+    draw_pass(cmd, "SMAA edges", g.edges.view, g_shaders.edges.get(), g.edgesGroup);
+    draw_pass(cmd, "SMAA weights", g.weights.view, g_shaders.weights.get(), g.weightsGroup);
   }
   g.ready = true;
   return true;
@@ -646,12 +692,7 @@ void apply(const wgpu::RenderPassEncoder& pass, Mode mode, const Target& target)
   if (!g.ready)
     return;
   const size_t m = mode == Mode::Smaa ? 1 : 0;
-  auto& pipeline = g.applyPipeline[m];  // the EFB's sample count does not change while the device lives
-  if (!pipeline) {
-    pipeline = make_pipeline(m == 1 ? "SMAA blend" : "FXAA", m == 1 ? kSmaaBlend : kFxaa,
-                             webgpu::g_graphicsConfig.surfaceConfiguration.format, target.msaaSamples);
-    g.applyGroup[m] = {};
-  }
+  const wgpu::RenderPipeline& pipeline = g_shaders.apply[m].get();
   if (!g.applyGroup[m])
     g.applyGroup[m] = m == 1 ? make_group(pipeline, {{.binding = 0, .sampler = g.sampler},
                                                      {.binding = 1, .textureView = g.color.view},
@@ -665,10 +706,9 @@ void apply(const wgpu::RenderPassEncoder& pass, Mode mode, const Target& target)
   pass.Draw(3);
 }
 
-void release() {
-  if (g.color.texture)
-    g = {};
+void shutdown() {
+  g = {};
+  g_shaders = {};
 }
-void shutdown() { g = {}; }
 
 } // namespace aurora::gfx::post_aa

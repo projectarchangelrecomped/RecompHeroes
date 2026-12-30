@@ -274,7 +274,7 @@ struct RenderPass {
   bool sealed = false;
   uint32_t worldEnd = 0;  // commands up to its last 3D draw (DrawData::world)
   post_aa::Mode postAa = post_aa::Mode::Off;  // its first draw smooths what the EFB has
-  bool postAaOff = false;  // the frame was recorded with it off: its textures can go
+  std::optional<post_aa::Mode> postAaOption;  // the frame's last EFB pass: what the option said
   std::vector<tex_palette_conv::ConvRequest> paletteConvs;
 };
 
@@ -1830,7 +1830,7 @@ static bool staging_overflow(const ByteBuffer& target, size_t length, size_t ali
 static void split_for_post_aa(FramePacket& frame) {
   const auto mode = post_aa::mode();
   auto& world = frame.renderPasses[g_currentRenderPass];
-  world.postAaOff = mode == post_aa::Mode::Off;
+  world.postAaOption = mode;
   if (mode == post_aa::Mode::Off || !g_efbHasWorld)
     return;
   RenderPass rest{
@@ -2220,8 +2220,8 @@ static void render(wgpu::CommandEncoder& cmd, FramePacket& frame, RenderPass& pa
   };
 
   const post_aa::Target aaTarget{passInfo.copySourceTexture, passInfo.targetSize, passInfo.msaaSamples};
-  if (passInfo.postAaOff)
-    post_aa::release();
+  if (passInfo.postAaOption)
+    post_aa::follow(*passInfo.postAaOption, passInfo.msaaSamples);
   const bool smooth = passInfo.postAa != post_aa::Mode::Off && post_aa::prepare(cmd, passInfo.postAa, aaTarget);
 
   ++g_enc.passes;
