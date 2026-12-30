@@ -186,6 +186,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/text/button_icons.cpp
         runtime/src/text/hd_text.cpp
         runtime/src/text/disc_font.cpp
+        runtime/src/text/letter_copies.cpp
         runtime/src/text/menu_title_font.cpp
         runtime/src/text/menu_words.cpp
         runtime/src/controls/pad_led.cpp

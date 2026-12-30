@@ -90,9 +90,12 @@ void PrefetchStage(const DiscFile& file) {
         if (const uint32_t team = game::action().team(player); team < std::size(kMembers))
             for (const std::string member : kMembers[team])
                 starts.insert(starts.end(), {member + "_", member + "."});
-    for (const char* of_stage : {"s", "stg", "SE_S", "se_s"})
-        starts.push_back(of_stage + stage);
-    starts.insert(starts.end(), {"cmn_", "eff_", "ef_", "en_"});
+    std::string sounds;  // two stages in a row share them, with the number of the first: the last one up to this stage
+    for (const DiscFile& f : g_files)
+        if (f.name.starts_with("SE_S") && f.name.ends_with("ST.mlt") && f.name <= "SE_S" + stage + "ST.mlt")
+            sounds = std::max(sounds, f.name.substr(4, 2));
+    starts.insert(starts.end(), {"s" + stage, "stg" + stage, "SE_S" + sounds, "se_s" + sounds, "hint0" + stage});
+    starts.insert(starts.end(), {"setidtbl", "cmn_", "eff_", "ef_", "en_"});
     std::vector<std::filesystem::path> list;
     for (const std::string& start : starts)
         for (const DiscFile& f : g_files)
@@ -347,10 +350,9 @@ bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::pa
 const std::vector<uint8_t>& DvdFst() { return g_fst; }
 
 namespace {
-// The menus' files (advertise\<language>\*.one, advertise\*.one, the 2P menu's mte_gcn.mtd and
-// null.dff) read once in the background a few seconds after start: the first time a menu opens
-// them, the open no longer waits on a cold disk / the antivirus scan (entering 2P: a 15 ms open
-// inside a 35-75 ms load frame).
+// The menus' files (advertise\<language>\*.one, advertise\*.one) and those the game opens before the card of every stage,
+// read once in the background a few seconds after start: the first time it opens them it no longer waits on a cold disk or
+// the antivirus scan (going into a stage, up to 0.1 s with the picture still).
 void PrefetchMenus() {
     RunBackground("precarga de menus", [] {
         std::this_thread::sleep_for(std::chrono::seconds(3));
@@ -362,8 +364,13 @@ void PrefetchMenus() {
             for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
                 if (std::error_code bad; it->is_regular_file(bad) && it->path().extension() == ".one")
                     list.push_back(it->path());
-        list.push_back(files / "mte_gcn.mtd");
-        list.push_back(files / "null.dff");
+        constexpr std::string_view kOfEveryStage[] = {
+            "loading.txd", "loading.anm", "adv_sonicoutline.dff", "adv_ef_warpa.dff", "adv_ef_warpb.dff", "en_common.one",
+            "en_icon.one", "obj_common.txd", "mte_gcn.mtd", "comobj.one", "eff_shadow.txd", "null.dff",
+            "a_num_s.met", "a_num_sa.png", "a_num_sb.png"};
+        for (const DiscFile& file : g_files)
+            if (std::ranges::find(kOfEveryStage, file.name) != std::end(kOfEveryStage))
+                list.push_back(file.path);
         if (g_settings.challenge_cheese)
             list.push_back(files / "playmodel" / "cheese.one");
         const double t0 = PerfSeconds();
