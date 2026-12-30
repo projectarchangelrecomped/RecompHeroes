@@ -46,7 +46,7 @@ struct Trail {
 
     // The pose of `age` frames ago, or null: not kept.
     const Pose* Ago(uint32_t age) const {
-        const uint64_t frame = g_frames_drawn - age;
+        const uint64_t frame = g_frames_played - age;
         const Pose& pose = poses[frame % poses.size()];
         return pose.frame == frame ? &pose : nullptr;
     }
@@ -104,12 +104,12 @@ void AfterImages(game::Character who, const AfterImageLook& wanted, bool stays) 
     if (const size_t kept = FramesKept(look, stays) + 1u; kept > trail.poses.size()) {
         std::vector<Pose> poses(kept);
         for (Pose& pose : trail.poses)
-            if (pose.frame + trail.poses.size() > g_frames_drawn)
+            if (pose.frame + trail.poses.size() > g_frames_played)
                 poses[pose.frame % kept] = std::move(pose);
         trail.poses = std::move(poses);
     }
-    Pose& pose = trail.poses[g_frames_drawn % trail.poses.size()];
-    pose.frame = trail.last_frame = g_frames_drawn;
+    Pose& pose = trail.poses[g_frames_played % trail.poses.size()];
+    pose.frame = trail.last_frame = g_frames_played;
     pose.stays = stays;
     pose.look = look;
     for (uint32_t model = 0; model < kModels; ++model) {
@@ -371,7 +371,7 @@ void DrawAfterImages(PPCContext& ctx, uint8_t* base, sh::game::Character who) {
     using namespace sh;
     const uint32_t slot = who.slot() % game::kMaxCharacters;
     const Trail& trail = g_trails[slot];
-    if (g_frames_drawn - trail.last_frame >= trail.poses.size()) {
+    if (g_frames_played - trail.last_frame >= trail.poses.size()) {
         FreeVertices(ctx, base, slot);
         return;
     }

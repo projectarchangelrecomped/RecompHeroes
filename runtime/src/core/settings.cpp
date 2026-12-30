@@ -212,7 +212,7 @@ const char kDefaultIni[] =
     "; jump_tricks: un salto desde el ataque en el suelo del boton de accion hace una acrobacia al azar\n"
     "jump_tricks = false\n"
     "; after_image_*: siluetas que dejan Sonic, Shadow, Amy y Espio en cada movimiento. _type: follow (siguen al\n"
-    ";     personaje), static (se quedan donde se dejan) o same (lo que diga after_image_type)\n"
+    ";     personaje), static (se quedan donde se dejan) o same (lo que diga after_image_type). Estan al final del archivo\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
     "pal60_speed = false\n"
     "; steady_speed: 1 jugador por debajo de 60 FPS sin camara lenta (la logica recupera los fotogramas perdidos)\n"

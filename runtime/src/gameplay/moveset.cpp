@@ -24,7 +24,6 @@ namespace sh {
         // The tricks: animations of a Speed character, by their place in its list. It is the same list for the four of them.
         constexpr uint16_t kBall = 0x0A, kLaunched = 0x1A;  // the action button on the ground, held: rolls, then the team launches
         constexpr uint16_t kJump = 0x36;
-        constexpr uint16_t kFirstTrick = 0x5D, kNumTricks = 3;  // those after a Homing Attack destroys an enemy
     
         // The action button on the ground: the quick attack, the ball or the launch.
         bool InGroundAction(const game::Character& who) {
@@ -46,9 +45,9 @@ namespace sh {
                 const game::Character who = game::character(slot);
                 const bool speed = who.address != 0u && who.type() == game::CharacterType::Speed;
                 if (speed && g_settings.jump_tricks && who.animation() == kJump && s_in_action[slot]) {
-                    who.animation() = uint16_t(kFirstTrick + game::retrace_count() % kNumTricks);
+                    who.animation() = uint16_t(who.kFirstTrick + game::retrace_count() % who.kNumTricks);
                     g_in_trick[slot] = true;
-                } else if (!speed || who.animation() < kFirstTrick || who.animation() >= kFirstTrick + kNumTricks) {
+                } else if (!speed || !who.in_trick()) {
                     g_in_trick[slot] = false;
                 }
                 s_in_action[slot] = speed && InGroundAction(who);

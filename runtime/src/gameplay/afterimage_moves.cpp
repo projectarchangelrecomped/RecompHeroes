@@ -43,8 +43,7 @@ static_assert(std::size(kMoves) == std::size(AfterImageSettings{}.moves));
 }  // namespace
 
 bool afterimages::DoesATrick(Character who) {
-    constexpr uint16_t kFirstTrick = 0x5D, kLastTrick = 0x5F;  // animations
-    return who.move() == Move::Jump && who.animation() >= kFirstTrick && who.animation() <= kLastTrick;
+    return who.move() == Move::Jump && who.in_trick();
 }
 bool afterimages::RunsAtLeast(Character who, int percent) {
     constexpr float kTopSpeed = 10.0f;  // units a frame: a little over that of the Speed ones on the flat

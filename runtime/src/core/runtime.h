@@ -177,6 +177,7 @@ const char* AfterImageCharacter(uint32_t character);  // its name in the ini; nu
 bool DrawComboNumber(PPCContext& ctx, uint8_t* base);  // uncapped_combo.cpp: draws the HUD text if it is one of its numbers
 uint32_t RetracesSkipped();  // devices.cpp: retraces dropped because the game was late (game thread)
 inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)
+inline uint64_t g_frames_played = 0;  // the same, without those of a pause
 void FrameTrace(const char* what, unsigned arg);  // hle.cpp: SH_FRAME_TRACE
 void Pal60ModeFrame();  // hle.cpp: per game frame, PAL EUR MODESWITCH +0x11 (pal60_speed)
 void TeamBlastGateFrame();      // team_blast_homing.cpp: per game frame, nitpick_team_blast_gate

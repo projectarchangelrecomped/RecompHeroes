@@ -41,7 +41,7 @@ Skeleton SkeletonOf(game::Character who, uint32_t model);  // the ones that move
 
 // The bones of a character in one frame, and how its after-image was wanted then.
 struct Pose {
-    uint64_t frame = 0;  // g_frames_drawn
+    uint64_t frame = 0;  // g_frames_played: in a pause the trail stands still too
     bool stays = false;
     AfterImageLook look;
     std::array<std::vector<uint8_t>, kModels> bones;

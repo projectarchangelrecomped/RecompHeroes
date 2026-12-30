@@ -436,6 +436,10 @@ struct Contact {
 struct Character {
     uint32_t address;
 
+    // Animations of a Speed character: the tricks in the air after a Homing Attack destroys an enemy.
+    static constexpr uint16_t kFirstTrick = 0x5D, kNumTricks = 3;
+    bool in_trick() const { return animation() >= kFirstTrick && animation() < kFirstTrick + kNumTricks; }
+
     Value<Move> move() const { return {address + 0x6F0u}; }
     Vec3 position() const { return {address + 0x708u}; }
     Value<uint8_t> slot() const { return {address + 0x760u}; }  // index of the game's table of characters

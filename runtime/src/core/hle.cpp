@@ -313,6 +313,8 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     PublishCamera();  // interp: this frame's camera to the interpolation
     sh::AfterImageViewerFrame(ctx, base);
     ++sh::g_frames_drawn;
+    if (sh::game::action().state() != sh::game::ActionState::Paused)
+        ++sh::g_frames_played;
     sh::NoteGameBeat();
     if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos
         s_joined = sh::JoinExtraRam();
