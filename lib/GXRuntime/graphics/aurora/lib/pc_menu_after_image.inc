@@ -104,12 +104,10 @@ std::vector<Category> look_tabs(const AuroraAfterImages& a) {
 
 // The colour picker (pc_menu_after_image_draw.inc): each tab, one of its parts, in the order of ColourPicker::Part.
 std::vector<Category> colour_tabs() {
-  const auto tab = [](const char* name, const char* id, const char* about) {
-    return Category{T(name), id, {{T(name), T(about), Kind::Colour, [] { return 0; }, [](int) {}}}};
+  const auto tab = [](const char* name, const char* id) {
+    return Category{T(name), id, {{T(name), nullptr, Kind::Colour, [] { return 0; }, [](int) {}}}};
   };
-  return {tab("Color", "col_shade", "Izquierda y derecha: más pálido o más vivo. Arriba y abajo: más claro o más oscuro. Las otras pestañas cambian el tono y la intensidad. Con el ratón, arrastra."),
-          tab("Tono", "col_hue", "Izquierda y derecha: recorre el arcoíris. Las otras pestañas cambian la viveza y la intensidad. Con el ratón, arrastra."),
-          tab("Intensidad", "col_strength", "Izquierda y derecha: cuánto se ven las siluetas. Las otras pestañas cambian el color y el tono. Con el ratón, arrastra.")};
+  return {tab("Color", "col_shade"), tab("Tono", "col_hue"), tab("Intensidad", "col_strength")};
 }
 
 std::vector<Category> team_tabs(const AuroraAfterImages& a, int team) {
