@@ -279,9 +279,9 @@ void ExitNow(int code) {
     BlockShiftShortcuts(false);
     ExitProcess((UINT)code);
 }
-void EndNow() {
+void EndNow(int code) {
     BlockShiftShortcuts(false);
-    TerminateProcess(GetCurrentProcess(), 1);
+    TerminateProcess(GetCurrentProcess(), (UINT)code);
     std::abort();
 }
 bool StartAnother(const char* mark, const char* value) {
@@ -298,6 +298,7 @@ bool StartAnother(const char* mark, const char* value) {
     CloseHandle(started.hProcess);
     return true;
 }
+void ForgetEnv(const char* name) { _putenv_s(name, ""); }
 
 // Only a shortcut that is on, of a feature that is not in use, is touched and given back. Not saved in the user's
 // profile: signing out of Windows restores it whatever happens.

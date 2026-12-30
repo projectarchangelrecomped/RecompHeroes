@@ -36,14 +36,30 @@ Three things keep the speed on a slow PC:
 - After a frame's own ticks (one in 1P, two in split screen at 30 FPS), fn_800215A8's hook adds the
   ticks owed (retraces of the frame x ticks per retrace - ticks run, PAL60 1.2 per retrace) to the
   game manager's count (+0x268): fn_8001AB48 reads it again after the call and ticks while it is
-  above 0. A count of +0x264 - 1 is the original's second tick of a split screen frame (it reads
-  the controllers again first); in 1P +0x264 is 1, so it never is. More than 5 retraces in one
-  frame (a load, a hitch) catches nothing up. Split screen at 60 FPS keeps its own accumulator.
+  above 0. A count of +0x264 - 1 is the original's second tick of a split screen frame, and the
+  only one it reads the controllers before (ChkController, MakeGameKeyData, SetAndGetDemoData, and
+  fn_8004AF4C, a step of the animated textures). +0x264 is set to that for every tick owed: without
+  it a button just pressed was new in all of them (a jump and a homing attack from one press). At
+  the end +0x264 is the ticks the frame ran, which is how far back fn_8004ACF4 looks for the next
+  picture of those textures. At most 8 retraces are caught up (full speed down to 8 FPS), and none
+  after half a second (a load).
 - The menus (EasySelect_Loop, 800A99F8) do in one call: buttons (MakeGameKeyData), the screen's tasks, the
   drawing (fn_800A96D4) and fn_8001D718 (the wait, then ChkController). The ticks owed are whole calls
   made first, with the drawing and the wait skipped: the controllers are read again in each one, so
   a button that is held is new in the first tick only. Not while a screen loads (state other than 4)
   or a video plays.
+The sound never waits for the picture:
+- With a slow graphics card the game's thread spends most of the frame waiting for the renderer
+  (gx_thread_present). It runs its interrupts there (ServeInterrupts): a block of sound every 5 ms,
+  the retraces, the music's thread. With few cores it also goes before the renderer (boost_thread, Windows).
+- After a stop the blocks owed are made, up to 40 ms (DspUpdate). Each one waits for the interrupts
+  of the one before, or the game would not have mixed it yet and the same 5 ms are heard twice.
+- The music's ring (CRI, 4096 samples of ARAM = 128 ms) is refilled by halves from the position of
+  its voice. fn_80223D00 took "the same position as last time" for the whole ring played: two looks
+  in the same 5 ms block, which a console never does, and old and new music were mixed until the
+  song ended. config/recomp.ini [patch] 7 corrects that comparison (ble -> blt).
+Checked by recording the music with the renderer at 20 and 10 FPS and with the game's thread at 20 %
+and 8 % of a core: sample by sample the same as on a fast PC, 60 ticks/s in all of them.
 All use the same count, taken when the wait returns: a retrace in the middle of a tick is not
 counted twice.
 Tests: SH_TICK_LOG=1 logs ticks/s.
@@ -626,8 +642,8 @@ where the game spends the time between the retrace and its GXCopyDisp (present).
 2P at 60 FPS (two_player_60, Otros; off = the console game). Split screen: the game manager
 (fn_8001AB48) runs one world tick per viewport each frame (+0x264 = 2: 2 ChkController/PADRead)
 and asks for each frame to stay 2 retraces (fn_801AD5E0(2)): 60 ticks/s shown at 30 FPS. On:
-one retrace per frame and the tick loop stops after its first tick: 60 ticks/s at 60 FPS, the
-same game speed. fn_800215A8 is called right after the loop's remaining count (+0x268) drops.
+one retrace per frame and the tick loop stops after its first tick (SteadySpeedTick, which adds
+the ones owed on a slow PC as in 1P): 60 ticks/s at 60 FPS, the same game speed. fn_800215A8 is called right after the loop's remaining count (+0x268) drops.
 ```
 
 ## PAL60 speed (PAL EUR at 60 Hz)
@@ -642,9 +658,8 @@ schedule (1P ticks 1,1,1,1,2 per frame -> 6 ticks per 5 frames = 72 ticks/s = 12
 NTSC-U path (1 tick/frame). +0x11 is only read by fn_8001AB48, so the menus keep their normal
 60 Hz pace, as in the PAL EUR disc.
 Otros option pal60_speed writes MODESWITCH +0x11 = 2 (on) / 1 (off) once per game frame and
-from the SetModeSwitch wrap; the VI retrace itself stays at 60 Hz. The 2P 60 FPS tick
-accumulator targets 72 ticks/s while the option is on, so split screen keeps the 120 % instead
-of cancelling it back to 60 ticks/s.
+from the SetModeSwitch wrap; the VI retrace itself stays at 60 Hz. SteadySpeedTick owes 1.2 ticks per
+retrace while the option is on, so split screen at 60 FPS keeps the 120 % too.
 ```
 
 ## hle draw-sync wait
@@ -859,6 +874,8 @@ Ports whose SI input buffer holds this retrace's latch. The real SI polls twice 
 here the second one found RDST clear -> PAD_ERR_TRANSFER with zeroed buttons, and every held
 button turned into a new press each frame (jump repeating). A status read re-arms RDST for a
 latched port whose data the game already took (same data, as a poll in between would give).
+Below 60 FPS the game reads a latch only now and then, and a press shorter than a frame was lost:
+the buttons of a latch it has not read are added to the next one, for up to 15 retraces.
 ```
 
 ## devices XF tags

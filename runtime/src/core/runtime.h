@@ -73,6 +73,7 @@ void MachineInit();
 void RaiseIrq();    // something became pending: check at the next safe point
 void WakeIdle();    // RaiseIrq from another host thread, ending the idle wait now
 void IdleForGpu();  // game thread waiting on the render thread: sleep, not spin
+int ServeInterrupts();  // the same wait, inside the renderer: runs those that are due; microseconds until the next look
 double GuestIdleSeconds();  // game thread time in the guest OS idle loop
 // Deliver an exception (4 external, 8 decrementer) through the guest OS handler table.
 void DeliverException(PPCContext& ctx, uint32_t exc, uint32_t resume_pc);
@@ -530,6 +531,7 @@ void Log(const char* fmt, ...);
 void CloseLog();
 
 // black_picture.cpp: another renderer when the one in use shows nothing
+bool OpenAgain(const char* mark, const char* value = "1");  // plat::StartAnother, from the folder of this launch
 int RendererToStart();       // the player's choice, or the next one to try
 void WatchForBlackPicture();  // every half second
 [[noreturn]] void Fatal(const char* fmt, ...);

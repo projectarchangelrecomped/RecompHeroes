@@ -12,6 +12,7 @@ extern "C" {
 #include <atomic>
 #include <thread>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 #include <chrono>
 #include <cstdio>
@@ -434,7 +435,8 @@ void hook_fn_801AD5E0(PPCContext& ctx, uint8_t*) {
 }
 // How many screen refreshes the game's last frame took: 1 when the PC keeps up.
 static uint32_t g_refreshes_of_frame = 1;
-constexpr uint32_t kMostRefreshes = 5u;  // more in one frame is a load or a hitch: nothing to catch up
+constexpr uint32_t kMostRefreshes = 8u;   // full speed down to 8 FPS; after a longer hitch, the game goes on from there
+constexpr uint32_t kLoadRefreshes = 30u;  // half a second in one frame is a load: counted as 0, nothing to catch up
 static bool g_menu_tick_only = false;  // a tick of the menus is running, with no picture and no wait
 
 // VIWaitForRetrace: sleeps until the next screen refresh. The game ends every frame here, and a frame that was a
@@ -460,57 +462,64 @@ void wrap_VIWaitForRetrace(PPCContext& ctx, uint8_t* base) {
     if (!late)
         sub_801DC758_orig(ctx, base);
     const uint32_t now = refreshes();
-    g_refreshes_of_frame = now - s_last;
+    const uint32_t took = now - s_last;
+    g_refreshes_of_frame = took < kLoadRefreshes ? std::min(took, kMostRefreshes) : 0u;
     s_last = now;
 }
 
 // The game runs one world tick per frame (two in split screen at 30 FPS), so it went in slow motion when a frame took
 // more refreshes than that. Here, once the frame's own ticks are done, the ticks owed (refreshes x ticks per refresh -
-// ticks run) run too: fn_8001AB48 reads the count again after fn_800215A8 and ticks while it is above 0. More than 5
-// refreshes in one frame (a load, a hitch): nothing caught up.
+// ticks run) run too: fn_8001AB48 reads the count again after fn_800215A8 and ticks while it is above 0.
 // Notas: docs/notas_codigo.md#hle-steady-speed
-static void SteadySpeedTick(game::Action action) {
-    static unsigned s_own = 0;    // ticks the game ran this frame
-    static bool s_extra = false;  // this frame's extra ticks are running
+static void SteadySpeedTick(game::Action action, bool one_own_tick) {
+    // The loop reads the controllers again before one tick only: the one with ticks_per_frame - 1 to go (the second of
+    // a split screen frame). Each extra tick is made that one, or a button just pressed would be new in all of them.
+    const auto read_controllers_first = [&] { action.ticks_per_frame() = action.ticks_left() + 1u; };
+    static unsigned s_ran = 0;    // ticks run this frame
+    static bool s_extra = false;  // ... and the extra ones are running
     static double s_debt = 0.0;   // ticks owed
-    if (!s_extra)
-        ++s_own;
-    if ((int32_t)action.ticks_left() > 0)
-        return;  // this frame's ticks are not done yet
+    ++s_ran;
+    if (one_own_tick && !s_extra)  // split screen at 60 FPS: not the two of its 30
+        action.ticks_left() = 0u;
+    if ((int32_t)action.ticks_left() > 0) {  // this frame's ticks are not done yet
+        if (s_extra)
+            read_controllers_first();
+        return;
+    }
     if (s_extra) {  // the extra ticks just ran
         s_extra = false;
+        action.ticks_per_frame() = std::exchange(s_ran, 0u);  // the animated textures move on by this many
         return;
     }
-    const unsigned own = s_own;
-    s_own = 0;
-    if (g_refreshes_of_frame > kMostRefreshes) {
-        s_debt = 0.0;
+    const double per_refresh = sh::g_settings.pal60_speed ? 1.2 : 1.0;
+    s_debt = g_refreshes_of_frame == 0 ? 0.0 : std::max(s_debt + g_refreshes_of_frame * per_refresh - s_ran, -2.0);
+    if (s_debt < 1.0) {
+        action.ticks_per_frame() = std::exchange(s_ran, 0u);
         return;
     }
-    s_debt += g_refreshes_of_frame * (sh::g_settings.pal60_speed ? 1.2 : 1.0) - own;  // PAL60: 1.2 ticks per refresh
-    s_debt = std::clamp(s_debt, -2.0, 4.0);
-    const uint32_t extra = s_debt >= 1.0 ? static_cast<uint32_t>(s_debt) : 0u;
-    if (extra != 0) {
-        s_debt -= extra;
-        action.ticks_left() = extra;
-        s_extra = true;
-    }
+    const uint32_t extra = static_cast<uint32_t>(s_debt);
+    s_debt -= extra;
+    action.ticks_left() = extra;
+    read_controllers_first();
+    s_extra = true;
 }
 
-// Tests: SH_TICK_LOG=1 logs the ticks (one per call) and the frames of each second. The ticks stay at 60 on any PC.
+// Tests: SH_TICK_LOG=1 logs the ticks (one per call) and the frames of each second, and the presses of the buttons that
+// the ticks have seen. The ticks stay at 60 on any PC, and each press is seen by one.
 static void LogSpeed(const char* what) {
     using clock = std::chrono::steady_clock;
     static const bool s_log = std::getenv("SH_TICK_LOG") != nullptr;
     static clock::time_point s_start = clock::now();
-    static unsigned s_ticks = 0;
+    static unsigned s_ticks = 0, s_presses = 0;
     static uint64_t s_frames = 0;
     if (!s_log)
         return;
     ++s_ticks;
+    s_presses += game::pad(0).pressed() != 0;
     if (clock::now() - s_start < std::chrono::seconds(1))
         return;
-    sh::Log("%s: %u ticks de mundo/s, %llu frames/s", what, s_ticks,
-            static_cast<unsigned long long>(sh::g_frames_drawn - s_frames));
+    sh::Log("%s: %u ticks de mundo/s, %llu frames/s, %u pulsaciones en total", what, s_ticks,
+            static_cast<unsigned long long>(sh::g_frames_drawn - s_frames), s_presses);
     s_start = clock::now(), s_ticks = 0, s_frames = sh::g_frames_drawn;
 }
 
@@ -523,7 +532,7 @@ void wrap_fn_800A99F8(PPCContext& ctx, uint8_t* base) {
         return game::menu_host().state() == game::MenuHost::kStateRunning && !sh::MovieLoaded();
     };
     const uint32_t refreshes = g_refreshes_of_frame;
-    for (uint32_t tick = 1; tick < refreshes && refreshes <= kMostRefreshes && running(); ++tick) {
+    for (uint32_t tick = 1; tick < refreshes && running(); ++tick) {
         LogSpeed("Menu");
         g_menu_tick_only = true;
         sub_800A99F8_orig(ctx, base);
@@ -551,49 +560,10 @@ void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     const game::Action action{uint32_t(ctx.r[25])};  // that loop keeps it in r25
     if (!sh::IsGuestRam(action.address, 0x100u))
         return;
-    // Split screen (the game's own 2-retrace switch) or 1P: with pal60_speed the
-    // 1P tick table also has 2-tick frames, which must stay as they are.
     const game::ModeSwitch settings = game::mode_switch();
-    if (!sh::IsGuestRam(settings.address, kSettingsSize) || settings.two_players() == 0) {
-        LogSpeed("1P");
-        SteadySpeedTick(action);
-        return;
-    }
-    LogSpeed("2P");
-    if (!sh::g_settings.two_player_60) {
-        SteadySpeedTick(action);
-        return;
-    }
-    if (action.ticks_per_frame() < 2u)
-        return;
-    const uint32_t left = action.ticks_left();
-    if ((int32_t)left <= 0)
-        return;
-    // Once per frame (first tick done, one left). Below 60 FPS the game must not slow down: real time
-    // is accumulated and the second tick runs whenever two ticks' worth has passed (the original's
-    // two ticks per frame), so a slow PC shows fewer frames at the same game speed.
-    using clock = std::chrono::steady_clock;
-    // PAL60 speed runs the world at 72 ticks/s (120 %): keep the split screen at 60 FPS at that
-    // rate instead of cancelling the option back to 60 ticks/s.
-    const double kTick = 1.0 / (sh::g_settings.pal60_speed ? 59.94 * 1.2 : 59.94);
-    static clock::time_point s_last{};
-    static double s_acc = 0.0;
-    const clock::time_point now = clock::now();
-    double dt = s_last == clock::time_point{} ? kTick : std::chrono::duration<double>(now - s_last).count();
-    s_last = now;
-    if (dt > 0.1)
-        dt = kTick;  // pause, loading, a hitch: no catch-up burst
-    s_acc = std::min(s_acc + dt, 3.0 * kTick);
-    const bool two = s_acc >= 1.5 * kTick;
-    if (two) {
-        s_acc -= 2.0 * kTick;  // keep the game's second tick this frame
-        if ((int32_t)left > 1)
-            action.ticks_left() = 1u;  // PAL tick table 3-tick frames: two ticks, as counted
-    } else {
-        s_acc -= kTick;
-        action.ticks_left() = 0u;
-    }
-    s_acc = std::max(s_acc, -kTick);
+    const bool two_players = sh::IsGuestRam(settings.address, kSettingsSize) && settings.two_players() != 0;
+    LogSpeed(two_players ? "2P" : "1P");
+    SteadySpeedTick(action, two_players && sh::g_settings.two_player_60);
 }
 
 // GXDrawDone: the game waits until everything drawn so far is finished.

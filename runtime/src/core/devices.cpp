@@ -221,6 +221,7 @@ static uint32_t g_connected_mask = 1u;
 // Notas: docs/notas_codigo.md#devices-si-latch
 static std::atomic<uint16_t> g_host_pad_buttons[4]{};  // pads' own buttons this retrace (HostPadButtons)
 static uint32_t g_si_latched = 0;
+static uint32_t g_si_unread[4] = {};  // latches since the game last read each controller
 // SH_PAD_TRACE=1: logs the game's PADStatus (button/err of ports 1-2; port 1's sticks
 // after the game's PADClamp) when it changes, and how many times the game read each port's SI buffer
 // since the last retrace.
@@ -314,7 +315,13 @@ void SiLatchPads() {
             continue;
         }
         const DolPadState& p = pads[ch];
-        const uint32_t buttons = (p.button & 0x1F7Fu);
+        constexpr uint32_t kButtons = 0x1F7Fu;
+        constexpr uint32_t kLongestKept = 15u;  // a quarter of a second; a press during a load is not for later
+        uint32_t buttons = p.button & kButtons;
+        // On a slow PC the game reads the controllers a few times a second: a short press waits until it does.
+        if (g_si_unread[ch] != 0 && g_si_unread[ch] < kLongestKept)
+            buttons |= (g_si_in_h[ch] >> 16) & kButtons;
+        ++g_si_unread[ch];
         if (ch == 0)  // prompts: the menus' buttons outside the stages (the HUD keeps the game's in the pause)
             ButtonIconsDevice(Player1Keyboard(), front);
         g_si_in_h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
@@ -389,6 +396,7 @@ uint32_t SiRead(uint32_t off) {
         if (r == 0) return g_si_out[ch];
         if (r == 4) {
             g_si_reads[ch]++;
+            g_si_unread[ch] = 0;
             g_si_status &= ~(0x20u << (24 - 8 * ch));
             UpdateSi();
             return g_si_in_h[ch];

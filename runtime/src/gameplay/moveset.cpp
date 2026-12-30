@@ -3,7 +3,7 @@
 // Amy's and Espio's full moveset (full_speed_moveset; issue #25, the Action Replay code "Amy and Espio's Restricted
 // Moveset Unlocked"):
 // - config/recomp.ini [patch] 0 and 1: two instructions switched at run time (g_ppc_patch_on). The
-//   indices follow [patch] order. See game::Patch for all six entries.
+//   indices follow [patch] order. See game::Patch for all the entries.
 // - Amy's and Espio's entries of the game's table of moves point to Shadow's: Rocket Accel.
 #include <cstdint>
 
@@ -11,6 +11,7 @@
 #include "runtime.h"
 
 bool g_ppc_patch_on[sh::game::kNumPatches] = {};
+static const bool s_always_on = g_ppc_patch_on[sh::game::kPatchMusicPosition] = true;
 
 namespace sh {
     namespace {

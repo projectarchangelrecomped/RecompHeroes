@@ -772,17 +772,17 @@ void DspWrite16(uint32_t off, uint16_t v) {
 void DspUpdate(uint64_t now) {
     LatchNextMail();
     if (g_ai_playing && now >= g_ai_next) {
-        // Only once the CPU has taken the previous block's AI interrupt (__AXOutNewFrame ->
-        // AIInitDMA programs the other buffer there): latching before replays the same 5 ms block.
-        if ((g_ctx.msr & 0x8000u) == 0 || ((g_csr & kCsrAidInt) && (g_csr & kCsrAidMsk)))
+        // Only once the CPU has taken the previous block's interrupts, "block started" and "DSP done": the
+        // game mixes the next one (__AXOutNewFrame) after both. Before that the same 5 ms are played again.
+        if ((g_ctx.msr & 0x8000u) == 0 || DspInterruptPending())
             return;
         // Re-latch the (possibly re-programmed) source registers for the next block.
         g_ai_start = ((uint32_t)g_regs[0x30 / 2] << 16 | g_regs[0x32 / 2]) & kDmaBits;
         g_ai_blocks = g_regs[0x36 / 2] & 0x7FFF;
-        // Don't fall behind by more than a few blocks after a stall.
-        const uint64_t period = BlockTicks(g_ai_blocks ? g_ai_blocks : 1);
-        if (now - g_ai_next > period * 4)
-            g_ai_next = now;
+        // The blocks owed after a stop are made, up to 40 ms: the music's buffer always has that much ahead
+        // (it holds 128 ms and is filled by halves).
+        if (constexpr uint64_t kMostOwed = kTimebaseHz / 25; now - g_ai_next > kMostOwed)
+            g_ai_next = now - kMostOwed;
         AiStartBlock(g_ai_next);
     }
 }

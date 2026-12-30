@@ -493,7 +493,7 @@ const auto g_started = std::chrono::steady_clock::now();
     const bool again = !plat::HasEnv(kMark) || std::chrono::steady_clock::now() - g_started > kSoon;
     Log("cuelgue: la grafica no responde: %s", again ? "el juego se abre otra vez" : "ya se abrio otra vez hace poco, se cierra");
     CloseLog();  // the new one keeps it as SonicHeroes.previous.log
-    if (!again || !plat::StartAnother(kMark))
+    if (!again || !OpenAgain(kMark))
         if (!plat::HasEnv("SH_NO_ERRORBOX"))
             plat::ErrorBox("HeroesRecomp", saved
                 ? "The driver of the graphics card has stopped answering and the game has to close.\n"
@@ -808,6 +808,11 @@ static int RunGameImpl();
 static std::filesystem::path g_start_dir;  // working folder at launch
 // A path given on the command line: a relative one is from the folder it was typed in. (An absolute one replaces it.)
 static std::filesystem::path PathArgument(const std::string& arg) { return g_start_dir / plat::PathFromUtf8(arg); }
+bool sh::OpenAgain(const char* mark, const char* value) {
+    std::error_code ec;
+    std::filesystem::current_path(g_start_dir, ec);
+    return plat::StartAnother(mark, value);
+}
 extern "C" void (*gx_aurora_log_sink)(const char* line);  // aurora_backend.cpp
 
 static int RunGame() {
@@ -1167,6 +1172,7 @@ static int RunGameImpl() {
     // SH_GX_SINGLE_THREAD=1 keeps the old single-thread path.
     if (!plat::HasEnv("SH_GX_SINGLE_THREAD")) {
         dol_aurora_set_retrace_source([] { return LastRetraceSteadyNs(); });
+        dol_aurora_set_game_events(ServeInterrupts);
         dol_aurora_set_present_callback([] {
             PerfPresent();
             const auto t = std::chrono::steady_clock::now();

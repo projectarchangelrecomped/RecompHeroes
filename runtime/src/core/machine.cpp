@@ -573,6 +573,20 @@ void sh::IdleForGpu() {
     RaiseIrq();  // the caller's loop runs ppc_interrupt_check: PE token, devices
 }
 
+// The end of a frame waits inside the renderer until there is room for one more (gx_thread_present). Asleep there the
+// game made no sound: with a slow graphics card, for most of the frame.
+int sh::ServeInterrupts() {
+    constexpr int kMost = 64;  // a block of sound takes two, and 8 can be owed (DspUpdate)
+    for (int i = 0; i < kMost; ++i) {
+        ppc_interrupt_check(g_ctx, g_base, uint32_t(g_ctx.lr));
+        if (!g_ppc_irq_pending)
+            break;
+    }
+    constexpr uint64_t kShortestUs = 100, kLongestUs = 1000;  // the disc's thread can finish a read meanwhile
+    const uint64_t now = TimebaseNow(), next = std::min(NextDeviceDeadline(), g_dec_armed ? g_dec_deadline : UINT64_MAX);
+    return int(std::clamp<uint64_t>(next > now ? (next - now) / (kTimebaseHz / 1000000) : 0, kShortestUs, kLongestUs));
+}
+
 void ppc_mtmsr(PPCContext& ctx, uint8_t* base, uint32_t value, uint32_t next_pc) {
     const uint32_t old = ctx.msr;
     ctx.msr = value;

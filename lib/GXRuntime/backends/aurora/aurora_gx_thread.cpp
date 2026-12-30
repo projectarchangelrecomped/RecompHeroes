@@ -30,15 +30,12 @@ extern "C" void aurora_backend_present_impl(void);
 
 namespace {
 // SH_THREAD_PRIO (1 por defecto = por encima de lo normal, 0 = no, 2 = la mas alta): ver render_worker.cpp.
-void boost_thread() {
+void boost_thread([[maybe_unused]] int by_default) {
 #if defined(_WIN32)
-    static const int prio = [] {
-        const char* v = std::getenv("SH_THREAD_PRIO");
-        const int m = v != nullptr ? std::atoi(v) : 1;
-        return m <= 0 ? 0 : m >= 2 ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL;
-    }();
-    if (prio != 0)
-        SetThreadPriority(GetCurrentThread(), prio);
+    const char* v = std::getenv("SH_THREAD_PRIO");
+    const int m = v != nullptr ? std::atoi(v) : by_default;
+    if (m > 0)
+        SetThreadPriority(GetCurrentThread(), m >= 2 ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL);
 #endif
 }
 
@@ -155,6 +152,7 @@ unsigned long g_present_os_tid = 0;  // SH_PROF ...:present
 unsigned long g_game_os_tid = 0;
 void (*g_present_callback)() = nullptr;
 std::int64_t (*g_retrace_source)() = nullptr;
+int (*g_game_events)() = nullptr;    // dol_aurora_set_game_events
 std::atomic<bool> g_pace_presents{false};  // pace_present on (settings: vsync off)  // steady_clock ns of the game frame's VI retrace
 // perf.log: render-thread time split: GX parse+draw (feed), present (aurora end frame + swap).
 double g_perf_ms[2] = {};
@@ -520,10 +518,17 @@ void gx_thread_present() {
         ++g_frames_in_flight;
     }
     publish();
-    // Allow one frame in flight: the game builds frame N+1 while N renders.
+    // Allow one frame in flight: the game builds frame N+1 while N renders. With a slow graphics card this is most of
+    // the frame, so the game's clocks go on meanwhile: a block of sound every 5 ms, the screen refreshes.
+    const auto room = [] { return g_frames_in_flight <= 1 || g_should_quit; };
     std::unique_lock lk(g_mutex);
     g_game_waiting.fetch_add(1, std::memory_order_relaxed);
-    g_space_cv.wait(lk, [] { return g_frames_in_flight <= 1 || g_should_quit; });
+    while (!room()) {
+        lk.unlock();
+        const int next_us = g_game_events != nullptr ? g_game_events() : 1000;
+        lk.lock();
+        g_space_cv.wait_for(lk, std::chrono::microseconds(next_us), room);
+    }
     g_game_waiting.fetch_sub(1, std::memory_order_relaxed);
 }
 
@@ -629,6 +634,8 @@ void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg) {
 
 void dol_aurora_set_present_callback(void (*callback)(void)) { gx_aurora::g_present_callback = callback; }
 void dol_aurora_set_present_pacing(int on) { gx_aurora::g_pace_presents.store(on != 0, std::memory_order_relaxed); }
+void dol_aurora_set_game_events(int (*run)(void)) { gx_aurora::g_game_events = run; }
+
 void dol_aurora_set_retrace_source(long long (*source)(void)) {
     gx_aurora::g_retrace_source = reinterpret_cast<std::int64_t (*)()>(source);
 }
@@ -677,7 +684,7 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
 #ifdef _WIN32
     g_render_os_tid = GetCurrentThreadId();
 #endif
-    boost_thread();
+    boost_thread(1);
     {
         std::lock_guard lk(g_mutex);
         g_cur = take_free_locked();
@@ -693,7 +700,7 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
 #ifdef _WIN32
         g_game_os_tid = GetCurrentThreadId();
 #endif
-        boost_thread();
+        boost_thread(2);  // before the renderer: when the processor is short, pictures are lost and not sound or speed
         *a->result = a->fn(a->user);
         {
             std::lock_guard lk(g_mutex);

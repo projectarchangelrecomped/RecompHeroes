@@ -129,7 +129,8 @@ enum Patch : uint32_t {
     kPatchNoBlastSong = 4,        // a Team Blast does not play its song, which mutes the music
     kPatchNoMusicReturn = 5,      // and does not bring the music back at its end
     kPatchVerticesStay = 6,       // the vertices of a skin are not moved by its bones
-    kNumPatches = 7,
+    kPatchMusicPosition = 7,      // music that has not moved on is not taken for a whole buffer played; always on
+    kNumPatches = 8,
 };
 
 // ---- Music ----

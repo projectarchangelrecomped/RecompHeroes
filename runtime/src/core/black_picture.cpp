@@ -67,8 +67,8 @@ void OpenWithNextRenderer() {
     Log("imagen: vacia desde el principio: el juego se abre otra vez con otro modo grafico");
     MemoryCardWait();
     CloseLog();  // the new one keeps it as SonicHeroes.previous.log
-    if (plat::StartAnother(kTried, tried.c_str()))
-        plat::EndNow();
+    if (OpenAgain(kTried, tried.c_str()))
+        plat::EndNow(0);
 }
 }  // namespace
 
@@ -80,7 +80,7 @@ int RendererToStart() {
 void WatchForBlackPicture() {
     constexpr unsigned long long kDrawing = 300;  // draws in half a second: more than a loading screen that is still black
     constexpr unsigned kEmptyLooks = 10;          // 5 s
-    static bool s_done = false;
+    static bool s_done = false, s_drawing = false;
     static unsigned long long s_draws = 0;
     static unsigned s_empty = 0;
     if (s_done)
@@ -91,17 +91,18 @@ void WatchForBlackPicture() {
         if (!Tried().empty()) {
             g_settings.renderer = aurora_get_backend();
             SettingsSave();
+            plat::ForgetEnv(kTried);
             Log("imagen: este modo grafico si la muestra, queda guardado");
         }
         return;
     }
-    if (look == Look::Empty && ++s_empty >= kEmptyLooks) {
+    if (look == Look::Empty && s_drawing && ++s_empty >= kEmptyLooks) {
         s_done = true;
         OpenWithNextRenderer();
         return;
     }
     const unsigned long long draws = dol_aurora_draws();
-    if (draws - std::exchange(s_draws, draws) >= kDrawing)
-        aurora_capture_next_frame(LookAtPicture, nullptr);
+    s_drawing = draws - std::exchange(s_draws, draws) >= kDrawing;
+    aurora_capture_next_frame(LookAtPicture, nullptr);  // also while there is little to see: a logo is enough
 }
 }  // namespace sh

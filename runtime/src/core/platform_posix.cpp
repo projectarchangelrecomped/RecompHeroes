@@ -373,7 +373,7 @@ void ErrorBox(const char* title, const char* message) {
 }
 void DebugOut(const char*) {}
 void ExitNow(int code) { _exit(code); }
-void EndNow() { _exit(1); }
+void EndNow(int code) { _exit(code); }
 bool StartAnother(const char* mark, const char* value) {
     setenv(mark, value, 1);
     // An AppImage is opened by its own file: what it has inside goes away with this process.
@@ -388,6 +388,7 @@ bool StartAnother(const char* mark, const char* value) {
     pid_t child = 0;
     return posix_spawn(&child, program.c_str(), nullptr, nullptr, args.data(), environ) == 0;
 }
+void ForgetEnv(const char* name) { unsetenv(name); }
 void BlockShiftShortcuts(bool) {}
 
 }  // namespace sh::plat
