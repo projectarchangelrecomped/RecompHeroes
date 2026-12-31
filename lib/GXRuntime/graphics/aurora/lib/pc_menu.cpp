@@ -1827,6 +1827,10 @@ void draw(const AuroraRecompMenu* mp) {
       s_wordsLang = g_lang;
       for (const Category& c : build(m))
         word(c.id, c.name);
+      if (m.after_images != nullptr)
+        for (const auto& tabs : {look_tabs(*m.after_images), colour_tabs()})
+          for (const Category& c : tabs)
+            word(c.id, c.name);
       word("title", T("Opciones PC"));
       word("title_coop", T("Opciones Co-op"));
     }
