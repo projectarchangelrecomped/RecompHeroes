@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -123,6 +124,7 @@ constexpr uint32_t kSeResultBanner = 0xE014u, kSeResultBox = 0xE006u;  // result
 // ---- Unlocks of this memory card (PS4-style): saves/achievements/<card>/unlocks.txt (id, local date,
 // title) and <id>.jpg (the game frame at the unlock, 1366x768, quality 75) + <id>_mini.png ----
 std::map<uint32_t, std::string> g_when;  // under g_smutex
+std::set<uint32_t> g_shots;  // the ones with a photo, under g_smutex
 std::filesystem::path CardDir() {
     const char* card = std::getenv("SH_CARD");
     const std::filesystem::path c =
@@ -147,6 +149,10 @@ void LoadRecords() {
         if (id != 0 && id < kWarningId)
             g_when[id] = line.substr(t1 + 1, t2 == std::string::npos ? std::string::npos : t2 - t1 - 1);
     }
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(CardDir(), ec), end; !ec && it != end; it.increment(ec))
+        if (const std::u8string name = it->path().filename().u8string(); name.ends_with(u8"_mini.png"))
+            g_shots.insert(uint32_t(std::strtoul(reinterpret_cast<const char*>(name.c_str()), nullptr, 10)));
 }
 bool Record(uint32_t id, std::string title) {  // false: this card has it already
     std::string when;
@@ -158,15 +164,14 @@ bool Record(uint32_t id, std::string title) {  // false: this card has it alread
         g_when[id] = when;
     }
     std::replace_if(title.begin(), title.end(), [](char c) { return c == '\t' || c == '\n' || c == '\r'; }, ' ');
-    std::error_code ec;
-    std::filesystem::create_directories(CardDir(), ec);
-    std::ofstream f(CardDir() / "unlocks.txt", std::ios::app);
-    f << id << '\t' << when << '\t' << title << '\n';
+    sh::RunBackground("ra: apuntar logro", [line = std::to_string(id) + '\t' + when + '\t' + title] {
+        static std::mutex s_file;
+        std::lock_guard lk{s_file};
+        std::error_code ec;
+        std::filesystem::create_directories(CardDir(), ec);
+        std::ofstream(CardDir() / "unlocks.txt", std::ios::app) << line << '\n';
+    });
     return true;
-}
-bool HasShot(uint32_t id) {
-    std::error_code ec;
-    return std::filesystem::exists(CardDir() / (std::to_string(id) + "_mini.png"), ec);
 }
 
 void SetState(AchState st, const std::string& msg = {}) {
@@ -539,10 +544,10 @@ void Rebuild() {
                         std::lock_guard lk{g_smutex};
                         if (auto w = g_when.find(it.id); w != g_when.end())
                             it.when = w->second;
+                        it.has_shot = g_shots.contains(it.id);
                     }
                     if (it.when.empty() && it.unlocked && a->unlock_time != 0)  // unlocked on the account, not on this card
                         it.when = DateText(a->unlock_time);
-                    it.has_shot = HasShot(it.id);
 #ifdef SH_DEBUG_TOOLS
                     {
                         auto field = [](std::string s) {
@@ -753,7 +758,6 @@ bool NewClient() {
 }
 
 void Start() {
-    RemoveOldAvatars();
 #ifndef _WIN32
     std::signal(SIGPIPE, SIG_IGN);  // curl gone before its stdin was written
 #endif
@@ -768,6 +772,7 @@ void Start() {
     }
     sh::RunBackground("ra: hash del disco", [] {
         std::string h = DiscHash();
+        RemoveOldAvatars();
         Post([h = std::move(h)] {
             g_hash = h;
             sh::Log("ra: hash del disco %s", h.empty() ? "(ninguno: main.dol no es el original)" : h.c_str());
@@ -928,6 +933,7 @@ std::map<uint32_t, Badge> g_photos_full;  // under g_bmutex
 void ApiShot(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t id) {
     if (rgba == nullptr || w < 16 || h < 16)
         return;
+    sh::plat::LowerThreadPriority();  // it has its own thread
     constexpr int kW = 1366, kH = 768;
     const float sc = std::min(float(kW) / float(w), float(kH) / float(h));
     const int dw = std::clamp(int(float(w) * sc + 0.5f), 1, kW), dh = std::clamp(int(float(h) * sc + 0.5f), 1, kH);
@@ -975,6 +981,8 @@ void ApiShot(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t id) {
         g_photos_full.erase(id);
     }
     std::lock_guard lk{g_smutex};
+    if (png)
+        g_shots.insert(id);
     for (Item& it : g_items)
         if (it.id == id)
             it.has_shot = png;
@@ -1212,7 +1220,7 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
                 else if (it.unlocked)
                     it.when = "2026-12-" + std::to_string(10 + i % 18) + " 18:4" + std::to_string(i % 10) + ":0" +
                               std::to_string(i % 10);
-                it.has_shot = HasShot(it.id);
+                it.has_shot = g_shots.contains(it.id);
                 g_unlocked += it.unlocked ? 1u : 0u;
                 g_points += it.unlocked ? it.points : 0u;
                 g_points_total += it.points;
@@ -1245,7 +1253,7 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
                     it.unlocked = !real.empty();
                     if (it.unlocked)
                         it.when = "2026-12-20 18:00:00";
-                    it.has_shot = HasShot(it.id);
+                    it.has_shot = g_shots.contains(it.id);
                     real.push_back(std::move(it));
                 }
                 if (!real.empty()) {
