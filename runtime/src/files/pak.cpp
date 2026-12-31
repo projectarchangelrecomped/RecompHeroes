@@ -77,6 +77,11 @@ bool PakReader::Open(const std::filesystem::path& file) {
     in_.seekg(0, std::ios::end);
     const uint64_t end = uint64_t(in_.tellg());
     in_.seekg(0);
+    std::vector<char> all(1u << 20);  // read once from start to end: on a hard disk, hopping from file to file takes longer
+    while (in_.read(all.data(), std::streamsize(all.size()))) {
+    }
+    in_.clear();
+    in_.seekg(0);
     uint8_t h[12];
     if (!in_.read(reinterpret_cast<char*>(h), 12) || std::memcmp(h, "SHPK", 4) != 0 || U32(h + 4) != 2)
         return false;

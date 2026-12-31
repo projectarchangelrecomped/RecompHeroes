@@ -63,14 +63,18 @@ std::list<OpenFile> g_open;  // LRU of open handles
 // FST names are Shift-JIS; the exporter wrote them as Unicode file names.
 std::filesystem::path FstName(const std::string& name) { return plat::FstName(name); }
 
-// Reads the files whole, in the background: only the system's cache keeps them, nothing is held here. Bytes read.
+// Reads the files whole (of the music and voices, the start), in the background: only the system's cache keeps them, nothing
+// is held here. Bytes read.
 size_t ReadAhead(const std::vector<std::filesystem::path>& files) {
     std::vector<char> block(1u << 20);
     size_t total = 0;
     for (const auto& file : files) {
         std::ifstream f(file, std::ios::binary);
-        while (f.read(block.data(), std::streamsize(block.size())) || f.gcount() > 0)
+        const bool streamed = file.extension() == ".adx" || file.extension() == ".afs";
+        do {
+            f.read(block.data(), std::streamsize(block.size()));
             total += size_t(f.gcount());
+        } while (f && !streamed);
     }
     return total;
 }
@@ -350,26 +354,47 @@ bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::pa
 const std::vector<uint8_t>& DvdFst() { return g_fst; }
 
 namespace {
-// The menus' files (advertise\<language>\*.one, advertise\*.one) and those the game opens before the card of every stage,
-// read once in the background a few seconds after start: the first time it opens them it no longer waits on a cold disk or
-// the antivirus scan (going into a stage, up to 0.1 s with the picture still).
+// What the game reads until the main menu, in its order, and before the card of every stage, read in the background while the
+// window opens: the game asks for it file by file, and on a hard disk finding each one takes longer than reading it.
 void PrefetchMenus() {
     RunBackground("precarga de menus", [] {
-        std::this_thread::sleep_for(std::chrono::seconds(3));
         static const char* const kLang[5] = {"E", "G", "F", "S", "I"};  // 0 en, 1 de, 2 fr, 3 es, 4 it
+        static const char* const kText[5] = {"TextEnglish.utx", "TextGerman.utx", "TextFrench.utx", "TextSpanish.utx",
+                                             "TextItalian.utx"};
+        const int language = std::clamp(g_settings.language, 0, 4);
         const std::filesystem::path files = g_game_dir / "files";
         std::vector<std::filesystem::path> list;
-        std::error_code ec;
-        for (const auto& dir : {files / "advertise" / kLang[std::clamp(g_settings.language, 0, 4)], files / "advertise"})
-            for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-                if (std::error_code bad; it->is_regular_file(bad) && it->path().extension() == ".one")
+        const auto add = [&list](std::string_view name) {
+            for (const DiscFile& file : g_files)
+                if (file.name == name)
+                    list.push_back(file.path);
+        };
+        for (const std::string_view name :
+             {"am_dff.one", "so_dff.one", "so_anm.one", "ro_anm.one", "be_anm.one",  // Amy's wall jump (PrepareWall)
+              "startLoad.txd", "SE_BASIC.mlt", "SE_CMNGK.mlt", "SE_PLAYERS.mlt", "SE_ENEMY.mlt", "SE_VOICE_E.mlt",
+              "se_sy_tbl.bin", "se_cn_tbl.bin", "se_en_tbl.bin", "se_pl_tbl.bin", "SE_VO_tbl.bin", "TSonic.str",
+              "advertiseD.rel", "adv_num24.met", "adv_num24.bmp", "madv_num24.bmp", "sega.prs", "mc_bunner_e.tp",
+              "mc_icon01.tp", "mc_icon02.tp", "mc_icon03.tp", "SH_VOICE_E.afs", "a_euascii00.met", "a_euascii_0.png",
+              "a_euascii01.met", "a_euascii_1.png", "a_euascii02.met", "a_euascii_2.png", kText[language],
+              "SNG_TITLE1.adx", "SNG_TITLE2.adx", "SNG_SYS4.adx", "SNG_SYS1.adx"})
+            add(name);
+        const auto add_folder = [&list](const std::filesystem::path& folder) {
+            std::error_code ec, bad;
+            for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                if (it->is_regular_file(bad) && it->path().extension() == ".one")
                     list.push_back(it->path());
+        };
+        add_folder(files / "advertise");
+        add_folder(files / "advertise" / kLang[language]);
         constexpr std::string_view kOfEveryStage[] = {
             "loading.txd", "loading.anm", "adv_sonicoutline.dff", "adv_ef_warpa.dff", "adv_ef_warpb.dff", "en_common.one",
             "en_icon.one", "obj_common.txd", "mte_gcn.mtd", "comobj.one", "eff_shadow.txd", "null.dff",
             "a_num_s.met", "a_num_sa.png", "a_num_sb.png"};
+        for (const std::string_view name : kOfEveryStage)
+            add(name);
+        add_folder(files / "stgtitle");
         for (const DiscFile& file : g_files)
-            if (std::ranges::find(kOfEveryStage, file.name) != std::end(kOfEveryStage))
+            if (file.name.ends_with(".rel"))
                 list.push_back(file.path);
         if (g_settings.challenge_cheese)
             list.push_back(files / "playmodel" / "cheese.one");
@@ -487,6 +512,25 @@ std::string GuestChain() {
     return chain + " [hilo " + std::to_string(uint32_t(game::current_thread())) + "]";
 }
 
+bool IsSound(const DiscFile& file) { return file.name.ends_with(".adx") || file.name.ends_with(".afs"); }
+
+// The game reads most files 10 KB at a time and waits for each one: what comes after it in the file is read along with it,
+// and those reads need no drive. Of the drive's thread while it is busy, of the game's otherwise.
+constexpr uint32_t kAlong = 128u * 1024u;
+struct {
+    uint64_t offset = 0;
+    uint32_t size = 0;
+    std::vector<uint8_t> bytes;  // with zeros after the end of the file, for a read rounded up to 32
+} g_along;
+
+bool TakeAlong(uint64_t offset, void* out, uint32_t length) {
+    const uint64_t at = offset - g_along.offset;
+    if (offset < g_along.offset || at >= g_along.size || at + length > g_along.bytes.size())
+        return false;
+    std::memcpy(out, &g_along.bytes[size_t(at)], length);
+    return true;
+}
+
 // Drive thread. Without dst nothing is kept: it only tells whether the files can be read.
 bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
     static uint8_t s_unused[0x10000];
@@ -554,7 +598,22 @@ bool Read(uint64_t offset, uint8_t* dst, uint32_t length) {
         if (ok) {
             t_seek = PerfSeconds();
             errno = 0;
-            ok = std::fread(dst ? dst : s_unused, 1, n, fp) == n;
+            static const DiscFile* s_damaged = nullptr;  // what comes after could not be read: only what the game asks for
+            if (dst && n <= kAlong / 2 && !IsSound(*file) && !file->special_bank && file != s_damaged) {
+                const uint32_t rest = file->offset + file->size - offset;
+                g_along.size = 0;
+                g_along.bytes.resize(std::min(rest, kAlong));
+                g_along.offset = offset;
+                g_along.size = uint32_t(std::fread(g_along.bytes.data(), 1, g_along.bytes.size(), fp));
+                g_along.bytes.resize(g_along.size + (g_along.size == rest ? 31u : 0u));
+                ok = TakeAlong(offset, dst, n);
+                if (!ok) {
+                    s_damaged = file;
+                    ok = _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) == 0 && std::fread(dst, 1, n, fp) == n;
+                }
+            } else {
+                ok = std::fread(dst ? dst : s_unused, 1, n, fp) == n;
+            }
         }
         if (!ok) {
             ReadFailed(file);
@@ -622,8 +681,6 @@ bool TryRead(uint8_t* out) {
         return false;
     }
 }
-
-bool IsSound(const DiscFile& file) { return file.name.ends_with(".adx") || file.name.ends_with(".afs"); }
 
 // Opened anew: what was read before a disk went may still be in memory.
 bool DiscWell() {
@@ -705,6 +762,8 @@ DvdState DvdStartRead(uint64_t offset, void* out, uint32_t length) {
     static const bool s_started = (plat::StartThread("disc", DriveThread, nullptr), true);
     (void)s_started;
     DvdCancelRead();
+    if (TakeAlong(offset, out, length))
+        return DvdState::Done;
     if (LogReads() >= 3)
         g_read_chain = GuestChain();
     std::unique_lock lock(g_drive.mutex);
