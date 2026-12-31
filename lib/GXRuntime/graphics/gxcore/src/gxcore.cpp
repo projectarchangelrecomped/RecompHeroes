@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <array>
 #include <atomic>
 #include "gxruntime/gxcore/gxcore.hpp"
 #include "gxruntime/gxcore/shader.hpp"
@@ -766,10 +767,37 @@ void identity_rows(float rows[3][4]) {
 
 } // namespace
 
-// Recycled vertex/index storage: a plan's buffers return here after submission so
-// thousands of draws per frame do not allocate.
-thread_local std::vector<float> t_plan_vertex_pool;
-thread_local std::vector<std::uint16_t> t_plan_index_pool;
+// The vertex and index lists of drawn plans, kept by size (powers of two) for the next ones: thousands
+// of draws a frame do not allocate, and a small draw does not hold on to the list of a big one.
+template <class T>
+class ListPool {
+public:
+  // Gives the empty `list` room for `count`.
+  void take(std::vector<T>& list, std::size_t count) {
+    const std::size_t size = std::bit_width(std::max<std::size_t>(count, 1u) - 1u);
+    if (size < kept_.size() && !kept_[size].empty()) {
+      list = std::move(kept_[size].back());
+      kept_[size].pop_back();
+    } else {
+      list.reserve(std::size_t{1} << size);
+    }
+  }
+  void give(std::vector<T>& list) {
+    if (list.capacity() == 0u)
+      return;
+    const std::size_t size = std::bit_width(list.capacity()) - 1u;
+    list.clear();
+    if (size < kept_.size() && (kept_[size].size() * sizeof(T)) << size < kKeptBytes)
+      kept_[size].push_back(std::move(list));
+    list = {};
+  }
+
+private:
+  static constexpr std::size_t kKeptBytes = 512u << 10;  // of each size
+  std::array<std::vector<std::vector<T>>, 20> kept_;
+};
+thread_local ListPool<float> t_vertex_lists;
+thread_local ListPool<std::uint16_t> t_index_lists;
 // Title screen character art (set by build_draw_plan): 1 = cut by the left edge, 2 = wide
 // art cut by the right edge, 3 = narrow art reaching the right edge. The sink draws 1 after
 // 2 so the left art sits in front of the right one.
@@ -786,24 +814,16 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   return plan;
 }
 
-// Resets `plan` in place (value-initialised, its vector buffers kept): a fresh DrawPlan per draw
-// was a ~4 KB zero-fill plus a ~4 KB move on return, thousands of times a frame.
+// Resets `plan` in place: a fresh DrawPlan per draw was a ~4 KB zero-fill plus a ~4 KB move on
+// return, thousands of times a frame.
 bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& draw,
                                        GapCounters& counters,
                                        CachedVertexAttrs* cached) const {
-  {
-    std::vector<float> keep_v = std::move(plan.vertices);
-    std::vector<std::uint16_t> keep_i = std::move(plan.indices);
-    plan.~DrawPlan();
-    ::new (static_cast<void*>(&plan)) DrawPlan();
-    plan.vertices = std::move(keep_v);
-    plan.indices = std::move(keep_i);
-  }
+  t_vertex_lists.give(plan.vertices);
+  t_index_lists.give(plan.indices);
+  plan.~DrawPlan();
+  ::new (static_cast<void*>(&plan)) DrawPlan();
   t_title_art = 0;
-  plan.vertices.swap(t_plan_vertex_pool);
-  plan.vertices.clear();
-  plan.indices.swap(t_plan_index_pool);
-  plan.indices.clear();
   auto skip = [&](const char* reason) {
     plan.ok = false;
     plan.skip_reason = reason;
@@ -1185,6 +1205,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   // Topology.
   const auto primitive =
       static_cast<ar::GxPrimitive>(draw.primitive & 0xF8u);
+  t_index_lists.take(plan.indices, std::size_t{draw.vertex_count} * (primitive == ar::GxPrimitive::Triangles ? 1u : 3u));
   const std::uint32_t index_count = ar::build_topology_indices(
       primitive, 0u, static_cast<std::uint16_t>(draw.vertex_count),
       &plan.indices);
@@ -1196,6 +1217,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   // Vertex decode to the fixed layout.
   const std::uint64_t prof_dec0 = g_prof_on ? prof_now() : 0;
   plan.vertex_count = draw.vertex_count;
+  t_vertex_lists.take(plan.vertices, std::size_t{draw.vertex_count} * kVertexFloats);
   plan.vertices.assign(
       static_cast<std::size_t>(draw.vertex_count) * kVertexFloats, 0.f);
   const std::uint8_t* payload = draw.vertex_payload.data();
@@ -3521,8 +3543,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
       self->merge_.indices[i0 + i] = static_cast<std::uint16_t>(plan.indices[i] + base);
     self->merge_.vertex_count += plan.vertex_count;
     ++g_merged_draws;
-    t_plan_vertex_pool.swap(plan.vertices);
-    t_plan_index_pool.swap(plan.indices);
+    t_vertex_lists.give(plan.vertices);
+    t_index_lists.give(plan.indices);
     return;
   }
   // SH_NO_PARTICLE_MERGE=1: particle runs drawn one draw each (as before 2026-12-16).
@@ -3585,8 +3607,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
       self->merge_.particles_mixed |= moved;
       ++g_merged_draws;
       ++g_particle_merged;
-      t_plan_vertex_pool.swap(plan.vertices);
-      t_plan_index_pool.swap(plan.indices);
+      t_vertex_lists.give(plan.vertices);
+      t_index_lists.give(plan.indices);
       return;
     }
     self->merge_.vertices.resize(v0);
@@ -3609,8 +3631,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     // PC options menu up in a stage: its opaque backdrop covers the game, and the frames read
     // back for that backdrop must not hold the pause box. What is not laid out as the screen (the live view
     // of the After-image pages) stays.
-    t_plan_vertex_pool.swap(plan.vertices);
-    t_plan_index_pool.swap(plan.indices);
+    t_vertex_lists.give(plan.vertices);
+    t_index_lists.give(plan.indices);
     return;
   }
   if (plan.opt_role != kOptNone) {
@@ -3628,8 +3650,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   } else {
     self->plan_observer_(plan, self->plan_observer_user_);
   }
-  t_plan_vertex_pool.swap(plan.vertices);
-  t_plan_index_pool.swap(plan.indices);
+  t_vertex_lists.give(plan.vertices);
+  t_index_lists.give(plan.indices);
 }
 
 void GxCoreSink::flush_held_title() {

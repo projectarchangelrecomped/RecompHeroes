@@ -3530,17 +3530,6 @@ void snap_textures(Frame& f, gxc::DrawPlan& p) {
     }
 }
 
-// The plan vectors travel: record_plan keeps the sink's and hands it the entry's old ones, so a vector
-// carries a different draw each time and its capacity only ever grew. After a while every one had the
-// size of the largest draw it had held: ~480 MB of vertex vectors in Seaside Hill for ~3 MB of
-// vertices a frame (2026-12-17). One far larger than what it holds now is cut to size (copies only
-// those few vertices); a big draw that later gets a small one grows it again.
-template <class V>
-void fit_capacity(V& v) {
-    constexpr std::size_t kSlack = 16384 / sizeof(typename V::value_type);
-    if (v.capacity() > 2 * v.size() + kSlack)
-        v.shrink_to_fit();
-}
 }  // namespace
 
 void record_plan(const gxc::DrawPlan& plan) {
@@ -3557,8 +3546,7 @@ void record_plan(const gxc::DrawPlan& plan) {
     e.mfix = -1;
     e.rsnap = false;
     e.head = -1;
-    // Take the plan's vertex/index vectors (the sink recycles them right after this call) and hand
-    // it ours back, so nothing is copied and both keep their capacity.
+    // Take the plan's vertex/index vectors and hand it ours back (gxcore's ListPool), so nothing is copied.
     if (plan.opt_role != 0) {
         e.plan = plan;  // options-screen art: the sink may still use it after this call
     } else {
@@ -3571,8 +3559,6 @@ void record_plan(const gxc::DrawPlan& plan) {
     src.vertices.clear();
     src.indices.clear();
     }
-    fit_capacity(e.plan.vertices);
-    fit_capacity(e.plan.indices);
     snap_textures(f, e.plan);
     // Compared here while both plans are still in cache (merge_run used to compare them cold).
     e.same_prev = e.blend && f.n >= 2 && !f.e[f.n - 2].copy && f.e[f.n - 2].blend &&
