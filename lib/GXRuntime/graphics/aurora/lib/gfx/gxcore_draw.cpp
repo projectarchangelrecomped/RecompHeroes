@@ -394,6 +394,41 @@ void clear_texture_cache() {
   g_packWaiting.clear();
 }
 
+// Nothing else drops the textures of the stages played before: past kTexCacheBytes, those not drawn for longest
+// go, two a game frame. A pack's have their own budget (pack_stream) and are not counted.
+constexpr uint64_t kTexCacheBytes = 128u << 20;
+constexpr uint64_t kTexUnusedFrames = 600;
+void drop_old_textures() {
+  struct Old {
+    uint64_t lastUse, bytes;
+    TextureKey key;
+  };
+  static std::vector<Old> s_old;  // the next to go is the last
+  if (g_texSeq % kTexUnusedFrames == 0) {
+    s_old.clear();
+    uint64_t total = 0;
+    for (const auto& [key, tex] : g_textureCache) {
+      if (!tex || !tex->recyclable)
+        continue;
+      const uint64_t bytes = uint64_t{tex->size.width} * tex->size.height * 4u * (tex->mipCount > 1u ? 4u : 3u) / 3u;
+      total += bytes;
+      if (tex->lastUse + kTexUnusedFrames < g_texSeq)
+        s_old.push_back({tex->lastUse, bytes, key});
+    }
+    std::sort(s_old.begin(), s_old.end(), [](const Old& a, const Old& b) { return a.lastUse > b.lastUse; });
+    size_t kept = s_old.size();
+    for (; kept > 0 && total > kTexCacheBytes; --kept)
+      total -= s_old[kept - 1].bytes;
+    s_old.erase(s_old.begin(), s_old.begin() + static_cast<std::ptrdiff_t>(kept));
+  }
+  for (int i = 0; i < 2 && !s_old.empty(); ++i) {
+    const auto it = g_textureCache.find(s_old.back().key);
+    if (it != g_textureCache.end() && it->second && it->second->lastUse == s_old.back().lastUse)
+      g_textureCache.erase(it);
+    s_old.pop_back();
+  }
+}
+
 // Once per game frame: the pack textures that have arrived take the place of the game's, and those
 // dropped to save video memory leave the cache (loaded again if they are drawn again).
 void update_pack_textures() {
@@ -1736,6 +1771,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       s_seqFrame = g_texHashFrame;
       ++g_texSeq;
       update_pack_textures();
+      drop_old_textures();
     }
     uint64_t content_hash;
     bool from_prehash = false;  // hashed ahead on the present thread: the texels may have changed since
