@@ -1142,6 +1142,9 @@ void BuildSheet(Sheet& sh) {
         a->second[2] = a->second[1] + w;  // each on its stem: p, b on the left, q, d on the right
         b->second[1] = b->second[2] - w;
     }
+    // The 9 is as wide as the 6: its left edge is too faint in the game's font to be counted.
+    if (const auto six = ink.find('6'), nine = ink.find('9'); six != ink.end() && nine != ink.end())
+        nine->second[1] = nine->second[2] - (six->second[2] - six->second[1]);
     for (const auto& [wc, g] : ink) {
         const auto [i, x0, x1] = g;
         const auto [bx0, bx1, y0] = boxes[size_t(i)];
