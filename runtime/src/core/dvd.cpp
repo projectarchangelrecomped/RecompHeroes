@@ -98,7 +98,7 @@ void PrefetchStage(const DiscFile& file) {
     for (const DiscFile& f : g_files)
         if (f.name.starts_with("SE_S") && f.name.ends_with("ST.mlt") && f.name <= "SE_S" + stage + "ST.mlt")
             sounds = std::max(sounds, f.name.substr(4, 2));
-    starts.insert(starts.end(), {"s" + stage, "stg" + stage, "SE_S" + sounds, "se_s" + sounds, "hint0" + stage});
+    starts.insert(starts.end(), {"s" + stage, "stg" + stage, "SE_S" + sounds, "se_s" + sounds, "hint0" + stage, "SNG_STG" + stage});
     starts.insert(starts.end(), {"setidtbl", "cmn_", "eff_", "ef_", "en_"});
     std::vector<std::filesystem::path> list;
     for (const std::string& start : starts)
