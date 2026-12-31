@@ -108,7 +108,8 @@ struct LangWords {
     std::string dir;  // "menu_words/<lang>/", set before its Worker starts
     std::unordered_multimap<uint64_t, Word> words;  // by XXH3 of the texels
     std::vector<Mission> missions;
-    std::atomic<bool> ready{false};  // words and missions loaded (read without the lock from here on)
+    std::atomic<bool> ready{false};  // loaded, with the main menu built (read without the lock from here on)
+    std::atomic<bool> missing{false};  // no pak with them
     std::vector<uint8_t> pause_word;  // pause_opciones.png decoded (MenuWordsPauseWord)
     uint32_t pause_w = 0, pause_h = 0;
     std::atomic<bool> pause_ready{false};
@@ -193,7 +194,7 @@ const Mission* FindMission(const LangWords& L, const uint8_t* rgba) {
 }
 std::atomic<bool> g_active{false};  // HD fonts on and words for the game's language (read by the render thread)
 
-void Load(LangWords& L) {
+bool Load(LangWords& L) {
     // words.txt (menu words) and titles.txt (stage / boss title cards): same format, two lists.
     std::string all;
     for (const char* list : {"words.txt", "titles.txt"}) {
@@ -203,7 +204,7 @@ void Load(LangWords& L) {
     }
     if (all.empty()) {
         Log("menu words: sin %swords.txt ni titles.txt", L.dir.c_str());
-        return;
+        return false;
     }
     std::map<std::string, std::vector<uint8_t>> txds;  // "<archive>|<txd>"
     size_t pos = 0;
@@ -270,7 +271,7 @@ void Load(LangWords& L) {
     Log("menu words: %s%d texturas HD (%d no encontradas en el disco), originales %.1f MB en %.1f MB",
         L.dir.c_str() + 11, found, missing, src_raw / 1048576.0, src_packed / 1048576.0);
     LoadMissions(L);
-    L.ready.store(found > 0 || !L.missions.empty(), std::memory_order_release);
+    return found > 0 || !L.missions.empty();
 }
 
 // 4x premultiplied Catmull-Rom of RGBA8 (no dark fringes at cut-out edges, no blocky photos).
@@ -778,6 +779,7 @@ void BuildHudDigits() {
 
 
 // Disc archives in the order the game shows them: title and main menu first.
+constexpr int kMainMenuRank = 1;
 int ArcRank(const std::string& arc) {
     static const char* const kOrder[] = {"adv_title", "adv_mainmenu", "adv_fileselect", "game_disp", "adv_option",
                                          "adv_story", "adv_challenge", "stgtitle", "bob", "result", "adv_2p"};
@@ -799,6 +801,8 @@ void Build(LangWords& L) {
     int words = 0, missions = 0;
     std::vector<uint8_t> src;
     for (Word* wd : order) {
+        if (ArcRank(wd->arc) > kMainMenuRank)
+            L.ready.store(true, std::memory_order_release);
         std::vector<uint8_t> out;
         uint32_t ow = 0, oh = 0, sw = 0, sh = 0;
         if (!Unpack(*wd->src, src, sw, sh) || !ComposeWord(*wd, src.data(), out, ow, oh))
@@ -810,6 +814,7 @@ void Build(LangWords& L) {
         std::lock_guard lock(g_pack_mu);
         wd->hd = std::move(p);
     }
+    L.ready.store(true, std::memory_order_release);
     if (PakLoad(L.dir + "pause_opciones.png", L.pause_word, L.pause_w, L.pause_h))
         L.pause_ready.store(true, std::memory_order_release);
     for (Mission& m : L.missions) {
@@ -833,9 +838,10 @@ void Worker(LangWords* L) {
     plat::LowerThreadPriority();
     static std::once_flag s_hud;  // the same in every language
     std::call_once(s_hud, BuildHudDigits);  // first: the render thread takes 70 ms if it has to make them
-    Load(*L);         // the hash of each texture: the hook can tell them (ready)
-    if (L->ready.load(std::memory_order_acquire))
-        Build(*L);    // then every final texture
+    if (Load(*L))
+        Build(*L);
+    else
+        L->missing = true;
 }
 
 std::atomic<bool> g_hd_on{false};  // "Fuente HD" as the texture hook sees it (switched with the cache flush)
@@ -1004,16 +1010,9 @@ void MenuWordsFrame() {
     const int lang = GameLanguageOr(g_settings.language);
     // Each language's words are loaded the first time the game shows it (also when the game's own
     // Options change it mid-session: the game then loads that language's textures).
-    static bool checked[5] = {}, has[5] = {}, started[5] = {};
+    static bool started[5] = {};
     static bool was_ready = false;
-    const bool valid = lang >= 0 && lang < 5;
-    if (valid && !checked[lang]) {
-        checked[lang] = true;
-        std::vector<uint8_t> probe;
-        has[lang] = kLangDir[lang] != nullptr &&
-                    PakFile(std::string("menu_words/") + kLangDir[lang] + "/words.txt", probe);
-    }
-    const bool want = on && valid && has[lang];
+    const bool want = on && lang >= 0 && lang < 5 && kLangDir[lang] != nullptr && !g_langs[lang].missing;
     if (want && !started[lang]) {
         started[lang] = true;
         g_langs[lang].dir = std::string("menu_words/") + kLangDir[lang] + "/";

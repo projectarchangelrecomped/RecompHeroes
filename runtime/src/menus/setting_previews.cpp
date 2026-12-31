@@ -316,6 +316,7 @@ void MakeIndex() {
                 (*index)[utf8(it->path().parent_path().filename())].push_back({it->path(), std::move(numbers), rates});
         }
     g_index = index;
+    std::this_thread::sleep_for(std::chrono::seconds(10));  // the disk is busy with the game's menus until then
     std::vector<char> buf(1 << 18);
     for (const auto& [key, files] : *index)
         for (const File& f : files) {
