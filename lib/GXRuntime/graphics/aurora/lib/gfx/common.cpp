@@ -222,6 +222,8 @@ static std::array<std::atomic<BufferMapState>, StagingBufferCount> s_mappingStat
 static wgpu::Limits g_cachedLimits;
 // Advanced by the GX thread once per frame; read by the render worker and the pipeline threads.
 static std::atomic<uint32_t> g_frameIndex{UINT32_MAX};
+// The same without the pictures that draw the last one again (keep_geometry): what those use must not get old.
+static std::atomic<uint32_t> g_newFrameIndex{0};
 static PipelineRef g_currentPipeline;
 wgpu::BindGroupLayout g_staticBindGroupLayout;
 wgpu::BindGroup g_staticBindGroup;
@@ -324,7 +326,8 @@ struct FramePacket {
   uint64_t uploadChunkUsed = 0;
   wgpu::CommandEncoder encoder;
   uint64_t frameId = 0;
-  uint32_t frameIndex = 0;
+  uint32_t newFrameIndex = 0;
+  bool again = false;  // draws the last picture again
   size_t stagingBuffer = 0;
   StagingHighWater copied;
   AuroraStats stats{};
@@ -1769,7 +1772,7 @@ bool begin_frame() {
   auto& frame = g_framePackets[frameSlot];
   frame = {};
   frame.frameId = g_nextFrameId++;
-  frame.frameIndex = g_frameIndex.load(std::memory_order_relaxed);
+  frame.newFrameIndex = g_newFrameIndex.load(std::memory_order_relaxed);
   frame.stagingBuffer = *stagingSlot;
   g_recordingFrame = &frame;
   g_recordingFrameSlot = frameSlot;
@@ -1925,6 +1928,8 @@ void end_frame(EndFrameCallback callback) {
   }
   end_pipeline_frame();
   g_frameIndex.fetch_add(1, std::memory_order_relaxed);
+  if (!frame.again)
+    g_newFrameIndex.fetch_add(1, std::memory_order_relaxed);
   g_recordingFrame = nullptr;
 
 #if defined(AURORA_GFX_DEBUG_GROUPS)
@@ -1941,7 +1946,7 @@ void end_frame(EndFrameCallback callback) {
 #endif
 
   const size_t stagingSlot = frame.stagingBuffer;
-  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, frameIndex = frame.frameIndex,
+  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, newFrameIndex = frame.newFrameIndex, again = frame.again,
                                               staging = g_stagingBuffers[stagingSlot],
                                               stagingLayout = g_stagingLayout[stagingSlot],
                                               callback = std::move(callback)]() mutable {
@@ -1977,7 +1982,8 @@ void end_frame(EndFrameCallback callback) {
       callback(encoder);
     }
     g_frameSlots.release(frameSlot);
-    expire_cached_bind_groups(frameIndex);
+    if (!again)
+      expire_cached_bind_groups(newFrameIndex);
     // Después del Submit que lo usa: con el hilo de envío, detrás de él en la misma cola.
     render_worker::post_submit(render_worker::g_curFrameId, [stagingSlot] { map_staging_buffer(stagingSlot, true); },
                                submit_async());
@@ -2030,6 +2036,7 @@ GeometryMark geometry_mark() {
 // what fits is kept (this present may then overwrite some of those bytes: a wrong picture, not a crash).
 void keep_geometry(const GeometryMark& m) {
   auto& f = current_frame_packet();
+  f.again = true;
   const auto keep = [](ByteBuffer& b, size_t region, uint32_t n, uint32_t& copied) {
     if (!b.owned() && n > b.capacity() && !grow_recording_staging(region, n)) {
       static uint32_t s_count = 0;
@@ -2903,7 +2910,7 @@ BindGroupRef bind_group_ref(const WGPUBindGroupDescriptor& descriptor) {
   };
   thread_local std::array<Marked, 64> t_marked{};
   Marked& marked = t_marked[id & 63u];
-  const uint32_t frame = g_frameIndex.load(std::memory_order_relaxed);
+  const uint32_t frame = g_newFrameIndex.load(std::memory_order_relaxed);
   const uint32_t gen = g_bindGroupGeneration.load(std::memory_order_acquire);
   if (marked.id == id && marked.frame == frame && marked.gen == gen)
     return id;
