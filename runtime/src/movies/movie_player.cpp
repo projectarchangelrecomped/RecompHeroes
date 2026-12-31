@@ -87,10 +87,13 @@ struct Frame {
     int64_t index = 0;
 };
 
-// Decoding, conversion and audio run on the player's own thread; the game's tick only takes the frame
+// The file is opened, decoded and converted on the player's own thread; the game's tick only takes the frame
 // whose time has come and copies it into the raster.
 struct Player {
     movie::Source src;
+    std::string name;
+    std::atomic<bool> opening{true};  // the thread has src until it is false
+    bool begun = false;               // Begin was called
     uint32_t m = 0, h = 0;
     int w = 0, hgt = 0, w2 = 0, h2 = 0;  // size given to the game (F+8/F+C), its raster
     int hw = 0, hh = 0;                    // host image: the video at full size, padded like the raster
@@ -339,8 +342,7 @@ void ToRGBA(const movie::VideoFrame& f, const Player& p, uint8_t* out) {
 }
 
 // The player's thread: audio ~250 ms ahead in SDL, up to 3 frames converted ahead.
-void Worker(Player* pp) {
-    Player& p = *pp;
+void Worker(Player& p) {
     const size_t bytes = size_t(p.hw) * p.hh * 4;
     for (;;) {
         bool work = false;
@@ -433,6 +435,58 @@ void EndEarly(Player& p, const std::exception& e) {
     Log("video: se acaba antes: %s", e.what());
     p.muted = true;
     p.video_done = true;
+    p.opening = false;
+}
+
+template <class Work>
+void RunThread(Player& p, Work work) {
+    try {
+        p.worker = std::thread([&p, work] {
+            try {
+                work(p);
+            } catch (const std::exception& e) {
+                EndEarly(p, e);
+            }
+        });
+    } catch (const std::exception& e) {
+        EndEarly(p, e);
+    }
+}
+
+// The file is open: its size and sound are known, playing starts. A file that cannot be opened is a video that ends.
+void Begin(Player& p) {
+    p.begun = true;
+    if (p.worker.joinable())
+        p.worker.join();
+    if (p.video_done)
+        return;
+    p.w = std::min(p.src.Width(), kMaxW);
+    p.hgt = std::min(p.src.Height(), kMaxH);
+    p.w2 = Pow2(p.w);
+    p.h2 = Pow2(p.hgt);
+    // The video at full size in an image padded like the raster (the game's coordinates reach w/w2, h/h2).
+    p.hw = int(int64_t(p.src.Width()) * p.w2 / p.w);
+    p.hh = int(int64_t(p.src.Height()) * p.h2 / p.hgt);
+    p.max_off = 0.5 / (p.src.FrameRate() > 0.0 ? p.src.FrameRate() : 30.0);
+    p.t0 = NowNs();
+    p.paused_total = p.smooth_ns = 0;
+    if (p.src.AudioRate() > 0) {
+        p.rate = p.src.AudioRate();
+        p.channels = p.src.AudioChannels();
+        const SDL_AudioSpec spec{SDL_AUDIO_S16, p.channels, p.rate};
+        p.stream = SDL_CreateAudioStream(&spec, nullptr);
+        const SDL_AudioDeviceID dev = AudioDevice();
+        if (p.stream != nullptr && !SDL_BindAudioStream(dev, p.stream)) {
+            Log("video: audio sin salida (dispositivo %u): %s", dev, SDL_GetError());
+            SDL_DestroyAudioStream(p.stream);
+            p.stream = nullptr;
+        }
+        if (p.stream != nullptr)
+            SDL_SetAudioStreamGain(p.stream, Gain(p));
+    }
+    RunThread(p, Worker);
+    Log("video: %s nativo %dx%d %.3f fps, audio %d Hz %d canales%s", p.name.c_str(), p.src.Width(),
+        p.src.Height(), p.src.FrameRate(), p.rate, p.channels, p.stream ? "" : " (sin salida)");
 }
 
 uint32_t Alloc(PPCContext& ctx, uint8_t* base, uint32_t size) {
@@ -603,9 +657,8 @@ void wrap_fn_17_4EC(PPCContext& ctx, uint8_t* base) {
     }
     const std::string name = GuestString(m + kName, kNameSize);
     const std::filesystem::path path = DvdHostPath(name);
-    auto p = std::make_unique<Player>();
-    if (path.empty() || !p->src.Open(path)) {
-        Log("video: %s no se abre (%d), Sofdec", name.c_str(), path.empty() ? -1 : p->src.Error());
+    if (path.empty()) {
+        Log("video: %s no existe, Sofdec", name.c_str());
         sub_904005E8_orig(ctx, base);
         return;
     }
@@ -631,44 +684,18 @@ void wrap_fn_17_4EC(PPCContext& ctx, uint8_t* base) {
     Write32(m + kH, block);
     Write32(m + kUnknown14, 0);
 
+    auto p = std::make_unique<Player>();
     p->m = m;
     p->h = block;
-    p->w = std::min(p->src.Width(), kMaxW);
-    p->hgt = std::min(p->src.Height(), kMaxH);
-    p->w2 = Pow2(p->w);
-    p->h2 = Pow2(p->hgt);
-    // The video at full size in an image padded like the raster (the game's coordinates reach w/w2, h/h2).
-    p->hw = int(int64_t(p->src.Width()) * p->w2 / p->w);
-    p->hh = int(int64_t(p->src.Height()) * p->h2 / p->hgt);
+    p->name = name;
     p->t0 = NowNs();
-    if (p->src.AudioRate() > 0) {
-        p->rate = p->src.AudioRate();
-        p->channels = p->src.AudioChannels();
-        const SDL_AudioSpec spec{SDL_AUDIO_S16, p->channels, p->rate};
-        p->stream = SDL_CreateAudioStream(&spec, nullptr);
-        const SDL_AudioDeviceID dev = AudioDevice();
-        if (p->stream != nullptr && !SDL_BindAudioStream(dev, p->stream)) {
-            Log("video: audio sin salida (dispositivo %u): %s", dev, SDL_GetError());
-            SDL_DestroyAudioStream(p->stream);
-            p->stream = nullptr;
+    RunThread(*p, [path](Player& opened) {
+        if (!opened.src.Open(path)) {
+            Log("video: %s no se abre (%d)", opened.name.c_str(), opened.src.Error());
+            opened.video_done = true;
         }
-        if (p->stream != nullptr)
-            SDL_SetAudioStreamGain(p->stream, Gain(*p));
-    }
-    try {
-        p->worker = std::thread([raw = p.get()] {
-            try {
-                Worker(raw);
-            } catch (const std::exception& e) {
-                EndEarly(*raw, e);
-            }
-        });
-    } catch (const std::exception& e) {
-        EndEarly(*p, e);
-    }
-    Log("video: %s nativo %dx%d %.3f fps, audio %d Hz %d canales%s", name.c_str(), p->src.Width(),
-        p->src.Height(), p->src.FrameRate(), p->rate, p->channels, p->stream ? "" : " (sin salida)");
-    p->max_off = 0.5 / (p->src.FrameRate() > 0.0 ? p->src.FrameRate() : 30.0);
+        opened.opening = false;
+    });
     g_by_h[block] = m;
     g_players[m] = std::move(p);
     ctx.r[3] = 1;
@@ -690,6 +717,8 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
         Log("video: estado %u, pausa %d", stat, int(p.paused.load()));
     const uint64_t tick0 = NowNs();
     if (stat == kPlay && !p.paused) {
+        if (!p.begun && !p.opening)
+            Begin(p);
         const double clock = SmoothClock(p);
         // The frame whose time has come (the first one at once); late ones are dropped, the newest due shown.
         Frame show;
