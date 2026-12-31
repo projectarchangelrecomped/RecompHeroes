@@ -184,14 +184,14 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
     }
     std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[aurora:%s:%s] %s\n",
                  level_name, module ? module : "core", message ? message : "");
-    // Controllers (added / removed, DirectInput, Steam Input) also go to the game's own log.
-    if (gx_aurora_log_sink != nullptr && level >= LOG_INFO && module != nullptr &&
-        std::strcmp(module, "aurora::input") == 0) {
+    // Controllers (added / removed, DirectInput, Steam Input) only go to the game's own log.
+    const bool controllers = module != nullptr && std::strcmp(module, "aurora::input") == 0;
+    if (gx_aurora_log_sink != nullptr && level >= LOG_INFO && controllers) {
         char line[768];
         std::snprintf(line, sizeof line, "input: %s", message ? message : "");
         gx_aurora_log_sink(line);
     }
-    if (level >= LOG_WARNING) {
+    if (level >= LOG_WARNING && !controllers) {
         // The same message with other numbers is the same problem.
         std::string key(module ? module : "core");
         for (const char* m = message ? message : ""; *m != '\0'; ++m)
