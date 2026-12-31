@@ -25,22 +25,18 @@ void RememberHoming(Character who) {
 
 struct SpeedMove {
     bool (*now)(Character who);
-    const char *name, *about;  // in the menu
+    const char* name;  // in the menu
     afterimages::Acting acting;
 };
 constexpr SpeedMove kMoves[] = {
-    {InJumpTrick, "Voltereta", "Las acrobacias de la opción Voltereta.",
-     {0x5D, 4, 1.66f, true}},
-    {[](Character who) { return who.move() == Move::LightDash; }, "Light Speed Dash", "La carrera que sigue una fila de anillos.",
-     {0x5A, 10, 0}},
-    {[](Character who) { return who.move() == Move::HomingAttack; }, "Homing Attack", "Mientras va hacia el enemigo.",
-     {0x09, 9, 0}},
-    {[](Character who) { return afterimages::AfterHoming(who) && afterimages::DoesATrick(who); }, "Después del Homing Attack",
-     "Los trucos que hace en el aire al darle a un enemigo.", {0x5F, 2, 1.66f, true}},
+    {InJumpTrick, "Voltereta", {0x5D, 4, 1.66f, true}},
+    {[](Character who) { return who.move() == Move::LightDash; }, "Light Speed Dash", {0x5A, 10, 0}},
+    {[](Character who) { return who.move() == Move::HomingAttack; }, "Homing Attack", {0x09, 9, 0}},
+    {[](Character who) { return afterimages::AfterHoming(who) && afterimages::DoesATrick(who); }, "Después del Homing Attack", {0x5F, 2, 1.66f, true}},
     {[](Character who) {
          return who.move() == Move::Running && afterimages::RunsAtLeast(who, g_settings.after_image.running_speed);
      },
-     "Correr", "Al correr, desde la velocidad mínima de abajo.", {0x08, 6, 0}},
+     "Correr", {0x08, 6, 0}},
 };
 constexpr int kMoveCount = int(std::size(kMoves)), kRunning = kMoveCount - 1;
 static_assert(std::size(kMoves) == std::size(AfterImageSettings{}.moves));
@@ -98,7 +94,7 @@ const AuroraAfterImages* AfterImagesMenu() {
         .looks = {look(s.looks[0]), look(s.looks[1])},
         .move_count = kMoveCount,
         .move = [](int i) {
-            return AuroraAfterImageMove{kMoves[i].name, kMoves[i].about, &s.moves[i].on, &s.moves[i].type, nullptr,
+            return AuroraAfterImageMove{kMoves[i].name, &s.moves[i].on, &s.moves[i].type, nullptr,
                                         i == kRunning ? &s.running_speed : nullptr};
         },
 #ifdef SH_DEBUG_TOOLS

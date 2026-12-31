@@ -8,7 +8,6 @@
 // Otros > Modificadores > After-image (runtime afterimage_moves.cpp). Texts: Spanish, the keys of the translations.
 extern "C" struct AuroraAfterImageMove {
   const char* name;
-  const char* about;
   int* on;
   int* type;       // 0 as at the top of the page, 1 follows, 2 stays
   int* glow;       // the same, 1 no, 2 yes; null: always as at the top

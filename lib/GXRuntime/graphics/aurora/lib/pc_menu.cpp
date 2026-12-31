@@ -503,10 +503,10 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
     add(fixes, m.challenge_cheese, T("Cheese en el modo Desafío"),
         T("En el juego original, Cream sale sin Cheese en la selección de equipo del modo Desafío, aunque su modelo sigue en el disco. Activado: Cheese la acompaña. Desactivado: como el juego original."));
-    if (m.after_images != nullptr)
-      modifiers.push_back(opens_after_images(T("After-image"),
-                                             T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas."),
-                                             kAfterImages));
+    if (m.after_images != nullptr) {
+      modifiers.push_back(opens_after_images(T("After-image"), kAfterImages));
+      modifiers.back().desc = T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas.");
+    }
     add(modifiers, m.full_speed_moveset, T("Movimientos completos de Amy y Espio"),
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
     add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120\u00a0%)"),

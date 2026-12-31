@@ -25,48 +25,44 @@ constexpr Character kCharacters[] = {
 // The picture of a character that the game shows in the stages, from the disc.
 std::string face_name(int team, int member) { return "face_" + std::to_string(team) + std::to_string(member); }
 
-Opt choice(int* value, const char* label, const char* about, std::vector<const char*> names) {
-  return {label, about, Kind::Choice, [value] { return *value; }, [value](int v) { *value = v; }, std::move(names), 0, 0, 1};
+Opt choice(int* value, const char* label, std::vector<const char*> names) {
+  return {label, nullptr, Kind::Choice, [value] { return *value; }, [value](int v) { *value = v; }, std::move(names), 0, 0, 1};
 }
 
-Opt slider(int* value, const char* label, const char* about, int lowest, int highest, int step, const char* unit) {
-  Opt o{label, about, Kind::Slider, [value] { return *value; }, [value](int v) { *value = v; }, {}, lowest, highest, step};
+Opt slider(int* value, const char* label, int lowest, int highest, int step, const char* unit) {
+  Opt o{label, nullptr, Kind::Slider, [value] { return *value; }, [value](int v) { *value = v; }, {}, lowest, highest, step};
   o.unit = unit;
   return o;
 }
 
-Opt opens_after_images(const char* label, const char* about, int page, int tab = 0) {
-  return {label, about, Kind::Button, [] { return 0; }, [](int) {}, {}, kAfterImagesButton + page, tab, 1};
+Opt opens_after_images(const char* label, int page, int tab = 0) {
+  return {label, nullptr, Kind::Button, [] { return 0; }, [](int) {}, {}, kAfterImagesButton + page, tab, 1};
 }
 
 void add_move(std::vector<Opt>& rows, const AuroraAfterImageMove& move) {
-  const char* about = move.about[0] != '\0' ? move.about
-                                             : "Activa: este movimiento deja siluetas. Como arriba: usa lo elegido en la página de After-image.";
-  Opt row{T(move.name), T(about), Kind::Move, [] { return 0; }, [](int) {}};
-  row.cells.push_back(choice(move.on, nullptr, nullptr, {T("No"), T("Sí")}));
-  row.cells.push_back(choice(move.type, nullptr, nullptr, {T("Como arriba"), T(kTypes[0]), T(kTypes[1])}));
+  Opt row{T(move.name), nullptr, Kind::Move, [] { return 0; }, [](int) {}};
+  row.cells.push_back(choice(move.on, nullptr, {T("No"), T("Sí")}));
+  row.cells.push_back(choice(move.type, nullptr, {T("Como arriba"), T(kTypes[0]), T(kTypes[1])}));
   if (move.glow != nullptr)
-    row.cells.push_back(choice(move.glow, nullptr, nullptr, {T("Como arriba"), T("No"), T("Sí")}));
+    row.cells.push_back(choice(move.glow, nullptr, {T("Como arriba"), T("No"), T("Sí")}));
   if (rows.empty() || (rows.back().kind != Kind::Move && rows.back().kind != Kind::Slider))  // the first of them
     rows.push_back({"", "", Kind::Columns, [] { return 0; }, [](int) {}});
   rows.push_back(std::move(row));
   if (move.min_speed != nullptr)
-    rows.push_back(slider(move.min_speed, T("Correr: velocidad mínima"), T("Al correr, solo deja siluetas desde esta velocidad. 100% es algo más que su velocidad máxima en llano."), 0,
-                          100, 5, " %"));
+    rows.push_back(slider(move.min_speed, T("Correr: velocidad mínima"), 0, 100, 5, " %"));
 }
 
 std::vector<Opt> after_image_rows(const AuroraAfterImages& a) {
   std::vector<Opt> rows = {
-      {T("After-image"), T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas."), Kind::Toggle,
-       [on = a.on] { return int(*on); }, [on = a.on](int v) { *on = v != 0; }, {T("No"), T("Sí")}, 0, 0, 1},
-      choice(a.type, T("Tipo"), T("Dinámica: las siluetas van detrás del personaje. Estática: cada una se queda donde se dejó y se desvanece."),
-             {T(kTypes[0]), T(kTypes[1])}),
-      opens_after_images(T("Config. Avanzada"), T("Brillo, color, cantidad y separación de cada tipo."), kLookPage, *a.type),
+      {T("After-image"), nullptr, Kind::Toggle, [on = a.on] { return int(*on); }, [on = a.on](int v) { *on = v != 0; },
+       {T("No"), T("Sí")}, 0, 0, 1},
+      choice(a.type, T("Tipo"), {T(kTypes[0]), T(kTypes[1])}),
+      opens_after_images(T("Config. Avanzada"), kLookPage, *a.type),
   };
   for (int i = 0; i < a.move_count; ++i)
     add_move(rows, a.move(i));
   for (int t = 0; a.move_of != nullptr && t < kTeamCount; ++t) {
-    rows.push_back(opens_after_images(kTeams[t].name, T("Qué movimientos de cada personaje dejan siluetas."), kFirstTeam + t));
+    rows.push_back(opens_after_images(kTeams[t].name, kFirstTeam + t));
     rows.back().team = t;
   }
   return rows;
@@ -74,25 +70,20 @@ std::vector<Opt> after_image_rows(const AuroraAfterImages& a) {
 
 std::vector<Opt> look_rows(const AuroraAfterImageLook& a, int type) {
   std::vector<Opt> rows = {
-      choice(a.glow, T("Brillo"), T("Sí: las siluetas brillan como la bola del salto. No: color plano y transparente."), {T("No"), T("Sí")}),
-      choice(a.own_colour, T("Color"), T("Del personaje: cada uno, el de su bola de salto. Propio: el que elijas, para todos."),
-             {T("Del personaje"), T("Propio")}),
-      opens_after_images(T("Elegir color"), T("Abre el selector de color. Al elegir uno, Color pasa a Propio. Vale con brillo y sin brillo."), kColourPage + type),
-      slider(&a.newest[*a.glow != 0], T("Intensidad"), T("Cuánto se ve la silueta más cercana al personaje."), 0, 100, 5, " %"),
-      slider(a.frames_apart, T("Separación"),
-             T("Cada cuántos fotogramas sale una silueta. Menos: más juntas. Más: más separadas. 60 fotogramas son un segundo."), 1, 30, 1,
-             ""),
-      slider(a.whole_at, T("Hueco junto al personaje"),
-             T("Las siluetas se vuelven transparentes al acercarse al personaje, para no taparlo. Más: desde más lejos. 0: nunca."), 0, 20, 1, ""),
+      choice(a.glow, T("Brillo"), {T("No"), T("Sí")}),
+      choice(a.own_colour, T("Color"), {T("Del personaje"), T("Propio")}),
+      opens_after_images(T("Elegir color"), kColourPage + type),
+      slider(&a.newest[*a.glow != 0], T("Intensidad"), 0, 100, 5, " %"),
+      slider(a.frames_apart, T("Separación"), 1, 30, 1, ""),
+      slider(a.whole_at, T("Hueco junto al personaje"), 0, 20, 1, ""),
   };
   if (*a.own_colour != 0)
     rows[1].tint = IM_COL32(a.rgb[0], a.rgb[1], a.rgb[2], 255);
   if (type == 0) {
-    rows.push_back(slider(a.copies, T("Cuántas"), T("Cuántas siluetas van detrás del personaje."), 1, 15, 1, ""));
-    rows.push_back(slider(&a.oldest[*a.glow != 0], T("Intensidad final"), T("Cuánto se ve la última de la fila."), 0, 100, 5, " %"));
+    rows.push_back(slider(a.copies, T("Cuántas"), 1, 15, 1, ""));
+    rows.push_back(slider(&a.oldest[*a.glow != 0], T("Intensidad final"), 0, 100, 5, " %"));
   } else
-    rows.push_back(slider(a.fade_ms, T("Duración"), T("Lo que tarda cada silueta en desvanecerse. Más tiempo: se ven más a la vez."), 50,
-                          3000, 50, " ms"));
+    rows.push_back(slider(a.fade_ms, T("Duración"), 50, 3000, 50, " ms"));
   return rows;
 }
 

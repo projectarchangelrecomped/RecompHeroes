@@ -86,8 +86,7 @@ struct MoveOfCharacter {
     bool (*now)(Character who);
     const char* name;  // in the menu
     Acting acting;
-    const char* about = nullptr;      // null: nothing of its own to say
-    bool by_speed = false;            // it has a minimum speed
+    bool by_speed = false;  // it has a minimum speed
 };
 
 // In the order of the menu. When a character does several of those chosen, the first one counts.
@@ -95,25 +94,22 @@ constexpr MoveOfCharacter kMoves[] = {
     {"jump", kSpeed | kPower, Jumps, "Salto", {0x37, 4, 1.66f, true}},
     {"jump", kFly, [](Character who) { return Jumps(who) || who.move() == Move::ThunderShoot; }, "Salto y Thunder Shoot", {0x37, 4, 1.66f, true}},
     {"solo_attack", kFly, DoesAny<Move::TailsAttack, Move::CreamAttack, Move::CreamAttackEnd, Move::CharmyAttack>,
-     "Ataque en solitario", {0x5A, 3, 0}, "El ataque de cada volador cuando no tiene a sus compañeros."},
+     "Ataque en solitario", {0x5A, 3, 0}},
     {"flying_up", kFly, FliesUp, "Volar hacia arriba", {0x41, 2, 2}},
     {"flying_down", kFly, FliesDown, "Volar hacia abajo", {0x40, 3, -2}},
-    {"quick_ascent", kFly, [](Character who) { return who.move() == Move::Flying && who.animation() == kQuickAscent; }, "Quick Ascent", {0x42, 1, 5},
-     "El impulso hacia arriba al pulsar saltar mientras vuela."},
+    {"quick_ascent", kFly, [](Character who) { return who.move() == Move::Flying && who.animation() == kQuickAscent; }, "Quick Ascent", {0x42, 1, 5}},
     {"first_hit", kPower, DoesAny<Move::FirstHit, Move::ComboStart>, "Primer golpe", {0x5B, 2, 0}},
     {"second_hit", kPower, DoesAny<Move::SecondHit>, "Segundo golpe", {0x5C, 2, 0}},
     {"third_hit_1", kPower, ThirdHit<1>, "Tercer golpe (nivel 1)", {0x5D, 3, 0}},
     {"third_hit_2", kPower, ThirdHit<2>, "Tercer golpe (nivel 2)", {0x5E, 3, 0}},
     {"third_hit_3", kPower, ThirdHit<3>, "Tercer golpe (nivel 3)", {0x5F, 3, 0}},
-    {"carrying", kPower, [](Character who) { return MemoryOf(who).carries; }, "Compañeros en las manos", {0x5A, 3, 1},
-     "También cuando salta y los dispara: solo se apaga al tocar el suelo."},
+    {"carrying", kPower, [](Character who) { return MemoryOf(who).carries; }, "Compañeros en las manos", {0x5A, 3, 1}},
     {"belly_flop", kBigAndVector, DoesAny<Move::BellyFlop, Move::BellyFlopLanding>, "Golpe de barriga", {0x64, 1, -6}},
     {"triangle_jump", kSpeed,
      [](Character who) { return Does(who, {Move::OnTheWall, Move::WallJump}) || (MemoryOf(who).after_wall && DoesATrick(who)); },
      "Triangle Jump", {0x5C, 7, 1}},
-    {"triangle_dive", kSpeed | kFly | kPower, DoesAny<Move::TriangleDive>, "Triangle Dive", {0x3F, 6, -1}, "Los tres planean cogidos de las manos."},
-    {"ground_trick", kSpeed, InJumpTrick, "Voltereta", {0x5D, 4, 1.66f, true},
-     "Las acrobacias de la opción Voltereta."},
+    {"triangle_dive", kSpeed | kFly | kPower, DoesAny<Move::TriangleDive>, "Triangle Dive", {0x3F, 6, -1}},
+    {"ground_trick", kSpeed, InJumpTrick, "Voltereta", {0x5D, 4, 1.66f, true}},
     {"rainbow_ring", kSpeed,
      [](Character who) {
          return DoesATrick(who) && !InJumpTrick(who) && !AfterHoming(who) && !MemoryOf(who).after_wall;
@@ -123,10 +119,9 @@ constexpr MoveOfCharacter kMoves[] = {
     {"tornado", Bit(CharacterId::Amy), DoesAny<Move::TornadoHammer>, "Tornado Hammer", {0x64, 0.5f, 0}},
     {"tornado", Bit(CharacterId::Espio), DoesAny<Move::LeafSwirl>, "Leaf Swirl", {0x60, 0.5f, 0}},
     {"homing_attack", kSpeed, DoesAny<Move::HomingAttack>, "Homing Attack", {0x09, 9, 0}},
-    {"after_homing", kSpeed, [](Character who) { return AfterHoming(who) && DoesATrick(who); }, "Después del Homing Attack", {0x5F, 2, 1.66f, true},
-     "Los trucos que hace en el aire al darle a un enemigo."},
-    {"light_dash", kSpeed, DoesAny<Move::LightDash>, "Light Speed Dash", {0x5A, 10, 0}, "La carrera que sigue una fila de anillos."},
-    {"team_blast", kSpeed | kFly | kPower, InATeamBlast, "Duración del Team Blast", {0x08, 8, 0}, "Mientras se vacía la barra del Team Blast."},
+    {"after_homing", kSpeed, [](Character who) { return AfterHoming(who) && DoesATrick(who); }, "Después del Homing Attack", {0x5F, 2, 1.66f, true}},
+    {"light_dash", kSpeed, DoesAny<Move::LightDash>, "Light Speed Dash", {0x5A, 10, 0}},
+    {"team_blast", kSpeed | kFly | kPower, InATeamBlast, "Duración del Team Blast", {0x08, 8, 0}},
     {"ground_ball", kSpeed, DoesAny<Move::Ball>, "Bola en el suelo", {0x0A, 7, 0}},
     {"kick", kSonicAndShadow, DoesAny<Move::Kick>, "Patada", {0x68, 3, 0}},
     {"hammer_float", Bit(CharacterId::Amy), DoesAny<Move::AmyFloating>, "Flotar con el martillo", {0x66, 3, -1}},
@@ -134,7 +129,7 @@ constexpr MoveOfCharacter kMoves[] = {
     {"shuriken", Bit(CharacterId::Espio), DoesAny<Move::EspioShuriken>, "Shuriken", {0x67, 1, 0}},
     {"invisible", Bit(CharacterId::Espio), [](Character who) { return who.invisible() != 0u; }, "Invisible", {0x08, 6, 0}},
     {"rocket_accel", kSpeed, DoesAny<Move::RocketAccel>, "Rocket Accel", {0x08, 10, 0}},
-    {"running", kSpeed | kFly | kPower, DoesAny<Move::Running>, "Correr", {0x08, 6, 0}, nullptr, true},
+    {"running", kSpeed | kFly | kPower, DoesAny<Move::Running>, "Correr", {0x08, 6, 0}, true},
 };
 constexpr uint32_t kMoveCount = uint32_t(std::size(kMoves));
 
@@ -231,7 +226,7 @@ AuroraAfterImageMove afterimages::MenuMoveOf(int character, int nth) {
     const uint32_t i = MoveOf(uint32_t(character), nth);
     Choices& chosen = g_choices[character];
     Choice& c = chosen.moves[i];
-    return {kMoves[i].name, kMoves[i].about != nullptr ? kMoves[i].about : "", &c.on, &c.type, &c.glow,
+    return {kMoves[i].name, &c.on, &c.type, &c.glow,
             kMoves[i].by_speed ? &chosen.min_speed : nullptr};
 }
 
