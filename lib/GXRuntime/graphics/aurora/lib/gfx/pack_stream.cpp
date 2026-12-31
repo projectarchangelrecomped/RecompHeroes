@@ -17,6 +17,7 @@
 #include <deque>
 #include <iterator>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #ifdef _WIN32
@@ -74,7 +75,7 @@ struct Use {
 };
 absl::flat_hash_map<uint64_t, Use> s_use;
 std::vector<TextureHandle> s_replaced;  // halved images whose full one has arrived
-std::deque<uint64_t> s_drawn, s_ahead;  // to load: wanted by a draw / loaded by the game
+std::set<uint64_t> s_drawn, s_ahead, s_expected;  // to load: wanted by a draw / loaded by the game / about to be
 std::deque<Upload> s_decoded;
 uint64_t s_decodedBytes = 0;
 uint64_t s_residentBytes = 0;
@@ -177,6 +178,17 @@ bool left_locked(uint64_t id) {
   return it != s_use.end() && it->second.held == 0;
 }
 
+// The ids follow the order of the folders: from the last file read on, the head of a hard disk barely moves.
+uint64_t take_next_locked(std::set<uint64_t>& queue) {
+  static uint64_t s_last = 0;
+  auto it = queue.lower_bound(s_last);
+  if (it == queue.end())
+    it = queue.begin();
+  s_last = *it;
+  queue.erase(it);
+  return s_last;
+}
+
 bool ahead_allowed_locked() { return s_residentBytes + s_decodedBytes < s_budget; }
 
 void worker() {
@@ -185,14 +197,12 @@ void worker() {
   for (;;) {
     s_workCv.wait(lk, [] {
       return s_stop || (s_decodedBytes < kDecodedLimit &&
-                        (!s_drawn.empty() || (!s_ahead.empty() && ahead_allowed_locked())));
+                        (!s_drawn.empty() || ((!s_ahead.empty() || !s_expected.empty()) && ahead_allowed_locked())));
     });
     if (s_stop)
       return;
     const bool ahead = s_drawn.empty();
-    auto& queue = ahead ? s_ahead : s_drawn;
-    const uint64_t id = queue.front();
-    queue.pop_front();
+    const uint64_t id = take_next_locked(!ahead ? s_drawn : !s_ahead.empty() ? s_ahead : s_expected);
     auto it = s_items.find(id);
     if (it == s_items.end() || it->second.started)
       continue;
@@ -526,13 +536,13 @@ void recover_locked(uint64_t seq) {
       }
       item.retry = 0;
       item.started = false;
-      (item.drawn ? s_drawn : s_ahead).push_back(id);
+      (item.drawn ? s_drawn : s_ahead).insert(id);
     } else if (const uint64_t whole = item.bytes << (2 * item.halved); item.halved != 0 && !s_pressure && whole < room &&
                item.handle->lastUse + kInUseFrames >= seq) {
       room -= whole;
       item.retry = seq + kRetryFrames;  // not asked for again meanwhile
       item.started = false;
-      s_ahead.push_back(id);
+      s_ahead.insert(id);
     }
   }
 }
@@ -579,6 +589,7 @@ void shutdown(bool forRestore) noexcept {
   s_items.clear();
   s_drawn.clear();
   s_ahead.clear();
+  s_expected.clear();
   s_decoded.clear();
   s_finished.clear();
   s_replaced.clear();
@@ -614,7 +625,7 @@ Lookup request(uint64_t id, const FilePtr& file) noexcept {
     if (!item.file)
       item.file = file;
     if (!item.started) {
-      s_drawn.push_back(id);
+      s_drawn.insert(id);
       s_workCv.notify_one();
     }
   }
@@ -631,10 +642,26 @@ void prefetch(uint64_t id, const FilePtr& file) noexcept {
       s_recentBytes += it->second.bytes;
     if (it->second.handle)
       it->second.handle->lastUse = s_seq;  // loaded again by the game: part of its working set
+    else if (!it->second.started)
+      s_ahead.insert(id);  // it was only expected
     return;
   }
   it->second.file = file;
-  s_ahead.push_back(id);
+  s_ahead.insert(id);
+  s_workCv.notify_one();
+}
+
+void expect(uint64_t id, const FilePtr& file) noexcept {
+  std::lock_guard lk{s_mutex};
+  start_locked();
+  const auto [it, added] = s_items.try_emplace(id);
+  if (!added && !left_locked(id))
+    return;
+  s_use[id].left = s_seq;  // if the game does not load it, it leaves like those of the stage before
+  if (!added)
+    return;
+  it->second.file = file;
+  s_expected.insert(id);
   s_workCv.notify_one();
 }
 

@@ -1419,7 +1419,7 @@ std::string build_texture_replacement_name(const GXTexObj_& obj) noexcept {
 
 namespace aurora::texture {
 uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
-                          const void* tlut, uint32_t tlutBytes) {
+                              const void* tlut, uint32_t tlutBytes, bool expected) {
   if (!gfx::texture_replacement::has_source_replacements()) {
     return 0;
   }
@@ -1432,7 +1432,10 @@ uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, 
   if (entry == nullptr || entry->kind != EntryKind::File) {
     return 0;
   }
-  gfx::pack_stream::prefetch(entry->id, entry->file);
+  if (expected)
+    gfx::pack_stream::expect(entry->id, entry->file);
+  else
+    gfx::pack_stream::prefetch(entry->id, entry->file);
   return entry->id;
 }
 

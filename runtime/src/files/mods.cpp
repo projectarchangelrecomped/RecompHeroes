@@ -5,6 +5,7 @@
 //  - Mods are applied in name order; a later mod wins over an earlier one.
 // The button icons stay ours: a pack's Xbox / PlayStation button sets are skipped, and our button
 // art (button_icons.cpp) takes priority over any pack texture.
+#include "disc_assets.h"
 #include "platform.h"
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
@@ -320,14 +321,12 @@ struct RasterGcData {
     static constexpr uint32_t kSize = 0x34u;
     uint32_t address;
 
-    game::Value<uint32_t> format() const { return {address + 0x0Cu}; }  // GxFormat
+    game::Value<uint32_t> format() const { return {address + 0x0Cu}; }
     game::Value<uint32_t> texels() const { return {address + 0x1Cu}; }
     game::Value<uint32_t> palette() const { return {address + 0x20u}; }
 };
 // Where it is in the raster: the library decides it when it starts.
 constexpr game::Value<uint32_t> raster_gc_data_offset() { return {0x8042CA48u}; }
-// The console's texture formats: grey, grey and alpha, colour, with a palette (C) and compressed (Cmpr).
-enum GxFormat : uint32_t { kI4 = 0x0, kI8 = 0x1, kIa4 = 0x2, kRgba8 = 0x6, kC4 = 0x8, kC8 = 0x9, kCmpr = 0xE };
 
 static uint64_t PrefetchTexture(uint32_t texture) {
     const game::rw::Raster raster{IsGuestRam(texture, 4) ? game::rw::Texture{texture}.raster() : 0u};
@@ -336,13 +335,10 @@ static uint64_t PrefetchTexture(uint32_t texture) {
         return 0;
     const uint32_t w = raster.width(), h = raster.height(), depth = raster.depth();
     const uint32_t format = gc.format(), texels = gc.texels(), palette = gc.palette();
-    if (w == 0 || h == 0 || w > 1024 || h > 1024 || format > kCmpr)
+    if (w == 0 || h == 0 || w > 1024 || h > 1024)
         return 0;
-    const bool wide = format == kI8 || format == kIa4 || format == kC8;     // 8x4 texel tiles
-    const bool nibble = format == kI4 || format == kC4 || format == kCmpr;  // 8x8 tiles
-    const uint32_t tw = wide || nibble ? 8 : 4, th = nibble ? 8 : 4;
-    const uint32_t bytes = (w + tw - 1) / tw * ((h + th - 1) / th) * (format == kRgba8 ? 64 : 32);
-    if (!IsGuestRam(texels, bytes))
+    const uint32_t bytes = disc::TexelBytes(format, w, h);
+    if (bytes == 0 || !IsGuestRam(texels, bytes))
         return 0;
     const bool indexed = (raster.type_and_format() & game::rw::Raster::kHasPalette) != 0;
     const uint32_t colours = indexed && depth <= 8 ? 2u << depth : 0;

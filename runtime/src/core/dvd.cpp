@@ -6,6 +6,8 @@
 #include "disc_assets.h"
 #include "runtime.h"
 
+#include <aurora/texture.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -79,6 +81,21 @@ size_t ReadAhead(const std::vector<std::filesystem::path>& files) {
     return total;
 }
 
+// The texture packs' images for the textures in those files: loaded now, not when the game gets to each texture.
+void PrefetchImages(const std::vector<std::filesystem::path>& files) {
+    if (!g_settings.mods)
+        return;
+    plat::LowerThreadPriority();
+    const double t0 = PerfSeconds();
+    size_t images = 0;
+    for (const auto& file : files)
+        disc::EachTexture(file, [&images](const disc::RawTexture& t) {
+            images += aurora::texture::prefetch_replacement(t.w, t.h, t.format, t.texels, t.size, t.palette, t.palette_size,
+                                                            true) != 0;
+        });
+    Log("dvd: %zu imagenes de paquetes pedidas por adelantado (%.0f ms)", images, (PerfSeconds() - t0) * 1000.0);
+}
+
 // The files of a stage and its teams, read ahead while the stage's card shows: the game opens the card (`file`), waits two
 // seconds and then asks for the rest one by one. On a hard disk finding each one takes longer than reading it.
 void PrefetchStage(const DiscFile& file) {
@@ -100,17 +117,21 @@ void PrefetchStage(const DiscFile& file) {
             sounds = std::max(sounds, f.name.substr(4, 2));
     starts.insert(starts.end(), {"s" + stage, "stg" + stage, "SE_S" + sounds, "se_s" + sounds, "hint0" + stage, "SNG_STG" + stage});
     starts.insert(starts.end(), {"setidtbl", "cmn_", "eff_", "ef_", "en_"});
-    std::vector<std::filesystem::path> list;
+    std::vector<std::filesystem::path> list, used;  // used: all but the enemies, that each stage has a few of
     for (const std::string& start : starts)
         for (const DiscFile& f : g_files)
-            if (f.name.starts_with(start))
+            if (f.name.starts_with(start)) {
                 list.push_back(f.path);
-    if (!RunBackground("precarga de la fase", [list = std::move(list), stage] {
+                if (start != "en_")
+                    used.push_back(f.path);
+            }
+    if (!RunBackground("precarga de la fase", [list = std::move(list), used = std::move(used), stage] {
             const double t0 = PerfSeconds();
             const size_t total = ReadAhead(list);
             s_reading = false;
             Log("dvd: fase %s leida por adelantado (%zu archivos, %zu KB, %.0f ms)", stage.c_str(), list.size(), total / 1024u,
                 (PerfSeconds() - t0) * 1000.0);
+            PrefetchImages(used);
         }))
         s_reading = false;
 }
@@ -390,8 +411,12 @@ void PrefetchMenus() {
             "loading.txd", "loading.anm", "adv_sonicoutline.dff", "adv_ef_warpa.dff", "adv_ef_warpb.dff", "en_common.one",
             "en_icon.one", "obj_common.txd", "mte_gcn.mtd", "comobj.one", "eff_shadow.txd", "null.dff",
             "a_num_s.met", "a_num_sa.png", "a_num_sb.png"};
+        const size_t common = list.size();
         for (const std::string_view name : kOfEveryStage)
             add(name);
+        for (const std::string_view name : {"stgtitle_disp", "game_disp"})
+            add(std::string(name) + kLang[language] + ".one");
+        const std::vector<std::filesystem::path> of_every_stage(list.begin() + std::ptrdiff_t(common), list.end());
         add_folder(files / "stgtitle");
         for (const DiscFile& file : g_files)
             if (file.name.ends_with(".rel"))
@@ -402,6 +427,7 @@ void PrefetchMenus() {
         const size_t total = ReadAhead(list);
         Log("dvd: menus precargados (%zu archivos, %zu KB, %.0f ms)", list.size(), total / 1024u,
             (PerfSeconds() - t0) * 1000.0);
+        PrefetchImages(of_every_stage);  // the card of a stage has no time for them on a hard disk
     });
 }
 }  // namespace

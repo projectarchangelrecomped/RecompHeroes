@@ -71,8 +71,9 @@ void reload_replacement_directory(const std::filesystem::path& root, Replacement
 
 // The game has just loaded this texture (level-0 texels and, for CI formats, its palette, as in guest
 // memory): its replacement, if there is one, starts loading in the background. Its id; 0: there is none.
+// `expected`: it is still in a file of the disc that the game is about to load, and holds nothing.
 uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
-                          const void* tlut, uint32_t tlutBytes);
+                          const void* tlut, uint32_t tlutBytes, bool expected = false);
 // The game has destroyed the texture that got that id: its replacement can leave video memory.
 void release_replacement(uint64_t id);
 

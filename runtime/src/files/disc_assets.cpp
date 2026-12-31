@@ -90,8 +90,11 @@ bool Prs(const uint8_t* s, size_t n, std::vector<uint8_t>& out) {
     return false;
 }
 
-// One file of a Heroes .one archive (name table, then PRS-compressed entries).
-bool OneFile(const std::vector<uint8_t>& one, const char* name, std::vector<uint8_t>& out) {
+namespace {
+// The files of a Heroes .one archive (name table, then PRS-compressed entries): their names, up to 64 letters, and what is
+// packed, until `fn` returns true.
+template <class Fn>
+bool EachFile(const std::vector<uint8_t>& one, Fn fn) {
     if (one.size() < 0x18 || Le32(&one[0x0C]) != 1u)
         return false;
     const size_t names = Le32(&one[0x10]);
@@ -102,17 +105,29 @@ bool OneFile(const std::vector<uint8_t>& one, const char* name, std::vector<uint
         if (p + size > one.size())
             return false;
         const size_t at = 0x18 + size_t(idx) * 64;
-        if (at + 64 <= 0x18 + names && _strnicmp((const char*)&one[at], name, 64) == 0)
-            return Prs(&one[p], size, out);
+        if (at + 64 <= 0x18 + names && fn((const char*)&one[at], one.data() + p, size))
+            return true;
         p += size;
     }
     return false;
+}
+}  // namespace
+
+bool OneFile(const std::vector<uint8_t>& one, const char* name, std::vector<uint8_t>& out) {
+    bool ok = false;
+    EachFile(one, [&](const char* file, const uint8_t* packed, size_t size) {
+        if (_strnicmp(file, name, 64) != 0)
+            return false;
+        ok = Prs(packed, size, out);
+        return true;
+    });
+    return ok;
 }
 
 namespace {
 
 // GX's texture formats that the game's dictionaries use.
-enum Format : uint32_t { kRgb565 = 4, kRgb5a3 = 5, kC4 = 8, kC8 = 9, kCmpr = 14 };
+enum Format : uint32_t { kI4 = 0, kI8 = 1, kIa4 = 2, kRgb565 = 4, kRgb5a3 = 5, kRgba8 = 6, kC4 = 8, kC8 = 9, kCmpr = 14 };
 
 struct Texture {
     uint32_t w, h, format, colours;        // colours: of the palette, 0 without one
@@ -121,27 +136,38 @@ struct Texture {
     size_t size;                           // of the texels, without the smaller images that follow
 };
 
-// A texture of a RenderWare dictionary. A chunk is a type, a size and a version, then what it has: the dictionary's has a
-// chunk for each texture, and that one a chunk with its record.
-bool Find(const std::vector<uint8_t>& txd, const char* name, Texture* t) {
+constexpr size_t kPalette = 0x68;  // of a texture's record
+
+// The records of the textures of a RenderWare dictionary, until `fn` returns true. A chunk is a type, a size and a version,
+// then what it has: the dictionary's has a chunk for each texture, and that one a chunk with its record.
+template <class Fn>
+void EachRecord(const std::vector<uint8_t>& txd, Fn fn) {
     constexpr uint32_t kRecord = 1u, kTexture = 0x15u, kDictionary = 0x16u;
-    constexpr size_t kChunkHeader = 12, kName = 0x18, kPalette = 0x68;
+    constexpr size_t kChunkHeader = 12;
     constexpr uint8_t kGameCube = 6;
-    uint32_t size = 0;
-    const uint8_t* record = nullptr;
-    for (size_t p = 0; record == nullptr && p + kChunkHeader <= txd.size();) {
-        const uint32_t type = Le32(&txd[p]);
-        size = Le32(&txd[p + 4]);
+    for (size_t p = 0; p + kChunkHeader <= txd.size();) {
+        const uint32_t type = Le32(&txd[p]), size = Le32(&txd[p + 4]);
         p += kChunkHeader;
         if (type == kDictionary || type == kTexture)
             continue;  // next, the chunks it has
         if (size > txd.size() - p)
-            return false;
-        if (type == kRecord && size > kPalette + 4 && txd[p + 3] == kGameCube &&
-            _strnicmp((const char*)&txd[p + kName], name, 32) == 0)
-            record = &txd[p];
+            return;
+        if (type == kRecord && size > kPalette + 4 && txd[p + 3] == kGameCube && fn(&txd[p], size))
+            return;
         p += size;
     }
+}
+
+bool Find(const std::vector<uint8_t>& txd, const char* name, Texture* t) {
+    constexpr size_t kName = 0x18;
+    uint32_t size = 0;
+    const uint8_t* record = nullptr;
+    EachRecord(txd, [&](const uint8_t* r, uint32_t bytes) {
+        if (_strnicmp((const char*)r + kName, name, 32) != 0)
+            return false;
+        record = r, size = bytes;
+        return true;
+    });
     if (record == nullptr)
         return false;
     const uint32_t format = record[0x62];
@@ -205,6 +231,41 @@ bool Decode(const Texture& t, Tex& out) {
 }
 
 }  // namespace
+
+uint32_t TexelBytes(uint32_t format, uint32_t w, uint32_t h) {
+    if (format > kCmpr)
+        return 0;
+    const bool half = format == kI4 || format == kC4 || format == kCmpr;  // a byte has two texels
+    const bool whole = format == kI8 || format == kIa4 || format == kC8;
+    const uint32_t tile_w = half || whole ? 8 : 4, tile_h = half ? 8 : 4;
+    return (w + tile_w - 1) / tile_w * ((h + tile_h - 1) / tile_h) * (format == kRgba8 ? 64 : 32);
+}
+
+void EachTexture(const std::filesystem::path& file, const std::function<void(const RawTexture&)>& fn) {
+    const auto dictionary = [&fn](const std::vector<uint8_t>& txd) {
+        EachRecord(txd, [&fn](const uint8_t* record, uint32_t bytes) {
+            const uint32_t w = Be16(record + 0x5C), h = Be16(record + 0x5E), format = record[0x62];
+            const uint32_t palette = format == kC4 ? 32u : format == kC8 ? 512u : 0u;
+            const uint32_t size = TexelBytes(format, w, h);
+            const size_t at = kPalette + palette + 4;  // the size of all the images, and then they come
+            if (size != 0 && at + size <= bytes)
+                fn({w, h, format, record + at, size, palette != 0 ? record + kPalette : nullptr, palette});
+            return false;
+        });
+    };
+    const auto extension = file.extension();
+    if (extension == ".txd") {
+        dictionary(ReadAll(file));
+    } else if (extension == ".one") {
+        EachFile(ReadAll(file), [&dictionary](const char* name, const uint8_t* packed, size_t size) {
+            std::vector<uint8_t> txd;
+            const size_t letters = strnlen(name, 64);
+            if (letters > 4 && _strnicmp(name + letters - 4, ".txd", 4) == 0 && Prs(packed, size, txd))
+                dictionary(txd);
+            return false;
+        });
+    }
+}
 
 bool TxdTexture(const std::vector<uint8_t>& txd, const char* name, Tex& out) {
     Texture t;
