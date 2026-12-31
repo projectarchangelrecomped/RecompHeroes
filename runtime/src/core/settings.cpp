@@ -199,8 +199,10 @@ const char kDefaultIni[] =
     "chao_voices = false\n"
     "; spanish_challenge_title: en espanol, la barra roja ya no tapa el titulo de Desafio\n"
     "spanish_challenge_title = false\n"
+#ifdef SH_DEBUG_TOOLS
     "; challenge_cheese: Cheese acompana a Cream en la seleccion de equipo de Desafio\n"
     "challenge_cheese = false\n"
+#endif
     "; jp_mouths, jp_logo, jp_voices: bocas de las escenas, logo del titulo y voces cortas de la version japonesa\n"
     "jp_mouths = false\n"
     "jp_logo = false\n"
@@ -520,8 +522,10 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.chao_voices = ParseBool(it->second);
     if (auto it = kv.find("spanish_challenge_title"); it != kv.end())
         s.spanish_challenge_title = ParseBool(it->second);
+#ifdef SH_DEBUG_TOOLS  // not finished yet
     if (auto it = kv.find("challenge_cheese"); it != kv.end())
         s.challenge_cheese = ParseBool(it->second);
+#endif
     if (auto it = kv.find("jp_mouths"); it != kv.end())
         s.jp_mouths = ParseBool(it->second);
     if (auto it = kv.find("jp_logo"); it != kv.end())
@@ -721,7 +725,9 @@ void SettingsSave() {
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
         {"spanish_challenge_title", s.spanish_challenge_title ? "true" : "false"},
+#ifdef SH_DEBUG_TOOLS
         {"challenge_cheese", s.challenge_cheese ? "true" : "false"},
+#endif
         {"jp_mouths", s.jp_mouths ? "true" : "false"},
         {"jp_logo", s.jp_logo ? "true" : "false"},
         {"jp_voices", s.jp_voices ? "true" : "false"},
@@ -929,7 +935,9 @@ void SettingsApplyRenderer() {
             .nitpick_team_blast_gate = &g_settings.nitpick_team_blast_gate,
             .chao_voices = &g_settings.chao_voices,
             .spanish_challenge_title = &g_settings.spanish_challenge_title,
+#ifdef SH_DEBUG_TOOLS
             .challenge_cheese = &g_settings.challenge_cheese,
+#endif
             .jp_mouths = &g_settings.jp_mouths,
             .jp_logo = &g_settings.jp_logo,
             .jp_voices = &g_settings.jp_voices,
