@@ -931,11 +931,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     const std::uint32_t v = draw.chan_regs[slot];
     ch.matsource = static_cast<std::uint8_t>(bits(v, 1, 0));
     ch.enablelighting = static_cast<std::uint8_t>(bits(v, 1, 1));
+    if (ch.enablelighting == 0u)
+      return;  // the rest is not used, and what it holds would make another shader of the same one
     ch.ambsource = static_cast<std::uint8_t>(bits(v, 1, 6));
     ch.diffusefunc = static_cast<std::uint8_t>(bits(v, 2, 7));
     ch.attnfunc = static_cast<std::uint8_t>(bits(v, 2, 9));
     const std::uint32_t mask = bits(v, 4, 2) | (bits(v, 4, 11) << 4);
-    ch.light_mask = ch.enablelighting ? static_cast<std::uint8_t>(mask) : 0u;
+    ch.light_mask = static_cast<std::uint8_t>(mask);
   };
   lit_chan(5u, key.litchan[0]);
   lit_chan(6u, key.litchan[1]);
@@ -1036,7 +1038,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     if (key.num_ind_stages > 4u)
       key.num_ind_stages = 4u;
     const std::uint32_t iref = bp_valid_[0x27] ? bp_regs_[0x27] : 0u;
-    for (std::uint32_t i = 0; i < 4u; ++i) {
+    for (std::uint32_t i = 0; i < key.num_ind_stages; ++i) {
       key.ind_texmap[i] = static_cast<std::uint8_t>(bits(iref, 3, 6 * i));
       key.ind_texcoord[i] = static_cast<std::uint8_t>(bits(iref, 3, 6 * i + 3));
       const std::uint32_t ssr = 0x25u + i / 2u;
@@ -1094,11 +1096,14 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
       if (ts.tevorders_enable != 0u && ts.tevorders_texmap != 0u)
         ++counters.tev_multi_texmap;
       // Konst selectors (AllTevKSels ksel[n/2]).
-      const std::uint32_t ksel = bp_regs_[0xF6u + n / 2u];
-      ts.ksel_kc =
-          static_cast<std::uint8_t>(odd ? bits(ksel, 5, 14) : bits(ksel, 5, 4));
-      ts.ksel_ka =
-          static_cast<std::uint8_t>(odd ? bits(ksel, 5, 19) : bits(ksel, 5, 9));
+      if (ts.cc_a == 14u || ts.cc_b == 14u || ts.cc_c == 14u || ts.cc_d == 14u ||
+          ts.ac_a == 6u || ts.ac_b == 6u || ts.ac_c == 6u || ts.ac_d == 6u) {  // the stage uses KONST
+        const std::uint32_t ksel = bp_regs_[0xF6u + n / 2u];
+        ts.ksel_kc =
+            static_cast<std::uint8_t>(odd ? bits(ksel, 5, 14) : bits(ksel, 5, 4));
+        ts.ksel_ka =
+            static_cast<std::uint8_t>(odd ? bits(ksel, 5, 19) : bits(ksel, 5, 9));
+      }
       swap_table(bits(ac, 2, 0), ts.ras_swap); // rswap
       swap_table(bits(ac, 2, 2), ts.tex_swap); // tswap
       // Shine off: the characters add their env map (stage n: env x light -> register, a later

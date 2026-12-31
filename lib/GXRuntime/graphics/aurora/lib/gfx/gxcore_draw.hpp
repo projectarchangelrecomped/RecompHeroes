@@ -48,7 +48,8 @@ struct DrawData {
 // fog fragment on the TEV path). v5: Mfin multi-texmap (a TEV combining >1 texmap
 // now emits per-texmap samplers + a wider texture bind group under an unchanged
 // key, so a persisted v4 pipeline for such a draw is stale).
-constexpr uint32_t GXCorePipelineConfigVersion = 5;
+// v6: fields that the draw does not use stay 0 (a v5 list has the same shader up to four times).
+constexpr uint32_t GXCorePipelineConfigVersion = 6;
 
 struct PipelineConfig {
   uint32_t version = GXCorePipelineConfigVersion;
