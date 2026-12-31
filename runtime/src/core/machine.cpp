@@ -508,13 +508,17 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
     DevicesUpdate(now);
     if (!(ctx.msr & game::kMsrInterruptsOn))
         return;
+    bool delivered = true;
     if (ExternalInterruptPending()) {
         DeliverException(ctx, game::kExternalInterrupt, resume_pc);
     } else if (g_dec_armed && now >= g_dec_deadline) {
         g_dec_armed = false;
         DeliverException(ctx, game::kDecrementer, resume_pc);
+    } else {
+        delivered = false;
     }
-    if (ExternalInterruptPending() || (g_dec_armed && TimebaseNow() >= g_dec_deadline) ||
+    // Once one is delivered a thread may have work: the OS idle loop looks before it sleeps here.
+    if (delivered || ExternalInterruptPending() || (g_dec_armed && TimebaseNow() >= g_dec_deadline) ||
         TimebaseNow() >= NextDeviceDeadline()) {  // an AI block held back above starts at once
         RaiseIrq();
         return;
