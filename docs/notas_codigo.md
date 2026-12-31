@@ -105,6 +105,7 @@ is free when +0 or +4 is set; allocations are cut from a free block's end, frees
 address neighbours. A fence block (allocated, never freed) at 0x81800000 keeps the top of the 24 MB
 from merging across the FST gap; the free block above it goes last in the free list (small
 mallocs search from the head, so the game's own memory is used first; big RwMallocs from the tail).
+After the fence, 64 KB stay out of the heap too (kReadBuffer): the table of the voices' file is read there.
 The last 0x40 bytes stay out of the heap: the game's realloc (fn_8001247C) copies the header's size, 0x20
 bytes past the old block, and a block that ended at 0x82000000 closed the game (language changed twice in the menus).
 ```

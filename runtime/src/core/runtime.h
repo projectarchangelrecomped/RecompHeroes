@@ -34,6 +34,8 @@ bool MemoryInit();
 // Joins the RAM above kMem1Size to the game heap; false while the game has no heap yet (true when
 // joined now or before). Game thread only.
 bool JoinExtraRam();
+// Of the extra RAM, kept out of the game's heap: for the table of the voices' file (hle.cpp).
+constexpr uint32_t kReadBuffer = kGuestRamStart + kMem1Size + 0x40u, kReadBufferSize = 0x10000u;
 // Host pointer for a guest virtual (0x8/0xC) or physical address, or nullptr.
 uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
 // `ea` is a guest RAM address with at least `span` bytes after it (pointer sanity check).

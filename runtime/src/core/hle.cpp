@@ -1008,6 +1008,15 @@ void hook_OSSetAlarm(PPCContext& ctx, uint8_t*) {
 }
 
 
+// adxf_LoadPtBothNw(..., r9 = buffer, r10 = its size): the game reads the table of the voices' file by 2 KB, one
+// read each frame, and nothing else goes on: 0.3 s before the first picture. In a bigger buffer it is one read.
+PPC_EXTERN_FUNC(sub_8021D1E0_orig);
+void wrap_adxf_LoadPtBothNw(PPCContext& ctx, uint8_t* base) {
+    ctx.r[9] = sh::kReadBuffer;
+    ctx.r[10] = sh::kReadBufferSize;
+    sub_8021D1E0_orig(ctx, base);
+}
+
 // ---- PRS decompression (Expand2__FPvPv) ------------------------------------------------------
 constexpr uint32_t kPrsExpand = 0x800D52ACu, kPrsLoop = 0x800D52C0u;  // the function and its loop
 

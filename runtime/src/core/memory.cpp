@@ -57,11 +57,12 @@ std::string ReadCString(uint32_t ea, size_t max) {
 // RAM ended: small mallocs keep using the console's 24 MB first, big ones and late stages never run
 // out. Notas: docs/notas_codigo.md#memory-extra-ram
 constexpr game::HeapBlock kFence{kGuestRamStart + kMem1Size};
-constexpr uint32_t kFenceSize = 0x40u;
+constexpr uint32_t kFenceSize = 0x40u + kReadBufferSize;
 // RAM left unused at the very end. When the game makes a block bigger (fn_8001247C) it copies the old one with the size of
 // its header added, so it reads 0x20 bytes past its end. On the console there is always RAM after the heap.
 constexpr uint32_t kEndMargin = 0x40u;
 static_assert(kEndMargin >= game::HeapBlock::kHeaderSize);
+static_assert(kReadBuffer == kFence.address + 0x40u && 0x40u >= game::HeapBlock::kHeaderSize);
 constexpr uint32_t kExtraHeapSize = kExtraRamSize - kFenceSize - kEndMargin;
 constexpr uint32_t kMostBlocks = 1000000u;  // of the heap, in case its list is broken
 
