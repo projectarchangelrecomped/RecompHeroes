@@ -35,7 +35,7 @@ void boost_thread() {
 }
 #endif
 constexpr size_t QueueCapacity = 256;
-constexpr auto IdlePumpInterval = std::chrono::milliseconds{1};
+constexpr auto IdlePumpInterval = std::chrono::milliseconds{100};
 
 BoundedQueue g_queue{QueueCapacity};
 std::thread g_thread;

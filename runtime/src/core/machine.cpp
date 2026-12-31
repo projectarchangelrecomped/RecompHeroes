@@ -89,6 +89,7 @@ PPCFunc* LookupRel(uint32_t address) {
 }
 
 void TimerThread(void*) {
+    plat::RaiseThreadPriority();  // interrupts are late when it is
     plat::TimerResolution1ms();
     for (;;) {
         plat::SleepMs(1);
@@ -548,6 +549,8 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
             std::this_thread::yield();
         }
         RaiseIrq();
+    } else if (uint32_t(ctx.lr) - SH_SYM_SelectThread < kSelectThreadSize) {
+        RaiseIrq();  // about to enter the idle loop, which would spin until the next timer tick
     }
 }
 

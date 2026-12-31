@@ -177,6 +177,7 @@ void SetThreadName(const char* name) {
     pthread_setname_np(pthread_self(), buf);
 }
 void LowerThreadPriority() { setpriority(PRIO_PROCESS, id_t(gettid()), 5); }  // per thread on Linux
+void RaiseThreadPriority() {}  // needs root, and all the threads have the same one here
 void SleepMs(unsigned ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 void TimerResolution1ms() {}
 unsigned long ThreadId() { return (unsigned long)gettid(); }
