@@ -1037,11 +1037,15 @@ void MenuWordsFrame() {
         ++gxruntime::gxcore::g_texture_replace_generation;
     was_ready = ready;
 
-    // The main menu's own cards take their letters from the menu's: drawn again with another language or font.
+    // The main menu's own cards take their letters from the menu's: drawn at start, and again with the HD words or in
+    // another language.
     static std::array<int, 3> cards = {-1, -1, -1};
-    if (const std::array<int, 3> now = {lang, GuestLanguage(), ready}; (ready || !want) && now != cards) {
+    if (const std::array<int, 3> now = {lang, GuestLanguage(), ready}; now != cards) {
         cards = now;
-        RunBackground("tarjetas del menu principal", PrepareMainMenuCards);
+        RunBackground("tarjetas del menu principal", [] {
+            PrepareMainMenuCards();
+            ++gxruntime::gxcore::g_texture_replace_generation;  // the menu may be showing the ones before
+        });
     }
 }
 
