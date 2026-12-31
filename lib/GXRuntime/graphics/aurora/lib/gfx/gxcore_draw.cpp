@@ -251,6 +251,15 @@ struct HdAtlasSlot {
   bool keyed = false;
 };
 HdAtlasSlot g_hdAtlas[3];
+std::vector<uint8_t> g_hdText[2];  // 4x: 512 atlas / 256 subtitle sheet
+bool g_hdTextUsed = false;         // the atlas has had a text
+bool make_hd_atlas(HdAtlasSlot& s, const std::vector<uint8_t>& rgba) {
+  s.tex = new_static_texture_2d(kHdAtlasW, kHdAtlasW, 1, GX_TF_RGBA8_PC, ArrayRef<uint8_t>{rgba.data(), rgba.size()},
+                                false, "HD Font Atlas");
+  if (s.tex)
+    s.tex->recyclable = false;
+  return bool(s.tex);
+}
 bool hd_atlas_upload(const std::vector<uint8_t>& rgba, const uint64_t* sig, const TextureKey& key,
                      TextureHandle& out) {
   static const bool s_off = std::getenv("SH_HD_ATLAS_FULL") != nullptr;  // debug: whole uploads
@@ -280,11 +289,8 @@ bool hd_atlas_upload(const std::vector<uint8_t>& rgba, const uint64_t* sig, cons
   HdAtlasSlot& s = *best;
   const uint64_t fails0 = texture_upload_failures();
   if (!s.tex) {
-    s.tex = new_static_texture_2d(kHdAtlasW, kHdAtlasW, 1, GX_TF_RGBA8_PC, ArrayRef<uint8_t>{rgba.data(), rgba.size()},
-                                  false, "HD Font Atlas");
-    if (!s.tex)
+    if (!make_hd_atlas(s, rgba))
       return false;
-    s.tex->recyclable = false;
   } else {
     if (s.keyed)
       if (const auto it = g_textureCache.find(s.key); it != g_textureCache.end() && it->second == s.tex)
@@ -381,7 +387,7 @@ void note_texture_fits(const TextureKey& key) {
 void clear_texture_cache() {
   g_textureFails.clear();
   for (HdAtlasSlot& s : g_hdAtlas)
-    s = {};
+    s.keyed = false;  // kept: sig still tells what it holds
   g_texPool.clear();
   g_textureCache.clear();
   g_textureAddrKey.clear();
@@ -985,8 +991,25 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
   draw_geometry(data, pass);
 }
 
+void prepare_hd_text() {
+  static size_t s_made = 0;
+  if (s_made == std::size(g_hdAtlas) || g_hdTextUsed || !gxc::g_hd_font_soon)
+    return;
+  std::vector<uint8_t>& empty = g_hdText[0];
+  if (empty.empty()) {
+    empty.resize(size_t(kHdAtlasW) * kHdAtlasW * 4u);
+    std::fill_n(reinterpret_cast<uint32_t*>(empty.data()), empty.size() / 4u, 0x00FFFFFFu);  // white, transparent
+    return;
+  }
+  HdAtlasSlot& s = g_hdAtlas[s_made++];
+  if (make_hd_atlas(s, empty))
+    s.sig.assign(size_t(kHdAtlasGrid) * kHdAtlasGrid, 0u);
+}
+
 void reset_texture_cache() {
   clear_texture_cache();
+  for (HdAtlasSlot& s : g_hdAtlas)
+    s = {};
   g_efbCopyTextures.clear();
   g_textureCacheStats = {};
 }
@@ -1925,8 +1948,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
           gxc::g_hd_font_atlas(decoded.data(), width, height, nullptr)) {
         // The 4x buffer (16 MB for 512x512) is kept between texts: a fresh one per text change cost
         // ~5 ms of allocation, zeroing and page faults, and the hook only redraws what changed in it.
-        static std::vector<uint8_t> s_hd_font[2];  // 512 atlas / 256 subtitle sheet
-        std::vector<uint8_t>& hd = s_hd_font[width == 512u ? 0 : 1];
+        std::vector<uint8_t>& hd = g_hdText[width == 512u ? 0 : 1];
+        g_hdTextUsed |= width == 512u;
         const uint32_t hdH = width == 256u ? uint32_t(gxc::kSubtitleSheetH) : height * 4u;
         hd.resize(size_t(width) * 4u * hdH * 4u);
         gxc::g_hd_font_atlas(decoded.data(), width, height, hd.data());

@@ -147,6 +147,7 @@ inline constexpr int kSubtitleRow = 36, kSubtitleTop = 8, kSubtitleSheetH = 9 * 
 // differ from what the one it rewrites holds.
 using HdFontCellsFn = const std::uint64_t* (*)(std::uint32_t* count);
 extern HdFontCellsFn g_hd_font_cells;
+extern std::atomic_bool g_hd_font_soon;  // HD texts are to come: the renderer makes what they need before the first one
 extern std::atomic_uint g_texture_replace_generation;
 // Per-prompt cache identity, sampled by the renderer before texture lookup.
 using PromptKeyFn = std::uint64_t (*)(std::uint64_t, std::uint64_t);

@@ -52,6 +52,7 @@ extern HdFontAtlasFn g_hd_font_atlas;
 inline constexpr int kSubtitleRow = 36, kSubtitleTop = 8, kSubtitleSheetH = 9 * kSubtitleRow * 4;
 using HdFontCellsFn = const std::uint64_t* (*)(std::uint32_t* count);
 extern HdFontCellsFn g_hd_font_cells;
+extern std::atomic_bool g_hd_font_soon;
 std::vector<std::uint8_t> upscale_ui_4x(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
 }  // namespace gxruntime::gxcore
 
@@ -1717,6 +1718,7 @@ void HdFontPreload() {
     static std::atomic<bool> started{false};
     if (!g_settings.hd_font || started.exchange(true))
         return;
+    gxruntime::gxcore::g_hd_font_soon = true;
     RunBackground("precarga de letras HD", Preload);
 }
 

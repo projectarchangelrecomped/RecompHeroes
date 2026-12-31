@@ -212,6 +212,7 @@ TextureReplaceFn g_texture_replace = nullptr;
 HdTextCellsFn g_hd_text_cells = nullptr;
 HdFontAtlasFn g_hd_font_atlas = nullptr;
 HdFontCellsFn g_hd_font_cells = nullptr;
+std::atomic_bool g_hd_font_soon{false};
 TextureDrawScaleFn g_texture_draw_scale = nullptr;
 namespace {
 std::unordered_map<std::uint32_t, std::uint64_t> g_ui_prompts;  // texture address -> prompt

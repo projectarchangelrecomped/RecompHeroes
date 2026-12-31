@@ -1818,6 +1818,7 @@ bool begin_frame() {
     gpu_time_begin(g_framePackets[frameSlot].encoder);
 
   });
+  gxcore::prepare_hd_text();
   g_cpuFrameStart = PresentClock::now();
   return true;
 }

@@ -100,6 +100,9 @@ void capture_replay_verts(const Capture* c, const gxruntime::gxcore::VertexShade
                           size_t floats);
 // Drop the texture cache + reset its stats (start of a replay run).
 void reset_texture_cache();
+// What the HD texts need, one thing per frame until it is all there (while the game loads): made with the first texts, each
+// one cost a frame.
+void prepare_hd_text();
 // Everything made with the device, before another one takes its place.
 void drop_device_objects();
 
