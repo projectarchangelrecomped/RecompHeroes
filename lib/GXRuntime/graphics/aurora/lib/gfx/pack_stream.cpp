@@ -37,6 +37,8 @@ using webgpu::g_instance;
 using webgpu::g_queue;
 
 constexpr uint64_t kSlotBytes = 8u << 20;          // staging of one submit; two in flight at most
+constexpr size_t kSlotPieces = 128;                // copies in one submit
+constexpr std::chrono::duration<double> kTurn{0.002};  // D3D11 makes the copies inside Submit: the drawing waits
 constexpr uint64_t kDecodedLimit = 96u << 20;      // decoded images waiting for the GPU
 constexpr uint64_t kInUseFrames = 120;             // drawn within ~2 s: never evicted
 constexpr uint64_t kRecentFrames = 600;            // drawn or loaded within ~10 s: the stage's working set
@@ -383,6 +385,7 @@ void uploader() {
   std::optional<Upload> current;
   std::vector<Region> regions;
   std::vector<Upload> done;
+  double share = 1.0;  // of a slot, that takes about a turn
   for (;;) {
     if (!current) {
       std::unique_lock lk{s_mutex};
@@ -401,7 +404,8 @@ void uploader() {
     uint64_t used = 0;
     regions.clear();
     done.clear();
-    for (;;) {
+    const auto start = std::chrono::steady_clock::now();
+    while (used <= share * kSlotBytes && regions.size() <= share * kSlotPieces) {
       if (!current) {
         FilePtr file;
         bool shortage = false;
@@ -455,14 +459,14 @@ void uploader() {
     }
     const wgpu::CommandBuffer commands = encoder.Finish();
     g_queue.Submit(1, &commands);
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    share = std::clamp(share * (kTurn / took), std::max(share / 2, 1.0 / kSlotPieces), std::min(share * 2, 1.0));
     slot.mapping = slot.buffer.MapAsync(wgpu::MapMode::Write, 0, kSlotBytes, wgpu::CallbackMode::WaitAnyOnly,
                                         [](wgpu::MapAsyncStatus, wgpu::StringView) {});
     slot.waiting = true;
     next = (next + 1) % slots.size();
     regions.clear();
-    if (done.empty())
-      continue;
-    std::lock_guard lk{s_mutex};
+    std::unique_lock lk{s_mutex};
     for (Upload& up : done) {
       const uint64_t bytes = up.image.data.size();
       s_decodedBytes -= bytes;
@@ -492,6 +496,7 @@ void uploader() {
     }
     done.clear();
     s_workCv.notify_all();
+    s_uploadCv.wait_for(lk, took / 2, [] { return s_stop; });  // the turn of the drawing
   }
 }
 

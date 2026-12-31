@@ -117,21 +117,18 @@ void PrefetchStage(const DiscFile& file) {
             sounds = std::max(sounds, f.name.substr(4, 2));
     starts.insert(starts.end(), {"s" + stage, "stg" + stage, "SE_S" + sounds, "se_s" + sounds, "hint0" + stage, "SNG_STG" + stage});
     starts.insert(starts.end(), {"setidtbl", "cmn_", "eff_", "ef_", "en_"});
-    std::vector<std::filesystem::path> list, used;  // used: all but the enemies, that each stage has a few of
+    std::vector<std::filesystem::path> list;
     for (const std::string& start : starts)
         for (const DiscFile& f : g_files)
-            if (f.name.starts_with(start)) {
+            if (f.name.starts_with(start))
                 list.push_back(f.path);
-                if (start != "en_")
-                    used.push_back(f.path);
-            }
-    if (!RunBackground("precarga de la fase", [list = std::move(list), used = std::move(used), stage] {
+    if (!RunBackground("precarga de la fase", [list = std::move(list), stage] {
             const double t0 = PerfSeconds();
             const size_t total = ReadAhead(list);
             s_reading = false;
             Log("dvd: fase %s leida por adelantado (%zu archivos, %zu KB, %.0f ms)", stage.c_str(), list.size(), total / 1024u,
                 (PerfSeconds() - t0) * 1000.0);
-            PrefetchImages(used);
+            PrefetchImages(list);
         }))
         s_reading = false;
 }
