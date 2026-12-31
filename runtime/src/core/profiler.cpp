@@ -1,7 +1,7 @@
 // Sampling profiler for the game thread (all guest threads run as fibers on it).
 //   SH_PROFILE=<start_seconds>:<duration_seconds>   e.g. 150:20 (from this thread's start)
 //   SH_PROFILE=@<start>:<duration>                  start on the perf.log clock (process start)
-//   SH_PROFILE_STACKS=1: also writes prof_stacks.txt (top call chains, 8 frames, any module).
+//   SH_PROFILE_STACKS=1: also writes prof_stacks.txt (top call chains, 24 frames, any module).
 // Logs the hottest executable offsets ("prof exe+0x...") for llvm-symbolizer.
 #include "runtime.h"
 
@@ -94,7 +94,7 @@ void StartProfiler(const char* tag) {
                     if (s_stacks) {
                         std::vector<DWORD64> chain{c.Rip};
                         CONTEXT u = c;
-                        for (int depth = 0; depth < 7; depth++) {
+                        for (int depth = 0; depth < 23; depth++) {
                             DWORD64 image = 0;
                             PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(u.Rip, &image, nullptr);
                             if (!fe) {
@@ -178,7 +178,7 @@ void StartProfiler(const char* tag) {
             if (FILE* f = std::fopen("prof_stacks.txt", "w")) {
                 std::vector<std::pair<std::vector<DWORD64>, uint32_t>> sv(stack_hits.begin(), stack_hits.end());
                 std::sort(sv.begin(), sv.end(), [](auto& a, auto& b) { return a.second > b.second; });
-                for (size_t i = 0; i < sv.size() && i < 60; i++) {
+                for (size_t i = 0; i < sv.size() && i < 4000; i++) {
                     std::fprintf(f, "%u", sv[i].second);
                     for (DWORD64 a : sv[i].first) {
                         HMODULE m = nullptr;
