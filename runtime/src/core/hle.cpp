@@ -130,6 +130,7 @@ void hle_OSResetSystem(PPCContext& ctx, uint8_t*) {
     while (!MemoryCardFlush() && AskToSaveAgain()) {
     }
     ClearCachesOnExit();
+    CloseLog();
     plat::ExitNow(0);
 }
 

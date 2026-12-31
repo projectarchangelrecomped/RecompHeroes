@@ -12,6 +12,7 @@
 #include "background.h"
 #include "bytes.h"
 #include "card_file.h"
+#include "log_file.h"
 #include "runtime.h"
 #include "anim_retarget.h"
 
@@ -83,8 +84,9 @@ extern "C" const char* aurora_get_gpu_info(void);
 
 namespace {
 
-FILE* g_log = nullptr;
-std::mutex g_log_mutex;
+LogFile* g_log = nullptr;
+// Something has the process already (an error box, a crash report): the watchdog keeps out of it and the log doesn't wait.
+std::atomic<bool> g_ending{false};
 
 
 std::filesystem::path ExeDir() { return plat::ExeDir(); }
@@ -247,11 +249,10 @@ void LogStack() {
 #endif
 
 void OnAbort(int) {
+    g_ending = true;
     plat::BlockShiftShortcuts(false);
     Log("CRASH: abort() en hilo %lu", plat::ThreadId());
     LogStack();
-    if (g_log)
-        std::fflush(g_log);
 }
 
 void OnTerminate() {
@@ -477,8 +478,6 @@ void StartSampler() {
 #endif
 
 // The game runs but the player sees nothing new: a counter that stands still while the game's advances.
-// Something has the process already (an error box, a crash report): the watchdog keeps out of it.
-std::atomic<bool> g_ending{false};
 const auto g_started = std::chrono::steady_clock::now();
 
 // A graphics driver that never returns from a call cannot be interrupted, and everything that is drawn waits for it:
@@ -688,14 +687,13 @@ void LogGuestStack() {
 #ifndef _WIN32
 // SIGSEGV & co.: log where (host and guest address) and the stack, then let the default action run.
 void CrashSignal(int sig, siginfo_t* info, void*) {
+    g_ending = true;
     const uint64_t addr = (uint64_t)(uintptr_t)info->si_addr;
     Log("CRASH: senal %d, acceso %llX (guest %08llX); lr=%s r1=%08X", sig, (unsigned long long)addr,
         (unsigned long long)(addr - (uint64_t)(uintptr_t)g_base), SymbolName(g_ctx.lr), g_ctx.r[1]);
     LogUncheckedMmio(addr - (uint64_t)(uintptr_t)g_base);
     LogStack();
     LogGuestStack();
-    if (g_log)
-        std::fflush(g_log);
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -733,8 +731,6 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
         (unsigned long long)guest, SymbolName(g_ctx.lr), g_ctx.r[1]);
     LogUncheckedMmio(guest);
     LogGuestStack();
-    if (g_log)
-        std::fflush(g_log);
     DWORD64 pcs[40] = {};
     SampleStack(*info->ContextRecord, pcs, 40);
     Log("CRASH: hilo %lu%s", GetCurrentThreadId(),
@@ -743,8 +739,6 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
                                                                            : "");
     for (int i = 0; i < 40 && pcs[i] != 0; ++i)
         LogHostAddress("  ", reinterpret_cast<const void*>(pcs[i]));
-    if (g_log)
-        std::fflush(g_log);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -766,20 +760,18 @@ void Log(const char* fmt, ...) {
     va_start(args, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
-    std::lock_guard<std::mutex> lock(g_log_mutex);
     if (g_log) {
-        std::fprintf(g_log, "%s\n", buf);
-        std::fflush(g_log);
+        g_log->Write(buf);
+        if (g_ending)
+            g_log->Flush();
     }
     std::fprintf(stderr, "%s\n", buf);
     plat::DebugOut(buf);
 }
 
 void CloseLog() {
-    std::lock_guard<std::mutex> lock(g_log_mutex);
     if (g_log)
-        std::fclose(g_log);
-    g_log = nullptr;
+        g_log->Close();
 }
 
 void Fatal(const char* fmt, ...) {
@@ -795,6 +787,7 @@ void Fatal(const char* fmt, ...) {
     // Tests: SH_NO_ERRORBOX=1, no box (it takes the focus and waits for a click); the log has the line.
     if (std::getenv("SH_NO_ERRORBOX") == nullptr)
         plat::ErrorBox("HeroesRecomp", buf);
+    CloseLog();
     plat::ExitNow(1);
 }
 
@@ -829,7 +822,9 @@ static int RunGame() {
         std::filesystem::current_path(plat::ExeDir(), ec);
     }
     try {
-        return RunGameImpl();
+        const int result = RunGameImpl();
+        CloseLog();
+        return result;
     } catch (const std::exception& e) {
         Fatal("unhandled exception: %s", e.what());
     }
@@ -992,7 +987,7 @@ static int RunPrecompile() {
 #ifndef _WIN32
     // Static wgpu objects (a sampler) released by the exit handlers drop the last Dawn GL device
     // after Mesa has torn down EGL: SIGSEGV (status 139). Everything is saved: skip them.
-    std::fflush(nullptr);
+    CloseLog();
     std::_Exit(0);
 #endif
     return 0;
@@ -1002,12 +997,12 @@ static int RunGameImpl() {
     const auto exe_dir = ExeDir();
     const std::vector<std::string>& args = plat::Args();
     if (std::find(args.begin() + (args.empty() ? 0 : 1), args.end(), "--precompile") != args.end()) {
-        g_log = plat::Fopen(exe_dir / "precompile.log", "w");
+        g_log = LogFile::Open(exe_dir / "precompile.log");
         return RunPrecompile();
     }
     // The one before is kept: whoever reports a frozen game has usually opened it again since.
     plat::MoveOver(exe_dir / "SonicHeroes.log", exe_dir / "SonicHeroes.previous.log");
-    g_log = plat::Fopen(exe_dir / "SonicHeroes.log", "w");
+    g_log = LogFile::Open(exe_dir / "SonicHeroes.log");
     InstallCrashHandlers();
     RunBackground("precarga del programa", plat::PreloadProgram);
     std::signal(SIGABRT, OnAbort);

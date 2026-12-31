@@ -2,6 +2,7 @@
 // longer than kSpikeMs) and a one-line summary for each second that dropped below 58 fps, with
 // what happened in it (pipelines compiled, texture upload, REL linked, game mode). Cheap: two
 // clock reads per frame, output only on hitches.
+#include "log_file.h"
 #include "runtime.h"
 #include "platform.h"
 
@@ -62,34 +63,30 @@ const double kSpikeMs = [] {
 }();
 const bool g_every_second = std::getenv("SH_PERF_SECONDS") != nullptr;
 const Clock::time_point g_t0 = Clock::now();
-std::mutex g_mu;
-FILE* g_file = nullptr;
 std::atomic<uint32_t> g_last_created{0};
 char g_rel[32] = "-";
 double g_menu_ms = 0;  // SettingsUpdateFrame (PC menu, previews) of the previous present
 
 double Now() { return std::chrono::duration<double>(Clock::now() - g_t0).count(); }
 
-FILE* File() {
-    if (g_file == nullptr) {
-        g_file = std::fopen("perf.log", "w");
-        if (g_file != nullptr)
-            std::fprintf(g_file, "# t(s) hilo ms | pipes=compilados en el frame (en cola) tex=KB subidos | rel modo\n");
-    }
-    return g_file;
+void WriteLine(LogFile* file, const char* fmt, va_list args) {
+    char line[2048];
+    std::vsnprintf(line, sizeof line, fmt, args);
+    if (file != nullptr)
+        file->Write(line);
 }
 
 void Line(const char* fmt, ...) {
-    std::lock_guard lock{g_mu};
-    FILE* f = File();
-    if (f == nullptr)
-        return;
+    static LogFile* const s_file = [] {
+        LogFile* const file = LogFile::Open("perf.log");
+        if (file != nullptr)
+            file->Write("# t(s) hilo ms | pipes=compilados en el frame (en cola) tex=KB subidos | rel modo");
+        return file;
+    }();
     va_list ap;
     va_start(ap, fmt);
-    std::vfprintf(f, fmt, ap);
+    WriteLine(s_file, fmt, ap);
     va_end(ap);
-    std::fputc('\n', f);
-    std::fflush(f);
 }
 
 struct Second {
@@ -131,8 +128,7 @@ DropEv g_dring[kDropRing];
 uint64_t g_dhead = 0;
 double g_dlast_present = 0;
 bool g_drops = false;
-std::mutex g_dfmu;
-FILE* g_dfile = nullptr;
+LogFile* g_dfile = nullptr;
 std::atomic<int> g_target_hz{60};
 
 void DropPush(DropEv& e) {
@@ -145,20 +141,10 @@ void DropPush(DropEv& e) {
 }
 
 void DLine(const char* fmt, ...) {
-    std::lock_guard lock{g_dfmu};
-    if (g_dfile == nullptr)
-        return;
     va_list ap;
     va_start(ap, fmt);
-    std::vfprintf(g_dfile, fmt, ap);
+    WriteLine(g_dfile, fmt, ap);
     va_end(ap);
-    std::fputc('\n', g_dfile);
-}
-
-void DFlush() {
-    std::lock_guard lock{g_dfmu};
-    if (g_dfile != nullptr)
-        std::fflush(g_dfile);
 }
 
 // Submit thread, after each present to the screen.
@@ -346,7 +332,6 @@ void DropOne(const DropEv& p, const std::vector<DropEv>& hist) {
         if (big && s_big < 4) {
             ++s_big;
             DropWrite(p, hist, s_norm, target, "TIRON");
-            DFlush();
             wrote = true;
         }
         if (s_wp.k == 0 || iv > s_wp.v[0]) {
@@ -396,7 +381,6 @@ void DropOne(const DropEv& p, const std::vector<DropEv>& hist) {
                   "pipes %u tex %u dvd %u | sin hueco %u espera juego %u | %s",
                   s_gpu_n ? s_gpu / s_gpu_n : -1.0, rn ? rcpu / rn : 0.f, rmax, ims / span, gn ? gbusy / gn : 0.f, gmax,
                   pipes, tex, dvd, slot, blk, g_rel);
-            DFlush();
         }
         s_sec = p.t;
         s_n = s_drops = s_gpu_n = s_big = 0;
@@ -439,18 +423,17 @@ void PerfDropsInit() {
     g_drops = e != nullptr && *e != '0';
     if (!g_drops)
         return;
-    g_dfile = plat::Fopen(plat::ExeDir() / "perf_bajones.log", "w");
+    g_dfile = LogFile::Open(plat::ExeDir() / "perf_bajones.log");
     if (g_dfile == nullptr) {
         g_drops = false;
         return;
     }
-    std::fprintf(g_dfile,
+    g_dfile->Write(
                  "# perf_bajones.log: cada present a pantalla mucho mas largo de lo normal (BAJON) con su causa probable\n"
                  "# y los eventos de los 50 ms anteriores (tiempos en ms relativos al bajon); 'seg:' = segundo por debajo\n"
                  "# del objetivo. pantalla = hilo de envio (Submit/Present, gpu = tiempo de GPU del frame), render = hilo\n"
                  "# render por frame del juego (parse = comandos GX, interp = frames intermedios), juego = frame del juego\n"
-                 "# (ocupado = sin contar la espera del juego). t en segundos desde el arranque (como perf.log).\n");
-    std::fflush(g_dfile);
+                 "# (ocupado = sin contar la espera del juego). t en segundos desde el arranque (como perf.log).");
     aurora_gpu_time_force = true;  // before the renderer starts: GPU timestamps on the device
     aurora_present_perf_hook = DropPresentHook;
 }
@@ -458,14 +441,14 @@ void PerfDropsInit() {
 void PerfTargetHz(int hz) {
     g_target_hz.store(hz, std::memory_order_relaxed);
     if (g_drops)
-        DLine("%9.3f ---- objetivo %d fps", Now(), hz), DFlush();
+        DLine("%9.3f ---- objetivo %d fps", Now(), hz);
 }
 
 void PerfRel(const char* what, const char* name) {
     std::snprintf(g_rel, sizeof g_rel, "%s", name);
     Line("%8.2f ---- %s %s", Now(), what, name);
     if (g_drops)
-        DLine("%9.3f ---- %s %s", Now(), what, name), DFlush();
+        DLine("%9.3f ---- %s %s", Now(), what, name);
 }
 
 double g_game_last = 0;

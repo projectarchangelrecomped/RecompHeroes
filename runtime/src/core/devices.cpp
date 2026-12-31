@@ -1132,6 +1132,7 @@ void DevicesUpdate(uint64_t now) {
         if (s_quit != 0 && ((!g_card_saving && CardIsOnDisk()) || CardAtRest(now) || now - s_quit > kTimebaseHz * 5)) {
             if (MemoryCardFlush() || !AskToSaveAgain()) {
                 ClearCachesOnExit();
+                CloseLog();
                 plat::ExitNow(0);
             }
             s_quit = TimebaseNow();
