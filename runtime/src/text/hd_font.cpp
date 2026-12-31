@@ -1751,9 +1751,12 @@ bool HdFontMenuSheets(bool hd, MenuFontSheets& out) {
     for (int s = 0; s < 3; ++s)
         for (int i = 0; i < kSheet * kSheet; ++i)
             lo[(size_t(s) * kSheet * kSheet + i) * 4 + 3] = g_sheets[s].grey[i];
-    out.rgba4x = gxruntime::gxcore::upscale_ui_4x(lo.data(), kW, kH);
-    if (out.rgba4x.size() != size_t(kW4) * kH * kScale * 4)
+    const std::vector<uint8_t> smooth = gxruntime::gxcore::upscale_ui_4x(lo.data(), kW, kH);
+    out.alpha4x.resize(size_t(kW4) * kH * kScale);
+    if (smooth.size() != out.alpha4x.size() * 4)
         return false;
+    for (size_t i = 0; i < out.alpha4x.size(); ++i)
+        out.alpha4x[i] = smooth[i * 4 + 3];
     for (int c = 0; c < 256; ++c)
         out.sheet[c] = -1, out.x0[c] = out.x1[c] = out.y0[c] = 0;
     for (int s = 0; s < 3; ++s) {
@@ -1780,11 +1783,8 @@ bool HdFontMenuSheets(bool hd, MenuFontSheets& out) {
             if (!ink)
                 continue;
             for (int y = (y0 + 1) * kScale; y < (y0 + kRow) * kScale; ++y)
-                for (int x = bx0 * kScale; x < bx1 * kScale; ++x) {
-                    uint8_t* o = &out.rgba4x[((size_t(s) * kSheet * kScale + y) * kW4 + x) * 4];
-                    o[0] = o[1] = o[2] = 255;
-                    o[3] = sh.hd[size_t(y) * kW4 + x];
-                }
+                std::copy_n(&sh.hd[size_t(y) * kW4 + bx0 * kScale], (bx1 - bx0) * kScale,
+                            &out.alpha4x[(size_t(s) * kSheet * kScale + y) * kW4 + bx0 * kScale]);
         }
     }
     // A sheet box is wider than its letter (the markers leave room on both sides): trimmed to the
@@ -1795,7 +1795,7 @@ bool HdFontMenuSheets(bool hd, MenuFontSheets& out) {
         int i0 = 1 << 20, i1 = -1;
         for (int y = (out.y0[c] + 2) * kScale; y < (out.y0[c] + kRow) * kScale; ++y)
             for (int x = out.x0[c] * kScale; x < out.x1[c] * kScale; ++x)
-                if (out.rgba4x[(size_t(y) * kW4 + x) * 4 + 3] > 24)
+                if (out.alpha4x[size_t(y) * kW4 + x] > 24)
                     i0 = std::min(i0, x), i1 = std::max(i1, x);
         if (i1 < 0)
             continue;

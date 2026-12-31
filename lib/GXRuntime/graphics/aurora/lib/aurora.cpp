@@ -284,6 +284,8 @@ void take_slot(Slot& sl, bool ok) {
     sl.buffer.Unmap();
   else
     keep_grab(sl);
+  if (!sl.burst)
+    sl.buffer = {};  // the size of the screen, for a grab now and then
   sl.state = 0;
 }
 

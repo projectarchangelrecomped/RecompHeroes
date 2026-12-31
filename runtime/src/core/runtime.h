@@ -456,7 +456,7 @@ void HdFontSaveLetters();  // learned letters to cache/
 
 // ---- PC options menu art (menu_assets.cpp, hd_font.cpp, menu_title_font.cpp) ----
 struct MenuFontSheets {
-    std::vector<uint8_t> rgba4x;          // 1024 x 3072: font sheets stacked at 4x
+    std::vector<uint8_t> alpha4x;         // 1024 x 3072: font sheets stacked at 4x, white
     int16_t sheet[256];                   // per cp1252 code: its sheet, -1 none
     uint16_t x0[256], x1[256], y0[256];   // its 1x box (y0: top of its 26-px row)
     int cap = 4, base = 20;               // cap top and baseline within a row

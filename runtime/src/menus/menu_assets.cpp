@@ -51,7 +51,7 @@ struct Img {
 };
 struct Font {
     MenuFontSheets sheets;
-    std::vector<uint8_t> rgba2x;
+    std::vector<uint8_t> alpha2x;
     bool ok = false;
 };
 
@@ -115,14 +115,15 @@ void TrimSides(Img& im) {
 }
 
 // 2x2 box average (halves the size).
-std::vector<uint8_t> Half(const std::vector<uint8_t>& src, uint32_t w, uint32_t h) {
+std::vector<uint8_t> Half(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, uint32_t channels) {
     const uint32_t hw = w / 2, hh = h / 2;
-    std::vector<uint8_t> out(size_t(hw) * hh * 4);
+    std::vector<uint8_t> out(size_t(hw) * hh * channels);
     for (uint32_t y = 0; y < hh; ++y)
         for (uint32_t x = 0; x < hw; ++x)
-            for (int c = 0; c < 4; ++c) {
-                const size_t a = (size_t(y * 2) * w + x * 2) * 4 + c, b = a + size_t(w) * 4;
-                out[(size_t(y) * hw + x) * 4 + c] = uint8_t((src[a] + src[a + 4] + src[b] + src[b + 4] + 2) / 4);
+            for (uint32_t c = 0; c < channels; ++c) {
+                const size_t a = (size_t(y * 2) * w + x * 2) * channels + c, b = a + size_t(w) * channels;
+                out[(size_t(y) * hw + x) * channels + c] =
+                    uint8_t((src[a] + src[a + channels] + src[b] + src[b + channels] + 2) / 4);
             }
     return out;
 }
@@ -160,7 +161,7 @@ Font& GetFont(bool hd) {
         return it->second;
     Font& f = g_fonts[hd];
     if (HdFontMenuSheets(hd, f.sheets)) {
-        f.rgba2x = Half(f.sheets.rgba4x, 1024, 3072);
+        f.alpha2x = Half(f.sheets.alpha4x, 1024, 3072, 1);
         f.ok = true;
     }
     Log("menu: fuente de subtitulos %s (%s)", f.ok ? "lista" : "no disponible", hd ? "HD" : "original");
@@ -191,7 +192,7 @@ bool SubtitleWord(const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w, uin
         const int bw = (s.x1[c] - s.x0[c]) * kS;
         for (int y = 0; y < 22 * kS; ++y)
             for (int x = 0; x < bw; ++x) {
-                const uint8_t v = s.rgba4x[((size_t(s.y0[c] + 2) * kS + y) * 1024 + size_t(s.x0[c]) * kS + x) * 4 + 3];
+                const uint8_t v = s.alpha4x[(size_t(s.y0[c] + 2) * kS + y) * 1024 + size_t(s.x0[c]) * kS + x];
                 uint8_t& d = a[size_t(kPad + y) * W + pen + x];
                 d = std::max(d, v);
             }
@@ -246,7 +247,7 @@ bool SubtitleWord(const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w, uin
         uint8_t* o = &big[i * 4];
         o[0] = uint8_t(r), o[1] = uint8_t(g), o[2] = uint8_t(b), o[3] = uint8_t(al * 255.f + 0.5f);
     }
-    rgba = Half(big, uint32_t(W), uint32_t(H));
+    rgba = Half(big, uint32_t(W), uint32_t(H), 4);
     w = uint32_t(W / 2), h = uint32_t(H / 2);
     return true;
 }
@@ -477,8 +478,8 @@ bool CbFont(bool hd, AuroraMenuFont* out) {
     const Font& f = GetFont(hd);
     if (!f.ok)
         return false;
-    out->atlas[0] = {f.sheets.rgba4x.data(), 1024, 3072};
-    out->atlas[1] = {f.rgba2x.data(), 512, 1536};
+    out->atlas[0] = {f.sheets.alpha4x.data(), 1024, 3072};
+    out->atlas[1] = {f.alpha2x.data(), 512, 1536};
     out->scale[0] = 4, out->scale[1] = 2;
     for (int c = 0; c < 256; ++c)
         out->glyphs[c] = {f.sheets.sheet[c], f.sheets.x0[c], f.sheets.x1[c], f.sheets.y0[c]};

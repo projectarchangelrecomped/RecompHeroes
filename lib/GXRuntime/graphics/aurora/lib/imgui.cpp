@@ -42,6 +42,7 @@ static std::vector<SDL_Texture*> g_sdlTextures;
 struct MenuTexture {
   wgpu::Extent3D size;
   std::shared_ptr<const uint8_t> pixels;
+  bool alpha = false;  // pixels: white's alpha, a byte each
   size_t bytes() const { return static_cast<size_t>(size.width) * size.height * 4u; }
   wgpu::Texture texture;
   wgpu::TextureView view;  // null: no GPU memory for it, not drawn
@@ -120,6 +121,13 @@ void initialize() noexcept {
   }
 }
 
+static std::vector<uint8_t> white_with(const uint8_t* alpha, size_t bytes) {
+  std::vector<uint8_t> rgba(bytes, 255);
+  for (size_t i = 3; i < bytes; i += 4)
+    rgba[i] = alpha[i / 4];
+  return rgba;
+}
+
 // The whole upload runs on the render worker: mapping/unmapping a buffer here, on the
 // main thread, raced with the worker's queue work inside Dawn (crash in Buffer::Unmap
 // when the F1 menu uploaded an example photo while the game was rendering).
@@ -127,7 +135,8 @@ static void upload(const MenuTexture& t) {
   if (!t.view) {
     return;
   }
-  gfx::render_worker::enqueue_work([texture = t.texture, pixels = t.pixels, size = t.size, bytes = t.bytes()] {
+  gfx::render_worker::enqueue_work([texture = t.texture, pixels = t.pixels, alpha = t.alpha, size = t.size,
+                                    bytes = t.bytes()] {
     const wgpu::TexelCopyTextureInfo dst{
         .texture = texture,
     };
@@ -135,7 +144,10 @@ static void upload(const MenuTexture& t) {
         .bytesPerRow = size.width * 4u,
         .rowsPerImage = size.height,
     };
-    webgpu::g_queue.WriteTexture(&dst, pixels.get(), bytes, &layout, &size);
+    if (alpha)
+      webgpu::g_queue.WriteTexture(&dst, white_with(pixels.get(), bytes).data(), bytes, &layout, &size);
+    else
+      webgpu::g_queue.WriteTexture(&dst, pixels.get(), bytes, &layout, &size);
   });
 }
 
@@ -350,10 +362,14 @@ static std::shared_ptr<const uint8_t> copy_of(const uint8_t* data, size_t bytes)
 }
 
 // lasting: the pixels stay where they are for good, no copy of them is kept.
-static ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data, bool lasting) noexcept {
+static ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data, bool lasting,
+                               bool alpha = false) noexcept {
   if (SDL_Renderer* renderer = window::get_sdl_renderer()) {
     SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, width, height);
-    SDL_UpdateTexture(texture, nullptr, data, width * 4);
+    if (alpha)
+      SDL_UpdateTexture(texture, nullptr, white_with(data, size_t(width) * height * 4u).data(), width * 4);
+    else
+      SDL_UpdateTexture(texture, nullptr, data, width * 4);
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
     g_sdlTextures.push_back(texture);
     return reinterpret_cast<ImTextureID>(texture);
@@ -361,6 +377,7 @@ static ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* d
   const auto id = static_cast<ImTextureID>(--g_lastMenuTexture);  // from the top: no pointer is there
   MenuTexture& entry = g_menuTextures[id];
   entry.size = {.width = width, .height = height, .depthOrArrayLayers = 1};
+  entry.alpha = alpha;
   entry.pixels = lasting ? std::shared_ptr<const uint8_t>{std::shared_ptr<void>{}, data} : copy_of(data, entry.bytes());
   create_menu_texture(entry);
   return id;
@@ -393,6 +410,9 @@ ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void
 }
 ImTextureID aurora_imgui_add_lasting_texture(uint32_t width, uint32_t height, const void* rgba8) {
   return aurora::imgui::add_texture(width, height, static_cast<const uint8_t*>(rgba8), true);
+}
+ImTextureID aurora_imgui_add_lasting_alpha_texture(uint32_t width, uint32_t height, const uint8_t* alpha) {
+  return aurora::imgui::add_texture(width, height, alpha, true, true);
 }
 bool aurora_imgui_update_texture(ImTextureID id, uint32_t width, uint32_t height, const void* rgba8) {
   return aurora::imgui::update_texture(id, width, height, static_cast<const uint8_t*>(rgba8));

@@ -1536,9 +1536,9 @@ buffer (5 slots: frames in flight plus the interpolation presents). Fixed at the
 need (24 + 12 + 8 + 8 + 24 MB = 76 MB), the 5 slots were 380 MB of write-combined upload memory,
 all resident. Measured 2026-12-17 (7 stages, 30 s each): a frame used at most verts 5.0 MB,
 uniforms 1.8, indices 0.26, storage 0 (gxcore path), texture uploads 11.4 (at loads; past the
-region they go through their own buffer). Now each region starts at a floor (8/4/2/1/12 MB) and
-grows: a frame that fills a region past half, or a push that does not fit, raises the wanted size
-to twice the use (whole MB, never above the old maximum); a slot is rebuilt at that size when it
+region they go through their own buffer). Now each region starts at a floor (6/3/1/0.06/2 MB) and
+grows: a frame that fills a region past two thirds, or a push that does not fit, raises the wanted size
+to half as much again as the use (whole MB, never above the old maximum); a slot is rebuilt at that size when it
 next comes free (map_staging_buffer: new buffer mapped at creation, the old one released, Dawn
 keeps it alive for GPU work still reading it). A push past the current size grows the recording
 slot in that frame (grow_recording_staging: new buffer, the bytes written so far copied, the old

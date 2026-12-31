@@ -873,7 +873,7 @@ SubFont* font_for(bool hd) {
       AuroraMenuFont* d = g_fontData[hd ? 1 : 0];
       if (done == 1) {
         for (int i = 0; i < 2; ++i)
-          f.tex[i] = aurora_imgui_add_lasting_texture(d->atlas[i].width, d->atlas[i].height, d->atlas[i].rgba);
+          f.tex[i] = aurora_imgui_add_lasting_alpha_texture(d->atlas[i].w, d->atlas[i].h, d->atlas[i].alpha);
         std::memcpy(f.g, d->glyphs, sizeof f.g);
         f.top = d->top, f.bottom = d->bottom, f.cap = d->cap, f.base = d->base;
       }
@@ -1152,6 +1152,7 @@ void capture_frame(double now) {
       std::vector<uint8_t> src(size_t(cw) * h * 4);
       for (uint32_t y = 0; y < h; ++y)
         std::memcpy(src.data() + size_t(y) * cw * 4, px + (size_t(y) * w + cut) * 4, size_t(cw) * 4);
+      aurora_free_framebuffer_readback();
       const unsigned gen = g_capGen;
       const float side = float(cut) / float(w);
       g_cap = Cap::Blur;

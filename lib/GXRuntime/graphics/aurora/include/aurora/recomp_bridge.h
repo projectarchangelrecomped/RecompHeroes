@@ -139,8 +139,12 @@ extern "C" struct AuroraMenuGlyph {
   uint16_t x0, x1;  // x1 exclusive; the advance is x1 - x0
   uint16_t y0;      // top of the glyph's 26-pixel row (its first line holds the sheet's markers)
 };
+extern "C" struct AuroraMenuAlpha {
+  const uint8_t* alpha;  // a byte a texel, of white
+  uint32_t w, h;
+};
 extern "C" struct AuroraMenuFont {
-  AuroraMenuImage atlas[2];  // the stacked sheets at 4x and 2x: white, coverage in alpha
+  AuroraMenuAlpha atlas[2];  // the stacked sheets at 4x and 2x
   int scale[2];              // 4, 2
   AuroraMenuGlyph glyphs[256];  // by cp1252 code
   float top, bottom;   // rows of a 26-pixel row the game shows (2 .. 23.5)

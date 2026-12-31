@@ -83,6 +83,7 @@ void ach_shot_pump(double now) {
       std::vector<uint8_t> src(px, px + size_t(w) * h * 4);
       std::thread([api, src = std::move(src), w, h, id = g_achShotId] { api->shot(src.data(), w, h, id); }).detach();
     }
+    aurora_free_framebuffer_readback();
     g_achShotId = 0;
   } else {
     aurora_pump_framebuffer_readback();

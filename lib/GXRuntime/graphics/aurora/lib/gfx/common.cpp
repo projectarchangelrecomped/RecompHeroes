@@ -70,7 +70,7 @@ static std::string pass_label(std::string_view kind) {
 // Staging regions, in buffer order. Each slot is sized for what frames have needed so far, not for
 // the most one could: at the maximum (then 76 MB) the 5 slots were 380 MB of upload memory, all of it in
 // RAM, of which a frame used at most ~18 MB (2026-12-17: verts 5 MB, uniforms 1.8, indices 0.3,
-// storage 0, texture uploads 11.4 at loads, in 7 stages). A region filled past half, or that ran
+// storage 0, texture uploads 11.4 at loads, in 7 stages). A region filled past two thirds, or that ran
 // out, raises the size every slot is rebuilt at when it next comes free, up to the maximum.
 // Texture uploads are the exception: in play a frame uploads ~16 KB, an FMV frame 1 MB, and only
 // the frames of a load 7-9 MB, which grew every slot to 18 MB (90 MB for a few frames' worth). The
@@ -82,8 +82,8 @@ static std::string pass_label(std::string_view kind) {
 enum StagingRegion : size_t { StVerts, StUniforms, StIndices, StStorage, StTexture, StRegionCount };
 constexpr std::array<uint64_t, StRegionCount> StagingMax{VertexBufferSize, UniformBufferSize, IndexBufferSize,
                                                           StorageBufferSize, UseTextureBuffer ? TextureUploadSize : 0};
-constexpr std::array<uint64_t, StRegionCount> StagingFloor{8u << 20, 4u << 20, 2u << 20, 1u << 20,
-                                                            UseTextureBuffer ? 4u << 20 : 0};
+constexpr std::array<uint64_t, StRegionCount> StagingFloor{6u << 20, 3u << 20, 1u << 20, 64u << 10,
+                                                            UseTextureBuffer ? 2u << 20 : 0};
 struct StagingLayout {
   std::array<uint64_t, StRegionCount> size{};
   uint64_t offset(size_t region) const {
@@ -211,9 +211,9 @@ static StagingLayout staging_want() {
   return l;
 }
 
-// A region needed `bytes`: the slots grow to twice that (whole MB), at most to the maximum.
+// A region needed `bytes`: the slots grow to half as much again (whole MB), at most to the maximum.
 static void staging_need(size_t region, uint64_t bytes) {
-  const uint64_t want = std::min(StagingMax[region], AURORA_ALIGN(bytes * 2, uint64_t{1} << 20));
+  const uint64_t want = std::min(StagingMax[region], AURORA_ALIGN(bytes * 3 / 2, uint64_t{1} << 20));
   uint64_t cur = g_stagingWant[region].load(std::memory_order_relaxed);
   while (want > cur && !g_stagingWant[region].compare_exchange_weak(cur, want, std::memory_order_relaxed)) {
   }
@@ -3001,6 +3001,8 @@ void aurora_request_framebuffer_readback() { aurora::gfx::efb_readback::request(
 bool aurora_take_framebuffer_readback(const uint8_t** rgba, uint32_t* width, uint32_t* height) {
   return aurora::gfx::efb_readback::take(rgba, width, height);
 }
+
+void aurora_free_framebuffer_readback() { aurora::gfx::efb_readback::free_pixels(); }
 
 void aurora_pump_framebuffer_readback() { aurora::gfx::enqueue_process_events(); }
 float aurora_get_fps() { return aurora::gfx::calculate_fps(); }

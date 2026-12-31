@@ -187,4 +187,10 @@ bool take(const std::uint8_t** rgba, std::uint32_t* width,
   return true;
 }
 
+void free_pixels() noexcept {
+  std::lock_guard lock{g_mutex};
+  if (!g_ready)
+    g_pixels = {};
+}
+
 } // namespace aurora::gfx::efb_readback

@@ -53,11 +53,12 @@ int aurora_display_refresh_hz(void);
  * EFB readback (GXRuntime recomp patch): arm a one-shot copy of the next
  * submitted frame's present source; take returns tightly packed RGBA8 rows
  * (top-left origin) once the copy completed and consumes the result. The
- * returned pointer stays valid until the next readback completes.
+ * returned pointer stays valid until the next readback completes or its pixels are freed.
  * Upstream remedy: a public aurora framebuffer readback API.
  */
 void aurora_request_framebuffer_readback();
 bool aurora_take_framebuffer_readback(const uint8_t** rgba, uint32_t* width, uint32_t* height);
+void aurora_free_framebuffer_readback();
 /* Drive GPU event processing while waiting for take (no frame, no present). */
 void aurora_pump_framebuffer_readback();
 

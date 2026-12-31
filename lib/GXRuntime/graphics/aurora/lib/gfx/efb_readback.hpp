@@ -17,8 +17,9 @@ void after_submit() noexcept;
 
 // True once a readback completed; returns tightly packed RGBA8 rows
 // (top-left origin). Consumes the result; the pointer stays valid until the
-// next readback completes. Any thread.
+// next readback completes, or free_pixels. Any thread.
 bool take(const std::uint8_t** rgba, std::uint32_t* width,
           std::uint32_t* height) noexcept;
+void free_pixels() noexcept;  // a screen's worth: 14 MB at 2560x1440
 
 } // namespace aurora::gfx::efb_readback
