@@ -491,6 +491,7 @@ struct DrawPlan {
   std::vector<float> vertices; // kVertexFloats per vertex
   std::vector<std::uint16_t> indices;
   std::uint32_t vertex_count = 0;
+  std::uint32_t strips = 1;  // how many of the game's strips it is made of
   // Viewport, raw XF values (wd/2, -ht/2, zmax*2^24, xorig+342, yorig+342,
   // farz*2^24) — the submission layer maps these through the substrate's
   // logical-viewport scaling.

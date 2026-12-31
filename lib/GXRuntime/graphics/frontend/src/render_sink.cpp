@@ -264,6 +264,7 @@ bool ConsumingAuroraRenderSink::submit_packet(const RenderPacket& packet) {
     draw.xf_reg_mask = packet.draw.xf_reg_mask;
     }
     draw.vertex_payload = std::move(keep);
+    draw.strips.assign(packet.draw.strips, packet.draw.strips + packet.draw.strip_count);
     back_assembled_ = false; // the just-pushed draw is not yet assembled
     // Retain the draw's raw per-vertex bytes (valid only during this call) so an
     // issuing sink can assemble vertices after submit. Append after push_back so
@@ -708,6 +709,8 @@ void fill_render_packet(RenderPacket& packet, std::uint32_t sequence,
     packet.draw.vertex_size = event.d;
     packet.draw.vertex_payload = nullptr;
     packet.draw.vertex_payload_size = 0;
+    packet.draw.strips = nullptr;
+    packet.draw.strip_count = 0;
     break;
   default:
     break;

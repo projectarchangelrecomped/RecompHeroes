@@ -1019,6 +1019,7 @@ void aurora_backend_set_guest_address_resolver(
             &frontend_resolver, gx_aurora::frontend_guest_address_resolver_bridge,
             nullptr);
         gx_aurora::g_shadow_frontend.reset(&frontend_resolver);
+        gx_aurora::g_shadow_frontend.set_strip_runs(std::getenv("SH_NO_STRIP_RUNS") == nullptr);
         gx_aurora::g_shadow_frontend.set_packet_drain_enabled(gx_aurora::g_shadow_frontend_enabled);
         gx_aurora::g_shadow_packet_sink.reset();
         gx_aurora::g_shadow_packet_sink.set_guest_resolver(

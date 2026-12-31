@@ -49,10 +49,14 @@ struct DrawTransformSnapshot {
 struct DrawTransformRef {
   std::uint32_t snapshot = 0;
   std::uint32_t payload_pn_matrix_mask = 0;
+  std::uint32_t first_strip = 0;  // in draw_strips_
+  std::uint32_t strip_count = 0;
 };
 
 class RetailGxFrontend {
 public:
+  // The strips a display list draws in a row, with no command in between, go out as one draw.
+  void set_strip_runs(bool on) { strip_runs_ = on; }
   RetailGxFrontend();
   explicit RetailGxFrontend(const DolGuestAddressResolver& resolver);
 
@@ -143,10 +147,13 @@ private:
   bool handle_bp(std::uint32_t raw);
   bool maybe_resolve_texture(std::uint8_t slot);
   bool handle_copy_trigger(std::uint32_t value);
-  void handle_draw(std::uint8_t command,
+  bool handle_draw(std::uint8_t command,
                    std::span<const std::uint8_t> vertex_data,
                    std::uint16_t vertex_count,
-                   std::size_t command_offset);
+                   std::size_t command_offset,
+                   std::span<const std::uint16_t> strips = {});
+  std::size_t read_strip_run(std::span<const std::uint8_t> bytes, std::size_t pos,
+                             std::uint32_t vertex_size, std::uint32_t* vertex_count);
   void emit_new_packets(AuroraRenderSink& sink, std::uint32_t first_event);
   void drain_emitted_packets(std::uint32_t emitted_count);
 
@@ -163,6 +170,10 @@ private:
   std::size_t draw_payload_count_ = 0;
   std::vector<DrawTransformSnapshot> draw_transform_queue_;  // distinct snapshots
   std::vector<DrawTransformRef> draw_transform_refs_;         // one per queued draw
+  std::vector<std::uint16_t> draw_strips_;                    // strips of the queued runs
+  bool strip_runs_ = false;
+  std::vector<std::uint8_t> run_bytes_;    // vertices of the run being read, one strip after another
+  std::vector<std::uint16_t> run_strips_;  // and the vertices of each strip
   std::size_t draw_payload_head_ = 0;
   std::size_t draw_transform_head_ = 0;
   void notify_events(std::uint32_t first_event);

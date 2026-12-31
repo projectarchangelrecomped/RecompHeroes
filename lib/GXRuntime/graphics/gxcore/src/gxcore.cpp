@@ -17,6 +17,7 @@
 #include <limits>
 #include <type_traits>
 #include <utility>
+#include <numeric>
 #include <unordered_map>
 #include <mutex>
 #include <vector>
@@ -39,6 +40,10 @@ unsigned g_watch_count = 0;
 std::uint32_t g_opt_alive_frame = 0;
 PauseOpt g_pause_opt;
 namespace {
+bool uv_inside(const float* uv) {
+  return uv[0] >= -0.001f && uv[0] <= 1.001f && uv[1] >= -0.001f && uv[1] <= 1.001f;
+}
+
 // PE pixel format (BP 0x43 bits 0-2): only RGBA6_Z24 (1) keeps alpha in the EFB (Dolphin
 // EFBHasAlphaChannel). Never written = GXInit's RGB8_Z24.
 bool efb_format_has_alpha(bool zcontrol_valid, std::uint32_t zcontrol) {
@@ -1206,9 +1211,21 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   const auto primitive =
       static_cast<ar::GxPrimitive>(draw.primitive & 0xF8u);
   t_index_lists.take(plan.indices, std::size_t{draw.vertex_count} * (primitive == ar::GxPrimitive::Triangles ? 1u : 3u));
-  const std::uint32_t index_count = ar::build_topology_indices(
-      primitive, 0u, static_cast<std::uint16_t>(draw.vertex_count),
-      &plan.indices);
+  std::uint32_t index_count = 0;
+  if (draw.strips.empty()) {
+    index_count = ar::build_topology_indices(
+        primitive, 0u, static_cast<std::uint16_t>(draw.vertex_count),
+        &plan.indices);
+  } else {
+    plan.strips = static_cast<std::uint32_t>(draw.strips.size());
+    std::uint32_t first = 0;
+    for (const std::uint16_t count : draw.strips) {
+      ar::build_topology_indices(primitive, static_cast<std::uint16_t>(first), count, &plan.indices);
+      plan.indices.resize(plan.indices.size() / 3u * 3u);  // a strip cut short leaves no loose vertices
+      first += count;
+    }
+    index_count = static_cast<std::uint32_t>(plan.indices.size());
+  }
   if (index_count == 0u) {
     ++counters.vertex_decode_failures;
     return skip("line/point primitive (outside slice)");
@@ -2699,7 +2716,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         bool unit = ident && plan.vertex_count > 0u;
         for (std::uint32_t v = 0; unit && v < plan.vertex_count; ++v) {
           const float* uv = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats + kVertexUvOffset / 4u;
-          unit = uv[0] >= -0.001f && uv[0] <= 1.001f && uv[1] >= -0.001f && uv[1] <= 1.001f;
+          unit = uv_inside(uv);
         }
         plan.tex_uv_unit = unit;
         // A sub-rectangle of an atlas (font glyphs) keeps every sample inside it, above 640x480 too:
@@ -3218,7 +3235,7 @@ constexpr std::uint32_t kTinyMaxVerts = 32;
 constexpr float kRunSamePoint = 0.01f;  // pieces this near stand at the run's own point (rounding of the matrices)
 bool particle_safe(const DrawPlan& p) {
   if (!p.ok || p.ui_2d || p.opt_role != kOptNone || p.sub_pass != 0u || p.flat_text ||
-      p.vertex_count == 0u || p.vertex_count > kTinyMaxVerts ||
+      p.vertex_count == 0u || p.vertex_count > kTinyMaxVerts * p.strips ||
       p.vertices.size() != std::size_t(p.vertex_count) * kVertexFloats)
     return false;
   const ShaderKey& k = p.pipeline.shader;
@@ -3459,6 +3476,52 @@ void GxCoreSink::flush_merge() {
   merge_.indices.clear();
 }
 
+namespace {
+// How many strips of a run, from `first` on, come out as one draw the same as one by one: 2D is laid out draw by
+// draw, and a strip that stays inside its texture is clamped to it (tex_uv_unit) while one that repeats it is not.
+std::size_t like_strips(const DrawPlan& plan, const ar::ConsumedDraw& draw, std::size_t first, const float* uv) {
+  if (plan.ui_2d || plan.flat_text)
+    return 1u;
+  if (plan.tex_uv_unit || !plan.has_texture || plan.texmap_mask != 0u)
+    return draw.strips.size() - first;
+  bool run_inside = false;
+  for (std::size_t s = first; s < draw.strips.size(); ++s) {
+    bool inside = true;
+    for (std::uint32_t v = 0; v < draw.strips[s]; ++v, uv += kVertexFloats)
+      inside = inside && uv_inside(uv);
+    if (s != first && inside != run_inside)
+      return s - first;
+    run_inside = inside;
+  }
+  return draw.strips.size() - first;
+}
+}  // namespace
+
+// Draws a run (its plan in scratch_) in the parts like_strips finds.
+void GxCoreSink::draw_in_parts(const ar::ConsumedDraw& run) {
+  std::vector<std::size_t> parts;  // strips in each: found first, drawing one takes scratch_
+  const float* uv = scratch_.vertices.data() + kVertexUvOffset / 4u;
+  for (std::size_t s = 0; s < run.strips.size();) {
+    parts.push_back(like_strips(scratch_, run, s, uv));
+    for (const std::size_t end = s + parts.back(); s < end; ++s)
+      uv += std::size_t{run.strips[s]} * kVertexFloats;
+  }
+  ar::ConsumedDraw part = run;
+  auto strip = run.strips.begin();
+  auto bytes = run.vertex_payload.begin();
+  for (const std::size_t strips : parts) {
+    part.strips.assign(strip, strip + strips);
+    part.vertex_count = std::accumulate(strip, strip + strips, 0u);
+    const std::size_t size = std::size_t{part.vertex_count} * run.vertex_size;
+    part.vertex_payload.assign(bytes, bytes + size);
+    if (strips == 1u)
+      part.strips.clear();
+    strip += strips;
+    bytes += size;
+    on_consumed_draw(part, 0u, this);
+  }
+}
+
 void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
                                   unsigned long long, void* user) {
   auto* self = static_cast<GxCoreSink*>(user);
@@ -3474,6 +3537,10 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   if (g_prof_on)
     prof_draw_inputs(draw);
   self->pending_state_.build_draw_plan_into(plan, draw, self->counters_, &self->cached_attrs_);
+  if (!draw.strips.empty() && plan.ok && like_strips(plan, draw, 0u, plan.vertices.data() + kVertexUvOffset / 4u) < draw.strips.size()) {
+    self->draw_in_parts(draw);
+    return;
+  }
   if (g_pstat_on)
     pstat_draw(plan);
   if (g_prof_on)

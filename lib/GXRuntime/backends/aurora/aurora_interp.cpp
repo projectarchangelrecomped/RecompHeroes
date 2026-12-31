@@ -477,6 +477,12 @@ bool soft_turn(const Pose& a, const Pose& b) {
 // bolt of the previous frame and was blended across the gap between them at > 60 FPS. Skinned
 // characters move their vertices by far less in one frame (see kMorphJump, morph_verts).
 constexpr float kReshapeJump = 8.f;
+// Vertices between two samples of a draw that takes `samples` for each of its strips.
+std::size_t sample_step(const gxc::DrawPlan& p, std::size_t samples) {
+    const std::size_t most = samples * p.strips;
+    return p.vertex_count > most ? p.vertex_count / most : 1;
+}
+
 // reshape: most of the sampled vertices moved that far (a running character's skinned limb can throw
 // a few that far in one frame; taken for a reshape, its piece was drawn unblended while the pupils
 // blended: white eyes when running, #118). moved: the sampled part of morphs (positions changed, same
@@ -486,7 +492,7 @@ void sample_pair(const gxc::DrawPlan& a, const gxc::DrawPlan& b, bool& reshape, 
     if (a.vertex_count != b.vertex_count || a.vertices.size() != b.vertices.size() || b.vertex_count == 0 ||
         b.vertices.size() != std::size_t(b.vertex_count) * gxc::kVertexFloats)
         return;
-    const std::size_t n = b.vertex_count, step = n > 48 ? n / 48 : 1;
+    const std::size_t n = b.vertex_count, step = sample_step(b, 48);
     std::size_t samples = 0, far = 0;
     bool mv = false;
     for (std::size_t v = 0; v < n; v += step) {
@@ -516,24 +522,25 @@ void vertex_fingerprints(Entry& e) {
     if (!e.blend || !samplable(b))
         return;
     const std::size_t n = b.vertex_count;
-    std::uint32_t w[96 * 4 + 1];
+    static thread_local std::vector<std::uint32_t> w;
+    w.resize(std::size_t{96} * 4 * b.strips + 1);
     std::size_t k = 0;
     w[k++] = b.vertex_count;
-    for (std::size_t v = 0, step = n > 16 ? n / 16 : 1; v < n; v += step) {
+    for (std::size_t v = 0, step = sample_step(b, 16); v < n; v += step) {
         const float* q = b.vertices.data() + v * gxc::kVertexFloats;
         for (int c = 0; c < 3; ++c) {
             const float x = std::fabs(q[c]) < 1.17549435e-38f ? 0.f : q[c];  // -0, denormals: 0
             std::memcpy(&w[k++], &x, 4);
         }
     }
-    e.fp16 = XXH3_64bits(w, k * 4) | 1u;
+    e.fp16 = XXH3_64bits(w.data(), k * 4) | 1u;
     k = 0;
     w[k++] = b.vertex_count;
-    for (std::size_t v = 0, step = n > 48 ? n / 48 : 1; v < n; v += step) {
+    for (std::size_t v = 0, step = sample_step(b, 48); v < n; v += step) {
         std::memcpy(&w[k], b.vertices.data() + v * gxc::kVertexFloats, 16);  // position, matrix row
         k += 4;
     }
-    e.fp48 = XXH3_64bits(w, k * 4) | 1u;
+    e.fp48 = XXH3_64bits(w.data(), k * 4) | 1u;
 }
 
 // How far apart two draws' vertices are (sampled, summed). Draws of one key standing on the same
@@ -542,7 +549,7 @@ float vert_dist(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
     if (a.vertex_count != b.vertex_count || a.vertices.size() != b.vertices.size() || b.vertex_count == 0 ||
         b.vertices.size() != std::size_t(b.vertex_count) * gxc::kVertexFloats)
         return 1e30f;
-    const std::size_t n = b.vertex_count, step = n > 16 ? n / 16 : 1;
+    const std::size_t n = b.vertex_count, step = sample_step(b, 16);
     float s = 0.f;
     for (std::size_t v = 0; v < n; v += step) {
         const float* p = a.vertices.data() + v * gxc::kVertexFloats;

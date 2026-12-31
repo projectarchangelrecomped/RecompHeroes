@@ -292,6 +292,7 @@ private:
   static void on_consumed_draw(
       const gxruntime::aurora_recomp::ConsumedDraw& draw,
       unsigned long long cumulative_draw, void* user);
+  void draw_in_parts(const gxruntime::aurora_recomp::ConsumedDraw& run);
   void flush_held_title();
   void flush_held_sub();
   // Consecutive plans with identical state (same pipeline, constants, textures, viewport,

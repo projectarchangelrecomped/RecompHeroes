@@ -301,6 +301,7 @@ void RetailGxFrontend::reset(const DolGuestAddressResolver* resolver) {
   draw_payload_count_ = 0u;
   draw_transform_queue_.clear();
   draw_transform_refs_.clear();
+  draw_strips_.clear();
   draw_payload_head_ = 0u;
   draw_transform_head_ = 0u;
   zero_vertex_draws_ = 0u;
@@ -485,6 +486,7 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
                                     std::uint32_t depth,
                                     std::size_t* consumed) {
   std::size_t pos = 0;
+  std::size_t bad_run_end = 0;  // the strips before it are read one by one
   const auto lost = [&](const char* reason, std::uint8_t opcode,
                         std::uint32_t a = 0u) {
     // In a display list only the rest of the list goes: the caller knows where it ends.
@@ -659,6 +661,18 @@ bool RetailGxFrontend::parse_stream(std::span<const std::uint8_t> bytes,
       const std::size_t command_size = 3u + vertex_bytes;
       if (pos + command_size > bytes.size())
         break;
+      // 3D only: 2D draws are laid out one by one (gxcore).
+      if (strip_runs_ && depth > 0u && state_.projection_type == 0u && pos >= bad_run_end) {
+        std::uint32_t run_vertices = 0;
+        const std::size_t run_end = read_strip_run(bytes, pos, vertex_size, &run_vertices);
+        if (run_strips_.size() > 1u) {
+          if (handle_draw(cmd, run_bytes_, static_cast<std::uint16_t>(run_vertices), pos, run_strips_)) {
+            pos = run_end;
+            continue;
+          }
+          bad_run_end = run_end;
+        }
+      }
       if (record_fifo_bytes)
         record_fifo(bytes.data() + pos, command_size);
       handle_draw(cmd,
@@ -816,16 +830,40 @@ bool RetailGxFrontend::handle_copy_trigger(std::uint32_t value) {
   return true;
 }
 
-void RetailGxFrontend::handle_draw(std::uint8_t command,
+// Gathers the draw at `pos` and the ones right after it with the same command. Returns the end of the last.
+std::size_t RetailGxFrontend::read_strip_run(std::span<const std::uint8_t> bytes, std::size_t pos,
+                                             std::uint32_t vertex_size, std::uint32_t* vertex_count) {
+  constexpr std::uint32_t kMostVertices = 0xFFFEu;  // their indices are 16-bit
+  const std::uint8_t command = bytes[pos];
+  run_bytes_.clear();
+  run_strips_.clear();
+  *vertex_count = 0;
+  while (pos + 3u <= bytes.size() && bytes[pos] == command) {
+    const std::uint16_t count = read_be16(bytes, pos + 1u);
+    const std::size_t size = static_cast<std::size_t>(count) * vertex_size;
+    if (count == 0u || *vertex_count + count > kMostVertices || pos + 3u + size > bytes.size())
+      break;
+    const std::uint8_t* vertices = bytes.data() + pos + 3u;
+    run_bytes_.insert(run_bytes_.end(), vertices, vertices + size);
+    run_strips_.push_back(count);
+    *vertex_count += count;
+    pos += 3u + size;
+  }
+  return pos;
+}
+
+// False: the draw can't be read and is left out.
+bool RetailGxFrontend::handle_draw(std::uint8_t command,
                                    std::span<const std::uint8_t> vertex_data,
                                    std::uint16_t vertex_count,
-                                   std::size_t command_offset) {
+                                   std::size_t command_offset,
+                                   std::span<const std::uint16_t> strips) {
   if (vertex_data.empty() || vertex_count == 0u)
-    return note_problem("empty draw command", command, command_offset);
+    return note_problem("empty draw command", command, command_offset), false;
   const std::uint8_t vtx_fmt = command & 0x7u;
   if (vtx_fmt >= DOL_GX_RECOMP_VERTEX_FORMATS ||
       !state_.vertex_layouts[vtx_fmt].valid)
-    return note_problem("draw vertex layout missing", command, command_offset);
+    return note_problem("draw vertex layout missing", command, command_offset), false;
 
   const DolGxRecompVertexLayout* layout = &state_.vertex_layouts[vtx_fmt];
   // Every array the draw reads is found first: a draw that can't be read leaves no trace.
@@ -834,7 +872,7 @@ void RetailGxFrontend::handle_draw(std::uint8_t command,
     const DolGxRecompIndexedAttr& spec = layout->indexed_attrs[i];
     if (!spec.valid || spec.attr >= DOL_GX_RECOMP_CP_ARRAY_COUNT)
       return note_problem("draw indexed attribute invalid", command,
-                          command_offset, spec.attr);
+                          command_offset, spec.attr), false;
     const DolGxRecompCpArray& array = state_.arrays[spec.attr];
     const std::uint32_t stride = array.stride_valid ? array.stride : 0u;
     if (!dol_gx_recomp_indexed_span(vertex_data.data(), layout->vertex_size,
@@ -843,12 +881,12 @@ void RetailGxFrontend::handle_draw(std::uint8_t command,
                                     spec.element_bias, &spans[i]))
       return note_problem("draw indexed span failed", command, command_offset,
                           spec.attr, stride, spec.vertex_offset,
-                          spec.index_size);
+                          spec.index_size), false;
     DolGxRecompResolvedArray resolved;
     if (!dol_gx_recomp_resolve_cp_array(&state_, spec.attr, spans[i], &resolved))
       return note_problem("draw array out of memory", command, command_offset,
                           spec.attr, array.physical_base, spans[i],
-                          vertex_count);
+                          vertex_count), false;
   }
 
   if (state_.trace_count < DOL_GX_RECOMP_MAX_TRACE_EVENTS) {
@@ -872,7 +910,10 @@ void RetailGxFrontend::handle_draw(std::uint8_t command,
     draw_transform_refs_.push_back(DrawTransformRef{
         .snapshot = static_cast<std::uint32_t>(draw_transform_queue_.size() - 1u),
         .payload_pn_matrix_mask = payload_pn_matrix_mask(state_, *layout, vertex_data, vertex_count),
+        .first_strip = static_cast<std::uint32_t>(draw_strips_.size()),
+        .strip_count = static_cast<std::uint32_t>(strips.size()),
     });
+    draw_strips_.insert(draw_strips_.end(), strips.begin(), strips.end());
   }
 
   for (std::uint32_t i = 0u; i < layout->indexed_attr_count; ++i) {
@@ -893,6 +934,7 @@ void RetailGxFrontend::handle_draw(std::uint8_t command,
       };
     }
   }
+  return true;
 }
 
 void RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
@@ -930,6 +972,8 @@ void RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
           (ref.payload_pn_matrix_mask != 0u ? kDrawTransformPayloadPnMatrixValid : 0u);
       packet.draw.current_pn_matrix = transform.current_pn_matrix;
       packet.draw.payload_pn_matrix_mask = ref.payload_pn_matrix_mask;
+      packet.draw.strips = draw_strips_.data() + ref.first_strip;
+      packet.draw.strip_count = ref.strip_count;
       packet.draw.position_matrix_valid_mask =
           transform.position_matrix_valid_mask;
       std::memcpy(packet.draw.viewport, transform.viewport,
@@ -990,6 +1034,7 @@ void RetailGxFrontend::drain_emitted_packets(std::uint32_t emitted_count) {
   draw_payload_count_ = 0u;
   draw_transform_queue_.clear();
   draw_transform_refs_.clear();
+  draw_strips_.clear();
   draw_payload_head_ = 0u;
   draw_transform_head_ = 0u;
   if (emitted_count >= state_.trace_count) {
