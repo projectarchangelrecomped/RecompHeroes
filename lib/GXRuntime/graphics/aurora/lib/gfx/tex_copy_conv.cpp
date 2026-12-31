@@ -515,6 +515,8 @@ void initialize() {
   g_linearSampler = g_device.CreateSampler(&linearSamplerDescriptor);
 }
 
+void forget_bind_groups() { g_groupCache.clear(); }
+
 void shutdown() {
   g_groupCache.clear();
   for (int v = 0; v < 2; ++v) {

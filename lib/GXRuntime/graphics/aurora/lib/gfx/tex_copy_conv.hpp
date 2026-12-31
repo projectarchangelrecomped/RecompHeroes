@@ -23,6 +23,7 @@ bool needs_conversion(GXTexFmt fmt);
 
 void initialize();
 void shutdown();
+void forget_bind_groups();  // they hold the images they read: when the screen's are replaced
 void run(const wgpu::CommandEncoder& cmd, const ConvRequest& req);
 void blit(const wgpu::CommandEncoder& cmd, const ConvRequest& req);
 

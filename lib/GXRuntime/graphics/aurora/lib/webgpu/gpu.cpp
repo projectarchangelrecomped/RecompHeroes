@@ -24,6 +24,7 @@ extern "C" bool aurora_gpu_time_force;  // gfx/common.cpp
 
 #include "../gfx/common.hpp"
 #include "../gfx/render_worker.hpp"
+#include "../gfx/tex_copy_conv.hpp"
 #include "../internal.hpp"
 #include "../window.hpp"
 #include "gpu_prof.hpp"
@@ -1380,13 +1381,15 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
   // No GPU memory for this internal resolution: half of it, as often as needed, rather than no picture.
   for (;; width = (width + 1) / 2, height = (height + 1) / 2) {
     g_CopyBindGroup = {};
+    gfx::tex_copy_conv::forget_bind_groups();
     g_frameBuffer = {};
     g_frameBufferResolved = {};
     g_depthBuffer = {};
     g_frameBuffer = create_render_texture(width, height, true);
-    g_frameBufferResolved = create_render_texture(width, height, false);
+    if (g_graphicsConfig.msaaSamples > 1)
+      g_frameBufferResolved = create_render_texture(width, height, false);
     g_depthBuffer = create_depth_texture(width, height);
-    if (g_frameBuffer.view && g_frameBufferResolved.view && g_depthBuffer.view) {
+    if (g_frameBuffer.view && present_source().view && g_depthBuffer.view) {
       break;
     }
     if (height <= 480) {
