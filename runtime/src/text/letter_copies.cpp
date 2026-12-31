@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 namespace sh {
 namespace {
@@ -54,6 +55,44 @@ struct Picture {
     game::Value<uint32_t> pixels() const { return {address + 0x14u}; }
     game::Value<uint32_t> palette() const { return {address + 0x18u}; }
 };
+
+// Gives do_it each pixel of a picture, row by row: where it is, its 4 bytes and whether the one before had the same.
+template <class DoIt>
+void ForEachPixel(Picture picture, DoIt do_it) {
+    const uint32_t width = picture.width(), height = picture.height(), bits = picture.bits(), palette = picture.palette();
+    if (bits != 4u && bits != 8u && bits != 32u)
+        return;
+    uint32_t before = 0;
+    for (uint32_t y = 0; y < height; y++) {
+        const uint8_t* const row = GuestPtr(picture.pixels() + y * picture.row_size());
+        for (uint32_t x = 0; x < width; x++) {
+            const uint8_t* const rgba = bits == 32u ? row + x * 4u : GuestPtr(palette + row[x] * 4u);
+            uint32_t colour;
+            std::memcpy(&colour, rgba, sizeof colour);
+            do_it(x, y, rgba, colour == before && x + y != 0);
+            before = colour;
+        }
+    }
+}
+
+// The tree that the palette of a copy comes from: each branch has 16 ways, one bit of red, green, blue and opacity.
+struct ColourTree {
+    uint32_t counter, root = Read32(counter + 8u), depth = game::Value<uint8_t>{0x8042BE60u};
+
+    uint32_t WayTo(const uint8_t* rgba) const {  // 4 bits for each level, the first the lowest
+        constexpr uint32_t kSpreadBits = 0x803ED718u;  // of a byte: one bit in each 4
+        uint32_t way = 0;
+        for (uint32_t i = 0; i < 4u; i++)
+            way |= Read32(kSpreadBits + (rgba[i] >> (8u - depth)) * 4u) << (3u - i);
+        return way;
+    }
+    uint32_t Leaf(uint32_t way) const {
+        uint32_t leaf = root;
+        for (uint32_t level = 0; level < depth && leaf != 0; level++)
+            leaf = Read32(leaf + (way >> (level * 4u) & 15u) * 4u);
+        return leaf;
+    }
+};
 }  // namespace
 }  // namespace sh
 
@@ -71,44 +110,57 @@ void wrap_fn_801A20A4(PPCContext& ctx, uint8_t* base) {
         ppc_stfs(base, ctx.r[8] + i * 4u, colour[i]);
 }
 
-// (counter, picture, weight): adds the colours of a picture to the tree that the palette of its copy comes from. Each branch
-// has 16 ways, one bit of red, green, blue and opacity; its leaf keeps the weight, the four sums and that of the squares.
+// (counter, picture, weight): adds the colours of a picture to the tree. A leaf keeps the weight, the four sums and that of
+// the squares.
 void wrap_fn_801A579C(PPCContext& ctx, uint8_t* base) {
     using namespace sh;
-    constexpr uint32_t kDepth = 0x8042BE60u, kSpreadBits = 0x803ED718u;  // of a byte: one bit in each 4
-    const Picture picture{ctx.r[4]};
-    const uint32_t counter = ctx.r[3], root = Read32(counter + 8u), depth = game::Value<uint8_t>{kDepth}, bits = picture.bits();
+    const ColourTree tree{ctx.r[3]};
     const float weight = float(ctx.f[1]);
-    if (bits != 4u && bits != 8u && bits != 32u)
-        return;
-    const uint32_t width = picture.width(), height = picture.height(), palette = picture.palette();
-    for (uint32_t y = 0; y < height; y++) {
-        const uint8_t* const row = GuestPtr(picture.pixels() + y * picture.row_size());
-        for (uint32_t x = 0; x < width; x++) {
-            const uint8_t* const rgba = bits == 32u ? row + x * 4u : GuestPtr(palette + row[x] * 4u);
-            uint32_t way = 0;
-            for (uint32_t i = 0; i < 4u; i++)
-                way |= Read32(kSpreadBits + (rgba[i] >> (8u - depth)) * 4u) << (3u - i);
-            uint32_t leaf = root;
-            for (uint32_t level = 0; level < depth && leaf != 0; level++)
-                leaf = Read32(leaf + (way >> (level * 4u) & 15u) * 4u);
+    uint32_t leaf = 0;
+    Colour colour{};
+    double squares = 0;
+    ForEachPixel(Picture{ctx.r[4]}, [&](uint32_t, uint32_t, const uint8_t* rgba, bool same) {
+        if (!same) {
+            const uint32_t way = tree.WayTo(rgba);
+            leaf = tree.Leaf(way);
             if (leaf == 0) {  // the game makes it
-                ctx.r[3] = counter;
-                ctx.r[4] = root;
+                ctx.r[3] = tree.counter;
+                ctx.r[4] = tree.root;
                 ctx.r[5] = way;
-                ctx.r[6] = depth;
+                ctx.r[6] = tree.depth;
                 sub_801A54BC(ctx, base);
                 leaf = ctx.r[3];
             }
-            Colour colour = ReadColour(rgba);
+            colour = ReadColour(rgba);
             Scale(colour, weight);
             const auto [r, g, b, a] = colour;
-            const float squares = float(double(a) * a + float(double(b) * b + float(double(r) * r + g * g)));
-            const auto add = [&](uint32_t at, double value) { ppc_stfs(base, leaf + at, ppc_lfs(base, leaf + at) + value); };
-            add(0u, weight);
-            for (uint32_t i = 0; i < 4u; i++)
-                add(4u + i * 4u, colour[i]);
-            add(0x14u, double(weight) * squares);
+            squares = double(weight) * float(double(a) * a + float(double(b) * b + float(double(r) * r + g * g)));
         }
-    }
+        const auto add = [&](uint32_t at, double value) { ppc_stfs(base, leaf + at, ppc_lfs(base, leaf + at) + value); };
+        add(0u, weight);
+        for (uint32_t i = 0; i < 4u; i++)
+            add(4u + i * 4u, colour[i]);
+        add(0x14u, squares);
+    });
+}
+
+// (numbers, bytes of a row, bits of each, two in a byte, counter, picture): the number in the palette of each pixel's colour,
+// which its leaf of the tree has.
+void wrap_fn_801A7194(PPCContext& ctx, uint8_t*) {
+    using namespace sh;
+    const uint32_t numbers = ctx.r[3], row_size = ctx.r[4];
+    const bool two_in_a_byte = ctx.r[5] == 4u && ctx.r[6] != 0u;
+    const ColourTree tree{ctx.r[7]};
+    uint8_t number = 0;
+    ForEachPixel(Picture{ctx.r[8]}, [&](uint32_t x, uint32_t y, const uint8_t* rgba, bool same) {
+        if (!same)
+            number = *GuestPtr(tree.Leaf(tree.WayTo(rgba)) + 0x18u);
+        uint8_t& out = *GuestPtr(numbers + y * row_size + (two_in_a_byte ? x / 2u : x));
+        if (!two_in_a_byte)
+            out = number;
+        else if (x % 2u == 0)
+            out = uint8_t((out & 0xF0) | (number & 0xF));
+        else
+            out = uint8_t((out & 0xF) | number << 4);
+    });
 }
