@@ -217,6 +217,7 @@ bool Source::Open(const std::filesystem::path& path, int audio_track) {
         error_ = e;
         return false;
     }
+    m.fmt->probesize = 1 << 20;  // enough to know the format: 5 MB by default, slow on a hard disk
     if (g_api.avformat_find_stream_info(m.fmt, nullptr) < 0) {
         Close();
         return false;
