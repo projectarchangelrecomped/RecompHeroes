@@ -650,13 +650,17 @@ void AiStartBlock(uint64_t now) {
             static std::vector<int16_t> pcm;
             pcm.resize(bytes / 2);
             static const bool mute = std::getenv("SH_MUTE") != nullptr;  // automated test runs
-            const int32_t vol = mute || MutedInBackground() ? 0 : g_settings.volume * 256 / 100;  // 8.8 fixed point
+            const int32_t target = mute || MutedInBackground() ? 0 : g_settings.volume * 256 / 100;  // 8.8 fixed point
+            static int32_t last = target;
             for (uint32_t i = 0; i + 3 < bytes; i += 4) {
+                // Spread a volume change over the block: a sudden jump clicks.
+                const int32_t vol = last + (target - last) * int32_t(i + 4) / int32_t(bytes);
                 const int16_t r = (int16_t)(p[i] << 8 | p[i + 1]);
                 const int16_t l = (int16_t)(p[i + 2] << 8 | p[i + 3]);
                 pcm[i / 2] = (int16_t)(l * vol >> 8);
                 pcm[i / 2 + 1] = (int16_t)(r * vol >> 8);
             }
+            last = target;
             dol_platform_audio_set_sample_rate(AiDspSampleRate());
             dol_platform_audio_push(pcm.data(), bytes / 4);
         }
