@@ -1,13 +1,13 @@
 # Custom images (`customreplacements/`)
 
-Put a PNG in `customreplacements/`, next to the game's executable, and it is shown instead of the one this port adds. The game makes the folder the first time it runs.
+Put a PNG in `customreplacements/` and it's shown instead of the one the recomp adds. The game makes the folder the first time it runs.
 
-It only works with **the images this port adds**: button icons, the PC Settings title and logo, the menu backgrounds and the achievements screen. The game's own textures, and the HD words that stand for them, are not in it: use a texture mod in `mods/` for those.
+It only works with **RECOMP'S IMAGES**: button icons, the PC Settings title and logo, the menu backgrounds and the achievements screen. For the game's own textures or the HD words, use a texture mod in `mods/`.
 
 ## How
 
-1. Find the image and its name in the [tables below](#images).
-2. Save yours as PNG with **the same folder and the same name**:
+1. Find your image in the [tables below](#images).
+2. Save yours as a PNG with **the same folder and name**:
 
    | Ours | Yours |
    |---|---|
@@ -15,28 +15,25 @@ It only works with **the images this port adds**: button icons, the PC Settings 
    | `assets/pak/menu/title_card.png` | `customreplacements/menu/title_card.png` |
    | `assets/pak/menu/buttons/btn_xb_a.png` | `customreplacements/menu/buttons/btn_xb_a.png` |
 
-3. Start the game again: the folder is read when it starts.
+3. Restart the game.
 
 ## Rules
 
-- **PNG only**, with or without transparency.
-- **The same shape as ours.** Any size does, up to 4096x4096 and 64 MB: it is fitted to the size of ours, so a bigger one does not look sharper.
-- Each button has a single image, used in the menus and in the stages.
-- `tab_box.png`, `scroll_bar.png` and `scroll_handle.png` are stretched to the place they fill, and the tabs at the sides show the box darker.
-- Colour profiles in the file are ignored.
-- Capital letters in names do not matter.
-- Copy what is inside `assets/pak`, not a folder inside another: `customreplacements/customreplacements/` is not read.
-- An image here wins over the ones in `mods/`.
-- `ach_font.png` and `kim_text.png` are sheets of letters and cannot be replaced.
-- The `custom/` folder of old versions is not read.
+- **PNG only**.
+- **Check proportions and size.** Up to 4096x4096 and 64 MB: it gets resized, so a bigger one won't look sharper.
+- Each button uses the same image in menus and stages.
+- `tab_box.png`, `scroll_bar.png` and `scroll_handle.png` get stretched to fit.
+- Capital letters in names don't matter.
+- These win over `mods/`.
+- You can't replace `ach_font.png` or `kim_text.png`.
 
-## It does not show
+## It doesn't show up
 
-Open `SonicHeroes.log`, next to the game, and look for `customreplacements`. It names each file that is not used and says why: another name, not the same shape, damaged, too big. Our image is shown meanwhile, and the game goes on.
+Open `SonicHeroes.log` and search for `customreplacements`. It tells you which files didn't load and why.
 
 ## Images
 
-There are 402.
+402 in total.
 
 [PC Settings](#pc-settings) · [Menus](#menus) · [Xbox buttons](#xbox-buttons) · [PlayStation buttons](#playstation-buttons) · [Switch buttons](#switch-buttons) · [GameCube buttons](#gamecube-buttons) · [D-pad](#d-pad) · [Extra buttons and controllers](#extra-buttons-and-controllers) · [Letters and numbers](#letters-and-numbers) · [Mouse](#mouse) · [Other keys](#other-keys) · [Numpad](#numpad) · [F keys](#f-keys) · [Symbols and accented letters](#symbols-and-accented-letters) · [Rare keys](#rare-keys)
 
@@ -44,36 +41,36 @@ There are 402.
 
 9 images. Folder: `customreplacements/`
 
-| Image | Name | Size | Where it is |
-|:---:|---|---|---|
-| <img src="../assets/pak/settings_logo_hd.png" width="64"> | **settings_logo_hd.png** | 500x500 | Logo of PC Settings in the Options menu |
-| <img src="../assets/pak/pc_settings_icon.png" width="64"> | **pc_settings_icon.png** | 160x160 | Small copy of that logo. Replace `settings_logo_hd.png` instead |
-| <img src="../assets/pak/pc_settings_title.png" width="209"> | **pc_settings_title.png** | 209x32 | Title of PC Settings in the Options menu |
-| <img src="../assets/pak/pc_settings_title_hd.png" width="300"> | **pc_settings_title_hd.png** | 836x128 | The same title with the HD font, in English |
-| <img src="../assets/pak/pc_settings_title_hd_es.png" width="300"> | **pc_settings_title_hd_es.png** | 852x132 | In Spanish |
-| <img src="../assets/pak/pc_settings_title_hd_de.png" width="300"> | **pc_settings_title_hd_de.png** | 1188x132 | In German |
-| <img src="../assets/pak/pc_settings_title_hd_fr.png" width="300"> | **pc_settings_title_hd_fr.png** | 772x132 | In French |
-| <img src="../assets/pak/pc_settings_title_hd_it.png" width="300"> | **pc_settings_title_hd_it.png** | 724x132 | In Italian |
-| <img src="../assets/pak/icon.png" width="64"> | **icon.png** | 256x256 | Window icon on Linux, and the grey logo while a Compare picture loads |
+| Image | Name | Size |
+|:---:|---|---|
+| <img src="../assets/pak/settings_logo_hd.png" width="64"> | **settings_logo_hd.png** | 500x500 |
+| <img src="../assets/pak/pc_settings_icon.png" width="64"> | **pc_settings_icon.png** | 160x160 |
+| <img src="../assets/pak/pc_settings_title.png" width="209"> | **pc_settings_title.png** | 209x32 |
+| <img src="../assets/pak/pc_settings_title_hd.png" width="300"> | **pc_settings_title_hd.png** | 836x128 |
+| <img src="../assets/pak/pc_settings_title_hd_es.png" width="300"> | **pc_settings_title_hd_es.png** | 852x132 |
+| <img src="../assets/pak/pc_settings_title_hd_de.png" width="300"> | **pc_settings_title_hd_de.png** | 1188x132 |
+| <img src="../assets/pak/pc_settings_title_hd_fr.png" width="300"> | **pc_settings_title_hd_fr.png** | 772x132 |
+| <img src="../assets/pak/pc_settings_title_hd_it.png" width="300"> | **pc_settings_title_hd_it.png** | 724x132 |
+| <img src="../assets/pak/icon.png" width="64"> | **icon.png** | 256x256 |
 
 ### Menus
 
 12 images. Folder: `customreplacements/menu/`
 
-| Image | Name | Size | Where it is |
-|:---:|---|---|---|
-| <img src="../assets/pak/menu/background_standard.png" width="160"> | **background_standard.png** | 1920x1080 | Background of the menus, partly see-through |
-| <img src="../assets/pak/menu/background_standard_4_3.png" width="120"> | **background_standard_4_3.png** | 640x480 | The same in 4:3 |
-| <img src="../assets/pak/menu/title_card.png" width="300"> | **title_card.png** | 965x113 | Yellow band behind the title |
-| <img src="../assets/pak/menu/tab_box.png" width="300"> | **tab_box.png** | 1120x112 | Red box of the tabs |
-| <img src="../assets/pak/menu/scroll_bar.png" width="9"> | **scroll_bar.png** | 104x1068 | Scroll bar |
-| <img src="../assets/pak/menu/scroll_handle.png" width="30"> | **scroll_handle.png** | 88x264 | The part of the scroll bar that moves |
-| <img src="../assets/pak/menu/recomp_logo.png" width="153"> | **recomp_logo.png** | 960x565 | Logo on the quit screen |
-| <img src="../assets/pak/menu/ra_icon.png" width="163"> | **ra_icon.png** | 256x141 | RetroAchievements logo |
-| <img src="../assets/pak/menu/ra_retro.png" width="268"> | **ra_retro.png** | 498x167 | The word "Retro", on 1440p and bigger screens |
-| <img src="../assets/pak/menu/ra_retro_px.png" width="140"> | **ra_retro_px.png** | 140x48 | The same, up to 1080p |
-| <img src="../assets/pak/menu/ra_ach.png" width="300"> | **ra_ach.png** | 1296x170 | The word "Achievements", on 1440p and bigger screens |
-| <img src="../assets/pak/menu/ra_ach_px.png" width="300"> | **ra_ach_px.png** | 366x49 | The same, up to 1080p |
+| Image | Name | Size |
+|:---:|---|---|
+| <img src="../assets/pak/menu/background_standard.png" width="160"> | **background_standard.png** | 1920x1080 |
+| <img src="../assets/pak/menu/background_standard_4_3.png" width="120"> | **background_standard_4_3.png** | 640x480 |
+| <img src="../assets/pak/menu/title_card.png" width="300"> | **title_card.png** | 965x113 |
+| <img src="../assets/pak/menu/tab_box.png" width="300"> | **tab_box.png** | 1120x112 |
+| <img src="../assets/pak/menu/scroll_bar.png" width="9"> | **scroll_bar.png** | 104x1068 |
+| <img src="../assets/pak/menu/scroll_handle.png" width="30"> | **scroll_handle.png** | 88x264 |
+| <img src="../assets/pak/menu/recomp_logo.png" width="153"> | **recomp_logo.png** | 960x565 |
+| <img src="../assets/pak/menu/ra_icon.png" width="163"> | **ra_icon.png** | 256x141 |
+| <img src="../assets/pak/menu/ra_retro.png" width="268"> | **ra_retro.png** | 498x167 |
+| <img src="../assets/pak/menu/ra_retro_px.png" width="140"> | **ra_retro_px.png** | 140x48 |
+| <img src="../assets/pak/menu/ra_ach.png" width="300"> | **ra_ach.png** | 1296x170 |
+| <img src="../assets/pak/menu/ra_ach_px.png" width="300"> | **ra_ach_px.png** | 366x49 |
 
 ### Xbox buttons
 
@@ -111,7 +108,7 @@ There are 402.
 
 10 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. `L` and `R` are 144x120, `ZL` and `ZR` are 154x120. The sticks are the Xbox ones.
+128x128. `L` and `R` are 144x120, `ZL` and `ZR` are 154x120. Sticks use the Xbox ones.
 
 | Image | Name | Image | Name |
 |:---:|---|:---:|---|
@@ -125,7 +122,7 @@ There are 402.
 
 14 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. `L`, `R` and `Z` are 200x120. Used in the menus only: stages show the buttons of the original game.
+128x128. `L`, `R` and `Z` are 200x120. Only for menus, stages use the original ones.
 
 | Image | Name | Image | Name |
 |:---:|---|:---:|---|
@@ -141,7 +138,7 @@ There are 402.
 
 4 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. Used with Xbox, PlayStation and Switch buttons.
+128x128. Xbox, PlayStation and Switch use these.
 
 | Image | Name | Image | Name |
 |:---:|---|:---:|---|
@@ -152,25 +149,25 @@ There are 402.
 
 17 images. Folder: `customreplacements/menu/buttons/`
 
-| Image | Name | Size | Where it is |
-|:---:|---|---|---|
-| <img src="../assets/pak/menu/buttons/btn_aux_m1.png" width="40"> | **btn_aux_m1.png** | 128x128 | Share, microphone or capture button |
-| <img src="../assets/pak/menu/buttons/btn_aux_m2.png" width="40"> | **btn_aux_m2.png** | 128x128 | Other extra button |
-| <img src="../assets/pak/menu/buttons/btn_aux_m3.png" width="40"> | **btn_aux_m3.png** | 128x128 | Other extra button |
-| <img src="../assets/pak/menu/buttons/btn_aux_m4.png" width="40"> | **btn_aux_m4.png** | 128x128 | Other extra button |
-| <img src="../assets/pak/menu/buttons/btn_aux_m5.png" width="40"> | **btn_aux_m5.png** | 128x128 | Other extra button |
-| <img src="../assets/pak/menu/buttons/btn_aux_m6.png" width="40"> | **btn_aux_m6.png** | 128x128 | Other extra button |
-| <img src="../assets/pak/menu/buttons/btn_aux_p1.png" width="40"> | **btn_aux_p1.png** | 128x128 | Right back paddle |
-| <img src="../assets/pak/menu/buttons/btn_aux_p2.png" width="40"> | **btn_aux_p2.png** | 128x128 | Left back paddle |
-| <img src="../assets/pak/menu/buttons/btn_aux_p3.png" width="40"> | **btn_aux_p3.png** | 128x128 | Second right back paddle |
-| <img src="../assets/pak/menu/buttons/btn_aux_p4.png" width="40"> | **btn_aux_p4.png** | 128x128 | Second left back paddle |
-| <img src="../assets/pak/menu/buttons/btn_aux_touch.png" width="40"> | **btn_aux_touch.png** | 128x128 | Touchpad |
-| <img src="../assets/pak/menu/buttons/btn_aux_none.png" width="40"> | **btn_aux_none.png** | 128x128 | No button set |
-| <img src="../assets/pak/menu/buttons/btn_pad_1.png" width="56"> | **btn_pad_1.png** | 180x128 | Controller 1, in the 2 player menu |
-| <img src="../assets/pak/menu/buttons/btn_pad_2.png" width="56"> | **btn_pad_2.png** | 180x128 | Controller 2, in the 2 player menu |
-| <img src="../assets/pak/menu/buttons/btn_pad_3.png" width="56"> | **btn_pad_3.png** | 180x128 | Controller 3, in the 2 player menu |
-| <img src="../assets/pak/menu/buttons/btn_pad_4.png" width="56"> | **btn_pad_4.png** | 180x128 | Controller 4, in the 2 player menu |
-| <img src="../assets/pak/menu/buttons/btn_keyboard.png" width="69"> | **btn_keyboard.png** | 192x112 | Keyboard, in the 2 player menu |
+| Image | Name | Size |
+|:---:|---|---|
+| <img src="../assets/pak/menu/buttons/btn_aux_m1.png" width="40"> | **btn_aux_m1.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_m2.png" width="40"> | **btn_aux_m2.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_m3.png" width="40"> | **btn_aux_m3.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_m4.png" width="40"> | **btn_aux_m4.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_m5.png" width="40"> | **btn_aux_m5.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_m6.png" width="40"> | **btn_aux_m6.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_p1.png" width="40"> | **btn_aux_p1.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_p2.png" width="40"> | **btn_aux_p2.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_p3.png" width="40"> | **btn_aux_p3.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_p4.png" width="40"> | **btn_aux_p4.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_touch.png" width="40"> | **btn_aux_touch.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_aux_none.png" width="40"> | **btn_aux_none.png** | 128x128 |
+| <img src="../assets/pak/menu/buttons/btn_pad_1.png" width="56"> | **btn_pad_1.png** | 180x128 |
+| <img src="../assets/pak/menu/buttons/btn_pad_2.png" width="56"> | **btn_pad_2.png** | 180x128 |
+| <img src="../assets/pak/menu/buttons/btn_pad_3.png" width="56"> | **btn_pad_3.png** | 180x128 |
+| <img src="../assets/pak/menu/buttons/btn_pad_4.png" width="56"> | **btn_pad_4.png** | 180x128 |
+| <img src="../assets/pak/menu/buttons/btn_keyboard.png" width="69"> | **btn_keyboard.png** | 192x112 |
 
 ### Letters and numbers
 
@@ -216,7 +213,7 @@ There are 402.
 
 30 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. `btn_kb_blank.png` is used for any key without an image of its own.
+128x128. `btn_kb_blank.png` is for keys without their own image.
 
 | Image | Name | Image | Name |
 |:---:|---|:---:|---|
@@ -279,7 +276,7 @@ There are 402.
 
 67 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. The number is the character in Unicode: `u33` is `!`.
+128x128. The number is the Unicode code, `u33` is `!`.
 
 | Image | Name | Image | Name |
 |:---:|---|:---:|---|
@@ -322,7 +319,7 @@ There are 402.
 
 127 images. Folder: `customreplacements/menu/buttons/`
 
-128x128. Keys of phones, remotes and special keyboards.
+128x128. Keys from phones, remotes and weird keyboards.
 
 <details>
 <summary>Show them</summary>
