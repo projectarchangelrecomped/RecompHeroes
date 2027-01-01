@@ -117,6 +117,12 @@ struct LangWords {
 LangWords g_langs[5];
 std::atomic<LangWords*> g_cur{nullptr};  // the game's language, when HD fonts are on and it has words
 
+// The words, once loaded. Asked once by whoever uses them: the game thread changes the language at any moment.
+const LangWords* ReadyWords() {
+    const LangWords* L = g_cur.load(std::memory_order_acquire);
+    return MenuWordsActive() && L != nullptr && L->ready.load(std::memory_order_acquire) ? L : nullptr;
+}
+
 std::string LayerPath(const std::string& dir, const std::string& id) {
     return id.find('/') != std::string::npos ? "menu_words/" + id + ".png" : dir + id + ".png";
 }
@@ -874,8 +880,8 @@ const Word* FindWord(const LangWords& L, uint64_t hash, uint32_t w, uint32_t h, 
 
 bool MenuWordsReplace(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out,
                       uint32_t& out_w, uint32_t& out_h) {
-    const LangWords* L = g_cur.load(std::memory_order_acquire);
-    if (!g_active.load(std::memory_order_relaxed) || L == nullptr || !L->ready.load(std::memory_order_acquire))
+    const LangWords* L = ReadyWords();
+    if (L == nullptr)
         return false;
     static const bool s_log = std::getenv("SH_MENU_WORDS_LOG") != nullptr;
     // SH_MENU_WORDS_VERIFY=1: each texture built ahead is also made the old way (from the texels the
@@ -945,18 +951,14 @@ bool MenuWordsReplace(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba
 }
 
 bool MenuWordsActive() { return g_active.load(std::memory_order_relaxed); }
-bool MenuWordsReady() {
-    const LangWords* L = g_cur.load(std::memory_order_acquire);
-    return MenuWordsActive() && L != nullptr && L->ready.load(std::memory_order_acquire);
-}
+bool MenuWordsReady() { return ReadyWords() != nullptr; }
 
 // A disc word texture in two parts (main menu EXIT card, main_menu_exit.cpp): its 4x letter layer
 // (transparent elsewhere) and its 4x art with the letters' boxes cleaned. False: no HD word for it.
 bool MenuWordsParts(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>* art,
                     std::vector<uint8_t>* layer) {
-    if (!MenuWordsReady())
-        return false;
-    const Word* wd = FindWord(*g_cur.load(std::memory_order_acquire), hash, w, h, rgba);
+    const LangWords* L = ReadyWords();
+    const Word* wd = L != nullptr ? FindWord(*L, hash, w, h, rgba) : nullptr;
     if (wd == nullptr || !wd->art)
         return false;
     if (layer != nullptr) {
@@ -976,8 +978,8 @@ bool MenuWordsParts(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, 
 // A layer of ours by file name in the current language (menu_words/<lang>/<name>), e.g. the EXTRA
 // Achievements card's word: 4x RGBA.
 bool MenuWordsLayer(const char* name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
-    const LangWords* L = g_cur.load(std::memory_order_acquire);
-    return MenuWordsReady() && L != nullptr && PakLoad(L->dir + name, rgba, w, h);
+    const LangWords* L = ReadyWords();
+    return L != nullptr && PakLoad(L->dir + name, rgba, w, h);
 }
 
 bool HdFontOn() { return g_hd_on.load(std::memory_order_relaxed); }
