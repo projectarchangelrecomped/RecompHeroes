@@ -1163,7 +1163,8 @@ void capture_frame(double now) {
         out.side = side;
         out.ready = true;
         std::lock_guard lk{g_capMutex};
-        g_capOut = std::move(out);
+        if (gen >= g_capOut.gen)  // a slow one never takes the place of a newer one
+          g_capOut = std::move(out);
       }).detach();
     } else {
       aurora_pump_framebuffer_readback();
