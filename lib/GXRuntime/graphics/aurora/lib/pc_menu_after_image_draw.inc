@@ -40,8 +40,10 @@ void draw_no_view(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
   const Tex& sonic = image("no_preview");
   if (sonic.state != 2)
     return;
-  const ImU32 above = rgba(6, 10, 36, a), below = rgba(30, 60, 130, a);  // as behind the character
-  dl->AddRectFilledMultiColor(v.a, v.b, above, above, below, below);
+  dl->AddRectFilled(v.a, v.b, rgba(12, 12, 16, a));  // not quite black: the silhouette is
+  const float line = std::max(1.f, std::round(3.f * L.s));
+  for (float y = v.a.y; y < v.b.y; y += line * 2.f)  // scan lines
+    dl->AddRectFilled(ImVec2(v.a.x, y), ImVec2(v.b.x, std::min(y + line, v.b.y)), rgba(32, 33, 42, a));
   const float wide = v.b.x - v.a.x, k = 1.9f * L.s, gap = 30.f * L.s;
   const ImVec2 size(wide * 0.86f, wide * 0.86f * sonic.h / sonic.w);
   const std::vector<std::string> lines = wrap(T("Vista previa solo en partida"), k, wide - 40.f * L.s);
