@@ -172,11 +172,11 @@ bool SaveNow(const std::vector<uint8_t>& card) {
 }
 
 // Whoever calls it holds g_file.
-bool RehearseNow() {
+bool RehearseNow(bool before_format) {
     std::vector<uint8_t> contents;
     const bool there = IsThere(g_path);
     if (there && ReadWhole(g_path, &contents))
-        return SaveNow(contents);
+        return (!before_format || KeepCopy(contents)) && SaveNow(contents);
     // No file, or one that cannot be read: is there room for the card, and can that one be moved?
     const fs::path temporary = TemporaryName(g_path);
     if (!WriteTemporary(temporary, std::vector<uint8_t>(kCardSize, 0xFF)))
@@ -192,6 +192,7 @@ struct Job {
     Request request = 0;
     uint64_t version = 0;
     std::optional<std::vector<uint8_t>> card;  // none: a rehearsal
+    bool before_format = false;
 };
 
 struct Writer {
@@ -209,7 +210,7 @@ Writer& g_writer = *new Writer;
 bool Do(const Job& job) {
     std::lock_guard lock(g_file);
     if (!job.card)
-        return RehearseNow();
+        return RehearseNow(job.before_format);
     if (!SaveNow(*job.card))
         return false;
     g_saved_version.store(job.version, std::memory_order_release);
@@ -341,7 +342,7 @@ Found Read(std::vector<uint8_t>* card) {
 }
 
 Request Save(std::vector<uint8_t> card, uint64_t version) { return Ask({0, version, std::move(card)}); }
-Request Rehearse() { return Ask({}); }
+Request Rehearse(bool before_format) { return Ask({.before_format = before_format}); }
 
 Answer Result(Request request) {
     std::lock_guard lock(g_writer.mutex);

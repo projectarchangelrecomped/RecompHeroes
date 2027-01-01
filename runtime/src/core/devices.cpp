@@ -670,8 +670,9 @@ void CardErase(uint32_t start, uint32_t size) {
         g_card_erase->start = start;
         g_card_erase->size = size;
     } else if (!g_card_saving && !card_file::Path().empty()) {
+        const bool format = start == 0;  // nothing else touches the first block
         g_card_saving = true;
-        g_card_erase = {start, size, CardIsOnDisk() ? card_file::Rehearse() : AskToSaveCard(), now + kLongestWait};
+        g_card_erase = {start, size, CardIsOnDisk() ? card_file::Rehearse(format) : AskToSaveCard(), now + kLongestWait};
     } else {
         CardFinishErase(start, size);
     }

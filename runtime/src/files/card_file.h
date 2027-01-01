@@ -24,8 +24,9 @@ Found Read(std::vector<uint8_t>* card);
 using Request = uint64_t;
 // Writes the card. `version` grows with every change of it.
 Request Save(std::vector<uint8_t> card, uint64_t version);
-// Writes again what the file already has: the only way to know that the next save will get there.
-Request Rehearse();
+// Writes again what the file already has: the only way to know that the next save will get there. Before a format, a copy
+// of it is kept.
+Request Rehearse(bool before_format);
 
 enum class Answer { Waiting, Written, Failed };
 Answer Result(Request request);
