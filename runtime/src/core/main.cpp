@@ -752,6 +752,22 @@ void InstallCrashHandlers() {
 }
 #endif
 
+// Players post their log, and their folder often has their name: it says "~".
+void HideHome(char* text) {
+#ifdef _WIN32
+    static const char* const kVariable = "USERPROFILE";
+#else
+    static const char* const kVariable = "HOME";
+#endif
+    static const std::string home = std::getenv(kVariable) != nullptr ? std::getenv(kVariable) : "";
+    if (home.size() < 4)
+        return;
+    while (char* const at = std::strstr(text, home.c_str())) {
+        *at = '~';
+        std::memmove(at + 1, at + home.size(), std::strlen(at + home.size()) + 1);
+    }
+}
+
 }  // namespace
 
 void Log(const char* fmt, ...) {
@@ -760,6 +776,7 @@ void Log(const char* fmt, ...) {
     va_start(args, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
+    HideHome(buf);
     if (g_log) {
         g_log->Write(buf);
         if (g_ending)
