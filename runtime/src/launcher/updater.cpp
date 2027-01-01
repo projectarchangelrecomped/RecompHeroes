@@ -176,6 +176,13 @@ std::string Q(const std::filesystem::path& p) {
     const std::u8string u = p.u8string();
     return "\"" + std::string(reinterpret_cast<const char*>(u.data()), u.size()) + "\"";
 }
+// For a batch file, which drops a lone %.
+std::string InBatch(const std::filesystem::path& p) {
+    std::string s = Q(p);
+    for (size_t at = 0; (at = s.find('%', at)) != std::string::npos; at += 2)
+        s.insert(at, 1, '%');
+    return s;
+}
 int Curl(const std::string& args, std::string* out) { return Run(L"\"" + System32(L"curl.exe") + L"\" " + W(args), out); }
 #else
 std::string Q(const std::filesystem::path& p) {
@@ -242,11 +249,12 @@ bool StartApply(const std::filesystem::path& dir, const std::filesystem::path& p
     if (!f) return false;
     const std::string p = std::to_string(pid);
     f << "@echo off\r\nchcp 65001 >nul\r\n"
+      << "set \"PATH=%SystemRoot%\\System32;%PATH%\"\r\n"  // Git has other programs called find, tar and timeout
       << ":w\r\ntasklist /fi \"PID eq " << p << "\" /nh | find \"" << p << "\" >nul && (timeout /t 1 /nobreak >nul & goto w)\r\n"
-      << "rd /s /q " << Q(dir / "previews") << " 2>nul\r\n"  // setting_previews.cpp: none of the old ones may stay
-      << "tar -xf " << Q(pkg) << " -C " << Q(dir) << "\r\n"
-      << "if not errorlevel 1 del " << Q(pkg) << "\r\n"
-      << "start \"\" " << Q(dir / (std::string(exe) + ".exe")) << "\r\n"
+      << "rd /s /q " << InBatch(dir / "previews") << " 2>nul\r\n"  // setting_previews.cpp: none of the old ones may stay
+      << "pushd " << InBatch(dir) << " && tar -xf " << Q(pkg.filename()) << "\r\n"  // tar cannot be given every folder name
+      << "if not errorlevel 1 del " << InBatch(pkg) << "\r\n"
+      << "start \"\" " << InBatch(dir / (std::string(exe) + ".exe")) << "\r\n"
       << "(goto) 2>nul & del \"%~f0\"\r\n";
     f.close();
     std::wstring cmd = L"\"" + System32(L"cmd.exe") + L"\" /c \"" + script.wstring() + L"\"";
