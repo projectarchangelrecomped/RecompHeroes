@@ -2351,15 +2351,6 @@ void draw(const AuroraRecompMenu* mp) {
   const float listY1 = L.listY0 + L.pitch * L.rows;
   {
     const ImVec2 ca = ImVec2(0.f, P(0, L.listY0).y), cb = ImVec2(P(L.sbX0 - 6.f, 0).x, P(0, listY1).y);
-    if (std::any_of(cur.opts.begin(), cur.opts.end(), [](const Opt& o) { return o.kind == Kind::Bind; })) {
-      // Controles: the two columns' names above the list.
-      const float kh = 1.05f * s;
-      const char* names[2] = {T("Mando"), T("Teclado")};
-      for (int col = 0; col < 2; ++col) {
-        const float x = P(ctl_cell_x(L, col) + slide, 0).x - text_w(names[col], kh) * 0.5f;
-        text(dl, ImVec2(x, P(0, L.listY0 - 20.f).y - mid_off(kh)), kh, rgba(205, 220, 255, 0.95f * rowsA), names[col]);
-      }
-    }
     dl->PushClipRect(ca, cb, true);
     // Selection: a light blue translucent bar that breathes, as in the game's pause menu.
     {
