@@ -18,6 +18,7 @@
 #include <iterator>
 #include <mutex>
 #include <set>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -508,9 +509,15 @@ void start_locked() {
   const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
   const unsigned workers = std::clamp(cores / 3u, 1u, 6u);
   Log.info("texture packs: {} threads, {} MB of video memory", workers, s_budget >> 20);
-  for (unsigned i = 0; i < workers; ++i)
-    s_threads.emplace_back(worker);
-  s_threads.emplace_back(uploader);
+  try {
+    for (unsigned i = 0; i < workers; ++i)
+      s_threads.emplace_back(worker);
+    s_threads.emplace_back(uploader);
+  } catch (const std::system_error& e) {  // no more threads: the game's own textures stay
+    Log.error("texture packs: {}", e.what());
+    s_stop = true;
+    s_workCv.notify_all();
+  }
 }
 
 void drop_locked(decltype(s_items)::iterator it) {

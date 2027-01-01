@@ -574,7 +574,11 @@ void follow(Mode option, uint32_t msaaSamples) {
     return;
   g_shaders.edges = make_pipeline("SMAA edges", kSmaaEdges, wgpu::TextureFormat::RG8Unorm, 0);
   g_shaders.weights = make_pipeline("SMAA weights", kSmaaWeights, wgpu::TextureFormat::RGBA8Unorm, 0);
-  g_shaders.tables = std::async(std::launch::async, [] { return Tables{build_area_table(), build_search_table()}; });
+  try {
+    g_shaders.tables = std::async(std::launch::async, [] { return Tables{build_area_table(), build_search_table()}; });
+  } catch (const std::system_error& e) {  // no more threads
+    Log.error("no antialiasing: {}", e.what());
+  }
 }
 
 static bool shaders_ready(Mode mode) {

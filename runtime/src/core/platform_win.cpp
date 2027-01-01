@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <iterator>
+#include <thread>
 
 namespace sh::plat {
 
@@ -98,29 +99,11 @@ void IdleWait(uint64_t ns) {
 }
 void IdleWake() { SetEvent(IdleEvent()); }
 
-namespace {
-struct ThreadStart {
-    std::string name;
-    void (*fn)(void*);
-    void* arg;
-};
-}  // namespace
-
 void StartThread(const char* name, void (*fn)(void*), void* arg) {
-    auto* s = new ThreadStart{name ? name : "", fn, arg};
-    HANDLE h = CreateThread(
-        nullptr, 0,
-        [](LPVOID p) -> DWORD {
-            auto* s = static_cast<ThreadStart*>(p);
-            if (!s->name.empty())
-                SetThreadName(s->name.c_str());
-            s->fn(s->arg);
-            delete s;
-            return 0;
-        },
-        s, 0, nullptr);
-    if (h)
-        CloseHandle(h);
+    std::thread([name, fn, arg] {
+        SetThreadName(name);
+        fn(arg);
+    }).detach();
 }
 
 void SetThreadName(const char* name) {
