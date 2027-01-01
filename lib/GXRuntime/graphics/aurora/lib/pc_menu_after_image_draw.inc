@@ -4,7 +4,7 @@
 // The game draws the character in that part of its own picture; here only what goes there outside the stages.
 struct LiveView {
   bool shown = false;
-  float empty = 0.f;  // how opaque the silhouette is
+  float empty = 0.f;  // how opaque the text that takes its place is
   ImVec2 a, b;  // on screen, in whole pixels
 };
 LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Category& page, double now) {
@@ -33,23 +33,17 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   return v;
 }
 
-// Outside the stages: a silhouette instead of the character.
+// Outside the stages: a text instead of the character.
 void draw_no_view(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
   if (v.empty == 0.f)
     return;
-  const Tex& sonic = image("no_preview");
-  if (sonic.state != 2)
-    return;
-  dl->AddRectFilled(v.a, v.b, rgba(12, 12, 16, a));  // not quite black: the silhouette is
+  dl->AddRectFilled(v.a, v.b, rgba(12, 12, 16, a));
   const float line = std::max(1.f, std::round(3.f * L.s));
   for (float y = v.a.y; y < v.b.y; y += line * 2.f)  // scan lines
     dl->AddRectFilled(ImVec2(v.a.x, y), ImVec2(v.b.x, std::min(y + line, v.b.y)), rgba(32, 33, 42, a));
-  const float wide = v.b.x - v.a.x, k = 1.9f * L.s, gap = 30.f * L.s;
-  const ImVec2 size(wide * 0.86f, wide * 0.86f * sonic.h / sonic.w);
-  const std::vector<std::string> lines = wrap(T("Vista previa solo en partida"), k, wide - 40.f * L.s);
-  const ImVec2 at((v.a.x + v.b.x - size.x) * 0.5f, (v.a.y + v.b.y - size.y - gap - lines.size() * line_h(k)) * 0.5f);
-  dl->AddImage(sonic.id, at, at + size, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, a));
-  float y = at.y + size.y + gap;
+  const float k = 1.9f * L.s;
+  const std::vector<std::string> lines = wrap(T("Vista previa solo en partida"), k, v.b.x - v.a.x - 40.f * L.s);
+  float y = (v.a.y + v.b.y - lines.size() * line_h(k)) * 0.5f;
   for (const std::string& line : lines) {
     text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, a), line.c_str());
     y += line_h(k);
