@@ -9,7 +9,7 @@ It only works with **RECOMP'S IMAGES**: button icons, the PC Settings title and 
 1. Find your image in the [tables below](#images).
 2. Save yours as a PNG with **the same folder and name**:
 
-   | Ours | Yours |
+   | Recomp's | Yours |
    |---|---|
    | `assets/pak/settings_logo_hd.png` | `customreplacements/settings_logo_hd.png` |
    | `assets/pak/menu/title_card.png` | `customreplacements/menu/title_card.png` |
