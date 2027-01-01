@@ -75,7 +75,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 ### Installer
 - Launcher shown on first run. It asks for your disc image, checks that it is `G9SE8P`, and exports it to `game/` with a progress bar.
-- Verifies `main.dol` and every REL by SHA-1 before starting the game.
+- Verifies `main.dol` and every REL by SHA-1 before starting the game. A fan-translated disc also passes when its RELs differ only in their data (the subtitles) and `main.dol` is unmodified.
 - Available in English, German, French, Spanish and Italian. Supports full screen.
 
 ### PC Settings menu

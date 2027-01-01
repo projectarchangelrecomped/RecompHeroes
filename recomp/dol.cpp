@@ -1,5 +1,7 @@
 #include "dol.hpp"
 
+#include "rel_code_hash.hpp"
+
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -89,6 +91,11 @@ bool Dol::LoadRel(const std::filesystem::path& path, uint32_t vbase, std::string
     const uint8_t* h = bytes_.data();
     if (bytes_.size() < 0x40) {
         *error = "REL too small";
+        return false;
+    }
+    code_hash = heroes::RelCodeHash(bytes_);
+    if (code_hash == 0) {
+        *error = "malformed REL " + path.string();
         return false;
     }
     is_rel = true;

@@ -4,6 +4,7 @@
 #include "runtime.h"
 
 #include "disc_export.hpp"
+#include "rel_code_hash.hpp"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -20,6 +21,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -178,6 +181,20 @@ std::string Sha1Hex(const fs::path& path) {
         BCryptCloseAlgorithmProvider(alg, 0);
     std::fclose(f);
     return result;
+}
+
+// A REL that is not the retail file but has its code: a fan translation, whose subtitles are in the
+// module's data. The recompiled code fits it, and the game reads the data from the disc.
+bool OnlyDataDiffers(const fs::path& path) {
+    if (path.extension() != ".rel")
+        return false;
+    std::ifstream file(path, std::ios::binary);
+    const std::vector<uint8_t> rel{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const uint64_t hash = heroes::RelCodeHash(rel);
+    for (const PPCRelModule* m = g_ppc_rel_modules; m->funcs; m++)
+        if (path.stem() == m->name)
+            return hash != 0 && hash == m->code_hash;
+    return false;
 }
 
 // Removes game_dir if it is a leftover. A junction/symlink is unlinked, never followed.
@@ -810,12 +827,15 @@ struct Launcher {
                 std::lock_guard lk(m);
                 current = Widen(e.path);
             }
-            if (Sha1Hex(staging / e.path) != e.sha1) {
+            const bool retail = Sha1Hex(staging / e.path) == e.sha1;
+            if (!retail && !OnlyDataDiffers(staging / e.path)) {
                 fs::remove_all(staging, ec);
                 Fail(Fmt(kStrings[lang].verify_fail, Widen(e.path)));
                 PostMessageW(wnd, kMsgWorkerDone, 0, 0);
                 return;
             }
+            if (!retail)
+                Log("%s: retail code with modified data (translation)", e.path);
             ++done;
         }
         if (cancel) {

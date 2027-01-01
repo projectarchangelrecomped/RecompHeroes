@@ -169,7 +169,8 @@ are saved to custom/hd_font_accents.png as they appear (loaded back next time).
 ```
 First-run launcher: an animated menu where the player picks the game language and their own
 Sonic Heroes disc image, which is checked, exported to game/ and verified (SHA-1 of main.dol and
-every REL the recompiled code was built from). Once game/ exists the executable boots the game
+every REL the recompiled code was built from; a REL whose data alone differs, as in a fan
+translation, also passes: common/rel_code_hash.hpp). Once game/ exists the executable boots the game
 directly and this window never shows again.
 
 Artwork: "launcher" folder next to the executable (background.png, title.png, character1.png,
