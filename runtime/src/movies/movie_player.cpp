@@ -121,7 +121,7 @@ struct Player {
     std::atomic<bool> muted{false};  // the stream is no longer used; the thread may still be in it: ~Player frees it
     int rate = 0, channels = 0;
     std::vector<int16_t> pcm;  // thread
-    int volume = 0;            // 0.1 dB
+    std::atomic<int> volume{0};  // 0.1 dB
     float gain = -1.0f;        // last gain given to the stream (worker thread)
     uint64_t audio_end_ns = 0;
     double audio_end_clock = 0.0;
