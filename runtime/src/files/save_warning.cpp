@@ -16,22 +16,23 @@ namespace {
 struct Words {
     const char *title, *before_path, *after_path, *again, *leave;
 };
+// SDL cuts a button text wider than about 75 px.
 const Words kWords[5] = {
     {"Your last save is not on the disk", "The game could not write this file:",
      "Free some space, plug the drive back in or close the program that is using it, and try again.", "Try again",
-     "Close without saving"},
+     "Don't save"},
     {"Dein letzter Spielstand ist nicht gespeichert", "Diese Datei konnte nicht geschrieben werden:",
      "Schaffe Speicherplatz, schlie\xc3\x9f" "e das Laufwerk wieder an oder beende das Programm, das sie benutzt, und versuche es "
-     "erneut.", "Erneut versuchen", "Ohne Speichern beenden"},
+     "erneut.", "Wiederholen", "Verwerfen"},
     {"Ta derni\xc3\xa8re sauvegarde n'est pas sur le disque", "Le jeu n'a pas pu \xc3\xa9" "crire ce fichier :",
      "Lib\xc3\xa8re de l'espace, rebranche le disque ou ferme le programme qui l'utilise, puis r\xc3\xa9" "essaie.",
-     "R\xc3\xa9" "essayer", "Fermer sans sauvegarder"},
+     "R\xc3\xa9" "essayer", "Ne pas sauver"},
     {"Tu \xc3\xbaltima partida no est\xc3\xa1 guardada", "El juego no ha podido escribir este archivo:",
      "Libera espacio, vuelve a conectar el disco o cierra el programa que lo est\xc3\xa9 usando, y reint\xc3\xa9ntalo.",
-     "Reintentar", "Cerrar sin guardar"},
+     "Reintentar", "No guardar"},
     {"L'ultimo salvataggio non \xc3\xa8 sul disco", "Il gioco non ha potuto scrivere questo file:",
      "Libera spazio, ricollega il disco o chiudi il programma che lo sta usando, poi riprova.", "Riprova",
-     "Chiudi senza salvare"},
+     "Non salvare"},
 };
 
 }  // namespace
