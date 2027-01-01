@@ -22,7 +22,7 @@ It only works with **the images this port adds**: button icons, the PC Settings 
 | Folder | Images |
 |---|---|
 | *(none)* | PC Settings title (one for each language), its icon and logo, and the window icon on Linux |
-| `menu/` | Menu backgrounds, title band, the tabs' red box, scroll bar, this port's logo, achievements screen |
+| `menu/` | Menu backgrounds, title band, the tabs' red box, scroll bar, this port's logo, the After-image silhouette, achievements screen |
 | `menu/buttons/` | Every button: keyboard, mouse and controllers. Each one has a single image, used in the menus and in the stages. With GameCube buttons the stages show the game's own |
 
 ## Rules

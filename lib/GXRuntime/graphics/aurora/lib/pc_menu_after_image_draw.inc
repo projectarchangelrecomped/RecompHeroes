@@ -1,16 +1,19 @@
 // The live view of the After-image pages and the colour picker. Included by pc_menu.cpp, after Layout.
 
 // ---- The live view (runtime afterimage_viewer.cpp) ----
-// The game draws the character in that part of its own picture; here only the frame, and what the menu covers.
+// The game draws the character in that part of its own picture; here only what goes there outside the stages.
 struct LiveView {
-  bool wanted = false, shown = false;
+  bool shown = false;
+  float empty = 0.f;  // how opaque the silhouette is
   ImVec2 a, b;  // on screen, in whole pixels
 };
 LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Category& page, double now) {
+  static double s_busy = 0.0;  // the last time with a character, or without this view
   LiveView v;
-  if (L.view1.x <= L.view0.x || g_closing || now - g_openTime < 0.3)
+  if (L.view1.x <= L.view0.x || g_closing || now - g_openTime < 0.3) {
+    s_busy = now;
     return v;
-  v.wanted = true;
+  }
   const auto pixel = [&](ImVec2 p) { return ImVec2(std::floor(L.o.x + p.x * L.s), std::floor(L.o.y + p.y * L.s)); };
   v.a = pixel(L.view0), v.b = pixel(L.view1);
   int character = -1, move = -1, type = *m.after_images->type;  // the Speed one of the stage, running
@@ -24,26 +27,31 @@ LiveView after_image_view(const AuroraRecompMenu& m, const Layout& L, const Cate
   v.shown = m.after_images->view(character, move, type, (v.a.x - L.pic0.x) / size.x, (v.a.y - L.pic0.y) / size.y,
                                  (v.b.x - L.pic0.x) / size.x, (v.b.y - L.pic0.y) / size.y,
                                  (v.b.x - v.a.x) / (v.b.y - v.a.y)) != 0;
+  if (v.shown)
+    s_busy = now;
+  v.empty = clamp01(float(now - s_busy - 0.1) / 0.15f);  // the game takes a frame to answer
   return v;
 }
 
-void draw_view_frame(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
-  if (!v.wanted)
+// Outside the stages: a silhouette instead of the character.
+void draw_no_view(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
+  if (v.empty == 0.f)
     return;
-  const float s = L.s;
-  if (!v.shown) {
-    dl->AddRectFilled(v.a, v.b, rgba(8, 14, 44, 0.75f * a));
-    const float k = 2.1f * s;
-    const std::vector<std::string> lines =
-        wrap(T("La vista en directo funciona en las fases, con el equipo con el que juegas."), k, v.b.x - v.a.x - 40.f * s);
-    float y = (v.a.y + v.b.y) * 0.5f - lines.size() * 0.5f * line_h(k);
-    for (const std::string& line : lines) {
-      text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, 0.8f * a), line.c_str());
-      y += line_h(k);
-    }
+  const Tex& sonic = image("no_preview");
+  if (sonic.state != 2)
+    return;
+  const ImU32 above = rgba(30, 60, 130, a), below = rgba(70, 125, 225, a);
+  dl->AddRectFilledMultiColor(v.a, v.b, above, above, below, below);
+  const float wide = v.b.x - v.a.x, k = 1.9f * L.s, gap = 30.f * L.s;
+  const ImVec2 size(wide * 0.86f, wide * 0.86f * sonic.h / sonic.w);
+  const std::vector<std::string> lines = wrap(T("Vista previa solo en partida"), k, wide - 40.f * L.s);
+  const ImVec2 at((v.a.x + v.b.x - size.x) * 0.5f, (v.a.y + v.b.y - size.y - gap - lines.size() * line_h(k)) * 0.5f);
+  dl->AddImage(sonic.id, at, at + size, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, a));
+  float y = at.y + size.y + gap;
+  for (const std::string& line : lines) {
+    text(dl, ImVec2((v.a.x + v.b.x - text_w(line.c_str(), k)) * 0.5f, y), k, rgba(255, 255, 255, a), line.c_str());
+    y += line_h(k);
   }
-  dl->AddRect(v.a + ImVec2(3.f * s, 3.f * s), v.b + ImVec2(3.f * s, 3.f * s), rgba(0, 0, 10, 0.6f * a), 0.f, 0, 5.f * s);
-  dl->AddRect(v.a, v.b, rgba(255, 255, 255, a), 0.f, 0, 5.f * s);
 }
 
 // ---- The colour picker: a square and two bars, one for each tab of its page ----

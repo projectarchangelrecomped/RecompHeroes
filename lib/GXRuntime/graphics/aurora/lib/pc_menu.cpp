@@ -2198,7 +2198,7 @@ void draw(const AuroraRecompMenu* mp) {
     }
   } else
     backdrop();
-  draw_view_frame(dl, view, L, cA);
+  draw_no_view(dl, view, L, cA * view.empty);
   // ---- 3. Yellow band, sliding in from the left ----
   {
     const float left = L.narrow ? L.o.x : 0.f;  // 16:9: from the window's left edge

@@ -338,4 +338,4 @@
 {"Rojo", "Red", "Rot", "Rouge", "Rosso"},
 {"Verde", "Green", "Grün", "Vert", "Verde"},
 {"Azul", "Blue", "Blau", "Bleu", "Blu"},
-{"La vista en directo funciona en las fases, con el equipo con el que juegas.", "The live view works in the stages, with the team you are playing.", "Die Live-Ansicht läuft in den Levels, mit dem Team, das du spielst.", "La vue en direct marche dans les niveaux, avec l'équipe que vous jouez.", "La vista dal vivo funziona nei livelli, con la squadra con cui giochi."},
+{"Vista previa solo en partida", "Preview only ingame", "Vorschau nur im Spiel", "Aperçu uniquement en jeu", "Anteprima solo in gioco"},

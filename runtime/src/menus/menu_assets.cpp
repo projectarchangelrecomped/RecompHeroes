@@ -389,6 +389,8 @@ const char* FileOf(const std::string& name) {
         return "scroll_bar.png";
     if (name == "scroll_handle")
         return "scroll_handle.png";
+    if (name == "no_preview")  // the After-image pages outside the stages
+        return "no_preview.png";
     if (name == "recomp_logo")  // the quit dialog on the title (README / launcher logo)
         return "recomp_logo.png";
     if (name == "ach_font")  // achievements screen: Kimberley glyphs (numbers, PUNTOS)
