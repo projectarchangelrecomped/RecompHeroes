@@ -19,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -250,6 +251,10 @@ const char kDefaultIni[] =
     "cheat_sptime = false\n"
     "cheat_keepkey = false\n";
 
+std::string Lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+    return s;
+}
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
         s.pop_back();
@@ -353,8 +358,7 @@ static void AddMissingKeys(const std::filesystem::path& path, const std::map<std
             continue;  // comment: belongs to the next key
         const size_t eq = line.find('=');
         if (eq != std::string::npos) {
-            std::string k = Trim(line.substr(0, eq));
-            std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+            const std::string k = Lower(Trim(line.substr(0, eq)));
             if (kv.find(k) == kv.end()) {
                 add += block;
                 ++added;
@@ -382,7 +386,7 @@ static void AddMissingKeys(const std::filesystem::path& path, const std::map<std
 void SettingsLoad(const std::filesystem::path& path) {
     g_settings_path = path;
     std::ifstream in(path);
-    if (!in) {
+    if (std::error_code ec; !in && !std::filesystem::exists(path, ec)) {
         std::ofstream out(path, std::ios::binary);
         out << kDefaultIni;
         in.open(path);
@@ -402,10 +406,10 @@ void SettingsLoad(const std::filesystem::path& path) {
         const size_t eq = line.find('=');
         if (eq == std::string::npos)
             continue;
-        std::string k = Trim(line.substr(0, eq)), v = Trim(line.substr(eq + 1));
-        std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+        const std::string k = Lower(Trim(line.substr(0, eq)));
+        std::string v = Trim(line.substr(eq + 1));
         if (k != "mods_disabled" && !k.starts_with("controls_"))  // kept as written
-            std::transform(v.begin(), v.end(), v.begin(), [](char ch) { return (char)std::tolower((unsigned char)ch); });
+            v = Lower(v);
         kv[k] = v;
     }
     in.close();
@@ -661,6 +665,8 @@ void SettingsLoad(const std::filesystem::path& path) {
 }
 
 void SettingsSave() {
+    static std::mutex s_saving;  // black_picture.cpp saves from its own thread
+    std::lock_guard lock(s_saving);
     // Rewrite known keys in place, keep comments and unknown lines.
     const Settings& s = g_settings;
     char res[16];
@@ -786,8 +792,7 @@ void SettingsSave() {
             retired = false;
             const size_t eq = line.find('=');
             if (eq != std::string::npos && line[0] != ';') {
-                std::string k = Trim(line.substr(0, eq));
-                std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+                const std::string k = Lower(Trim(line.substr(0, eq)));
                 if (auto it = values.find(k); it != values.end()) {
                     line = k + " = " + it->second;
                     written[k] = true;
@@ -799,10 +804,24 @@ void SettingsSave() {
     for (const auto& [k, v] : values)
         if (!written[k])
             lines.push_back(k + " = " + v);
-    std::ofstream out(g_settings_path, std::ios::binary | std::ios::trunc);
-    for (const std::string& l : lines)
-        out << l << "\n";
-    Log("settings: saved %s", plat::Utf8(g_settings_path).c_str());
+    const auto write = [&lines](const std::filesystem::path& path) {
+        std::ofstream out(path, std::ios::binary);
+        for (const std::string& l : lines)
+            out << l << "\n";
+        out.close();
+        return !out.fail();
+    };
+    // Written aside first: with the disk full, the file there was stays.
+    std::filesystem::path aside = g_settings_path;
+    aside += ".new";
+    std::error_code ec;
+    bool saved = write(aside);
+    if (saved)
+        std::filesystem::rename(aside, g_settings_path, ec);
+    if (ec)  // another program has the file open
+        saved = write(g_settings_path);
+    std::filesystem::remove(aside, ec);
+    Log("settings: %s %s", saved ? "saved" : "no se puede guardar", plat::Utf8(g_settings_path).c_str());
 }
 
 static void MenuApply() {
