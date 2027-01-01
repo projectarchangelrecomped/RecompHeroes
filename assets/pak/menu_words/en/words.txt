@@ -178,6 +178,8 @@ advertise/E/adv_cong.one ADV_CONG.TXD cong_019 36 44 cong_019.png full
 advertise/E/adv_cong.one ADV_CONG.TXD cong_022 34 44 cong_022.png full
 advertise/E/adv_cong.one ADV_CONG.TXD cong_025 34 44 cong_025.png full
 advertise/E/adv_cong.one ADV_CONG.TXD cong_028 14 44 cong_028.png full
+advertise/E/adv_cong.one ADV_CONG.TXD cong_031 36 44 cong_031.png full
+advertise/E/adv_cong.one ADV_CONG.TXD cong_034 13 42 cong_034.png full
 game_disp2E.one GAME_DISP2.TXD continue2p_001 256 32 continue2p_001.png full
 game_disp2E.one GAME_DISP2.TXD continue2p_005 64 32 continue2p_005.png full
 game_disp2E.one GAME_DISP2.TXD continue2p_007 64 32 continue2p_007.png full
