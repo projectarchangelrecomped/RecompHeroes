@@ -484,7 +484,7 @@ void ImportDolphinSaves(const std::filesystem::path& card_path, bool search_dolp
     };
     if (fs::is_directory(import_dir, ec)) {
         for (const fs::path& p : ListFiles(import_dir, ".gci", ".raw")) {
-            if (done_text.find(done_key(p) + "\n") != std::string::npos)
+            if (("\n" + done_text).find("\n" + done_key(p) + "\n") != std::string::npos)
                 continue;  // imported before, could not be renamed
             int found = 0;
             if (LoadSource(p, sources.size(), &files, &found)) {
