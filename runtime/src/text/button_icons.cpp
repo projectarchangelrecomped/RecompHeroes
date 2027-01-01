@@ -648,9 +648,11 @@ bool Draw(const Slot& slot, uint32_t w, uint32_t h, const uint8_t* rgba, std::ve
     if (slot.hash == kShoulderHash) {
         // At the bottom: the yellow banner is above. The shoulders' images are wide and low (200x120): shown larger.
         const bool shoulder = art && IsShoulder(InputOf(slot));
+        // Switch shoulders fill their image from top to bottom: smaller, to stay clear of the banner.
+        const float height = shoulder && g_style == 4 ? kKeyHeight * 0.9f : kKeyHeight;
         out_w = shoulder ? 264 : 288;
         out_h = out_w / 2;
-        out = KeyCap(out_w, out_h, nullptr, out_w / 2.f, float(out_h - (shoulder ? 60 : kSide / 2)), kKeyHeight, key, art);
+        out = KeyCap(out_w, out_h, nullptr, out_w / 2.f, float(out_h - (shoulder ? 60 : kSide / 2)), height, key, art);
         return !out.empty();
     }
     const uint32_t k = (std::max)(kSide / (std::min)(w, h), 1u);
