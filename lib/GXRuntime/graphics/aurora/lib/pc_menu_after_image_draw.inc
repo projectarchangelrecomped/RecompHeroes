@@ -40,7 +40,7 @@ void draw_no_view(ImDrawList* dl, const LiveView& v, const Layout& L, float a) {
   const Tex& sonic = image("no_preview");
   if (sonic.state != 2)
     return;
-  const ImU32 above = rgba(30, 60, 130, a), below = rgba(70, 125, 225, a);
+  const ImU32 above = rgba(6, 10, 36, a), below = rgba(30, 60, 130, a);  // as behind the character
   dl->AddRectFilledMultiColor(v.a, v.b, above, above, below, below);
   const float wide = v.b.x - v.a.x, k = 1.9f * L.s, gap = 30.f * L.s;
   const ImVec2 size(wide * 0.86f, wide * 0.86f * sonic.h / sonic.w);
