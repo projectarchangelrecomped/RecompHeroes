@@ -345,6 +345,50 @@ bool LoadResult(const std::string& name, Img& im) {
     return true;
 }
 
+// 4x upscaled Stage Results sprites ("res4_<nnn>"): rank box (023) and rank letters A..E (025..033).
+bool LoadResult4x(const std::string& name, Img& im) {
+    const auto one = disc::ReadAll(g_game_dir / "files" / "resultA_disp.one");
+    std::vector<uint8_t> txd, texels;
+    disc::Tex tex;
+    const std::string tn = "result_" + name.substr(5);
+    if (one.empty() || !disc::OneFile(one, "RESULTA.TXD", txd) || !disc::TxdTexels(txd, tn.c_str(), tex, texels) ||
+        tex.w == 0 || tex.h == 0 || tex.rgba.size() < size_t(tex.w) * tex.h * 4)
+        return false;
+    im.rgba = Upscale4(tex.rgba, tex.w, tex.h);
+    im.w = tex.w * 4, im.h = tex.h * 4;
+    return true;
+}
+
+// Challenge menu sprites ("chal_<tex>"): Chaos Emeralds (eme_001..015) and winged Sonic emblem (S_stg_sel_008).
+bool LoadChallenge(const std::string& name, Img& im) {
+    const std::string tn = name.substr(5);
+    std::vector<uint8_t> one = disc::ReadAll(g_game_dir / "files" / "advertise" / "E" / "adv_challenge.one");
+    if (one.empty())
+        one = disc::ReadAll(g_game_dir / "files" / "advertise" / "J" / "adv_challenge.one");
+    std::vector<uint8_t> txd;
+    disc::Tex tex;
+    if (one.empty() || !disc::OneFile(one, "ADV_CHALLENGE.TXD", txd) || !disc::TxdTexture(txd, tn.c_str(), tex) ||
+        tex.w == 0 || tex.h == 0)
+        return false;
+    im.rgba = Upscale4(tex.rgba, tex.w, tex.h);
+    im.w = tex.w * 4, im.h = tex.h * 4;
+    return true;
+}
+
+// In-stage HUD sprites ("hud_<tex>"): Team Blast gauge capsule (sfa_003) and fills (sfa_007, sfa_019).
+bool LoadHud(const std::string& name, Img& im) {
+    const std::string tn = name.substr(4);
+    const auto one = disc::ReadAll(g_game_dir / "files" / "game_disp.one");
+    std::vector<uint8_t> txd;
+    disc::Tex tex;
+    if (one.empty() || !disc::OneFile(one, "GAME_DISP.TXD", txd) || !disc::TxdTexture(txd, tn.c_str(), tex) ||
+        tex.w == 0 || tex.h == 0)
+        return false;
+    im.rgba = Upscale4(tex.rgba, tex.w, tex.h);
+    im.w = tex.w * 4, im.h = tex.h * 4;
+    return true;
+}
+
 #ifdef SH_DEBUG_TOOLS  // for the after-images by character
 // "face_<team><member>": a character as the stages show it, over the ring of its formation (game_disp*.one). By the
 // menus' order of teams; members: Speed, Fly and Power.
@@ -409,8 +453,20 @@ Img& GetImage(const std::string& name) {
         file = name + ".png";
     if (file.empty() && name.rfind("btn_", 0) == 0)
         file = "buttons/" + name + ".png";
-    if (name.rfind("res_", 0) == 0) {
+    if (name.rfind("res4_", 0) == 0) {
+        im.ok = LoadResult4x(name, im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name.rfind("res_", 0) == 0) {
         im.ok = LoadResult(name, im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name.rfind("chal_", 0) == 0) {
+        im.ok = LoadChallenge(name, im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name.rfind("hud_", 0) == 0) {
+        im.ok = LoadHud(name, im);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
 #ifdef SH_DEBUG_TOOLS
@@ -611,7 +667,13 @@ void Preload() {
 #endif
     AuroraMenuImage im{};
     for (const char* n : {"title_card", "background_standard", "background_standard_4_3", "tab_box", "scroll_bar",
-                          "scroll_handle", "sonic_font"})
+                          "scroll_handle", "sonic_font",
+                          "res_005", "res_007", "res_003",
+                          "res4_023", "res4_025", "res4_027", "res4_029", "res4_031", "res4_033",
+                          "chal_eme_001", "chal_eme_003", "chal_eme_005", "chal_eme_007",
+                          "chal_eme_009", "chal_eme_011", "chal_eme_013", "chal_eme_015",
+                          "chal_S_stg_sel_008",
+                          "hud_sfa_003", "hud_sfa_005", "hud_sfa_007", "hud_sfa_019"})
         CbImage(n, &im);
     AuroraMenuFont* f = new AuroraMenuFont{};
     CbFont(g_settings.hd_font, f);

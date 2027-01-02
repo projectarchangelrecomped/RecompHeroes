@@ -188,6 +188,8 @@ const char kDefaultIni[] =
     "; pause_modern: en la pausa con mando, A elige y Atras / START la cierran (false: START elige, como en GameCube).\n"
     ";   Con teclado, siempre: Intro elige y Esc la cierra\n"
     "pause_modern = false\n"
+    "; pause_info_panel: panel de progreso en pausa (rango A, Esmeraldas del Caos, emblemas y rangos A)\n"
+    "pause_info_panel = false\n"
     "; hold_b_skip: mantener Atras salta las cinematicas de las fases\n"
     "hold_b_skip = false\n"
     "; skip_ending_credits: START salta los videos finales y los creditos\n"
@@ -516,6 +518,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.hold_b_skip_cutscene = ParseBool(it->second);
     if (auto it = kv.find("pause_modern"); it != kv.end())
         s.pause_modern = ParseBool(it->second);
+    if (auto it = kv.find("pause_info_panel"); it != kv.end())
+        s.pause_info_panel = ParseBool(it->second);
     if (auto it = kv.find("skip_ending_credits"); it != kv.end())
         s.skip_ending_credits = ParseBool(it->second);
     if (auto it = kv.find("nitpick_team_blast_homing"); it != kv.end())
@@ -726,6 +730,7 @@ void SettingsSave() {
         {"skip_intro", s.skip_intro ? "true" : "false"},
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
+        {"pause_info_panel", s.pause_info_panel ? "true" : "false"},
         {"skip_ending_credits", s.skip_ending_credits ? "true" : "false"},
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
@@ -947,6 +952,7 @@ void SettingsApplyRenderer() {
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,
+            .pause_info_panel = &g_settings.pause_info_panel,
             .skip_ending_credits = &g_settings.skip_ending_credits,
             .nitpick_team_blast_homing = &g_settings.nitpick_team_blast_homing,
             .team_blast_audio = &g_settings.team_blast_audio,
