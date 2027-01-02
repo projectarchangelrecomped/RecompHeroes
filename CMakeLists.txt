@@ -196,6 +196,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/controls/coop.cpp
         runtime/src/gameplay/metal_shine.cpp
         runtime/src/gameplay/cutscene_skip.cpp
+        runtime/src/gameplay/cutscene_fixes.cpp
         runtime/src/gameplay/team_blast_homing.cpp
         runtime/src/gameplay/cheats.cpp
         runtime/src/gameplay/moveset.cpp

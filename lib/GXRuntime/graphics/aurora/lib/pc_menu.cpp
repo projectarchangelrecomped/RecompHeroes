@@ -503,6 +503,10 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
     add(fixes, m.challenge_cheese, T("Cheese en el modo Desafío"),
         T("En el juego original, Cream sale sin Cheese en la selección de equipo del modo Desafío, aunque su modelo sigue en el disco. Activado: Cheese la acompaña. Desactivado: como el juego original."));
+    add(fixes, m.nitpick_cutscene_subtitles, T("Subtítulos en escenas detrás de objetos"),
+        T("En el juego original, algunos objetos cercanos (como el parabrisas del Eggmobile en la intro de Egg Hawk de Team Dark) tapan los subtítulos de las escenas por el test de profundidad. Activado: los subtítulos se dibujan siempre delante. Desactivado: como el juego original."));
+    add(fixes, m.nitpick_cutscene_camera, T("Error de cámara al cortar escenas"),
+        T("En el juego original, al cambiar de plano en una escena (como tras Robot Carnival en Team Dark) se ve durante un fotograma la cámara del plano anterior. Activado: actualiza la cámara nueva al instante. Desactivado: como el juego original."));
     if (m.after_images != nullptr) {
       modifiers.push_back(opens_after_images(T("After-image"), kAfterImages));
       modifiers.back().desc = T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas.");
