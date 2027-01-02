@@ -335,6 +335,8 @@ struct Settings {
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool spanish_challenge_title = false;    // Challenge's title is seen in Spanish (challenge_title.cpp)
     bool challenge_cheese = false;           // Cheese is with Cream in Challenge (challenge_cheese.cpp)
+    bool nitpick_cutscene_subtitles = false; // disable Z-test/Z-write for MESSAGE::DisplayMessage (cutscene_fixes.cpp)
+    bool nitpick_cutscene_camera = false;    // evaluate new scene TMB camera immediately on cut (cutscene_fixes.cpp)
     int team_blast_audio = kBlastSongOnly;  // what sounds during a Team Blast (japanese.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
