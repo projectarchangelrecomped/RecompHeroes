@@ -318,6 +318,7 @@ struct Settings {
     bool main_menu_exit = true;        // EXIT card in the main menu
     bool hold_b_skip_cutscene = false;  // holding Back skips in-stage cutscenes (cutscene_skip.cpp)
     bool pause_modern = false;          // pause menu on a controller: A chooses, START / Back close it
+    bool pause_info_panel = false;      // pause menu: show progress info panel
     bool skip_ending_credits = false;   // START skips the ending videos and credits
     bool nitpick_team_blast_homing = false;  // Speed characters can homing-attack Team Blast capsules
     int metal_shine = 0;  // reflections of metal and glass: 0 as on GameCube, 1 full, 2 half (metal_shine.cpp)
@@ -406,6 +407,8 @@ bool StageLangReplace(uint64_t hash, uint32_t w, uint32_t h, std::vector<uint8_t
                       uint32_t& out_h);
 extern int g_lang_txd;        // last language given to SetModeSwitch (game order; its DOL texture dictionary)
 void PauseOptionsInit();      // pause_options.cpp
+bool PauseMenuActive();       // pause_options.cpp: true while the in-stage pause menu is active
+void PauseInfoFrame();        // pause_info.cpp: publish pause panel state to Aurora
 void RaFrame(PPCContext& ctx, uint8_t* base);  // retroachievements.cpp, every frame
 void RaRetrace();                              // retroachievements.cpp, every VI retrace
 // main_menu_cards.cpp: our native cards in the main menu's movie (MAIN.ANM).

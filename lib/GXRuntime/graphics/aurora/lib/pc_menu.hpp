@@ -24,6 +24,7 @@ namespace aurora::pcmenu {
 // Draws the PC options menu (and the Options-screen prompt) for this frame; handles its input.
 void draw(const AuroraRecompMenu* menu);
 bool is_open();
+bool pause_info_visible();
 void set_open(const AuroraRecompMenu* menu, bool open);
 }  // namespace aurora::pcmenu
 

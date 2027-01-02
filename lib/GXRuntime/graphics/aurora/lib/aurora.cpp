@@ -726,7 +726,8 @@ bool begin_frame() noexcept {
 
   g_newGameFrame = !g_lightPresent;
   static const bool s_imguiEvery = std::getenv("SH_IMGUI_EVERY") != nullptr;
-  g_imguiSkipped = g_lightPresent && !s_imguiEvery && g_imguiLastVerts == 0 && g_sideBars <= 0.f && !g_fpsOverlay;
+  g_imguiSkipped = g_lightPresent && !s_imguiEvery && g_imguiLastVerts == 0 && g_sideBars <= 0.f && !g_fpsOverlay &&
+                   !pcmenu::pause_info_visible();
   if (!g_imguiSkipped) {
   imgui::new_frame(window::get_window_size());
   if (g_sideBars > 0.f) {

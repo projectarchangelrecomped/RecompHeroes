@@ -339,3 +339,8 @@
 {"Verde", "Green", "Grün", "Vert", "Verde"},
 {"Azul", "Blue", "Blau", "Bleu", "Blu"},
 {"Vista previa solo en partida", "Preview only ingame", "Vorschau nur im Spiel", "Aperçu uniquement en jeu", "Anteprima solo in gioco"},
+{"Panel de progreso en pausa", "Pause progress panel", "Fortschrittsanzeige in Pause", "Panneau de progression en pause", "Pannello progressi in pausa"},
+{"Muestra el objetivo de rango A, las Esmeraldas del Caos, los emblemas y los rangos A al pausar.", "Shows the A-Rank target, Chaos Emeralds, Emblems, and A-Ranks while paused.", "Zeigt A-Rang-Ziel, Chaos Emeralds, Embleme und A-Ränge in der Pause.", "Affiche l'objectif de rang A, les Émeraudes du Chaos, les emblèmes et les rangs A en pause.", "Mostra l'obiettivo rango A, gli Smeraldi del Caos, gli emblemi e i ranghi A in pausa."},
+{"Esmeraldas del Caos", "Chaos Emeralds", "Chaos Emeralds", "Émeraudes du Chaos", "Smeraldi del Caos"},
+{"Rango A", "A-Rank", "A-Rang", "Rang A", "Rango A"},
+{"Tiempo Rango A", "A-Rank Time", "A-Rang-Zeit", "Temps Rang A", "Tempo Rango A"},

@@ -47,6 +47,7 @@ namespace game = sh::game;
 constexpr uint32_t kStart = game::button::Start, kA = game::button::A, kB = game::button::B, kX = game::button::X;
 constexpr int kExtraRows = 29;  // rows the box art gains: the game's spacing between its lines
 std::atomic<int> g_menu_latches{0};  // pad latches left with the pause menu up (PauseMenuControls)
+std::atomic<uint32_t> g_pause_last_frame{0};
 void EndMenuControls();
 
 // ---- The art ----
@@ -556,11 +557,18 @@ bool PauseMenuControls() {
     }
     return left > 0;
 }
+bool PauseMenuActive() {
+    if (!StageLoaded())
+        return false;
+    const uint32_t last = g_pause_last_frame.load(std::memory_order_relaxed);
+    return last != 0u && (gxc::g_hud_frame - last) <= 2u;
+}
 }  // namespace sh
 
 // fn_80019BFC: pause menu cursor, four lines (Continue / Restart / Options / Quit).
 PPC_EXTERN_FUNC(sub_80019BFC_orig);
 void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
+    g_pause_last_frame.store(gxc::g_hud_frame != 0u ? gxc::g_hud_frame : 1u, std::memory_order_relaxed);
     const uint32_t self = ctx.r[3];
     // Sounds of the PC options menu open over this screen, played by the game (cursor, decide, back).
     if (const uint32_t snd = aurora_pcmenu_take_sounds()) {

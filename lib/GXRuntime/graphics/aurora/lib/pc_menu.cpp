@@ -531,6 +531,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("Al arrancar el juego, se saltan los logos del principio (SEGA, Sonic Team y demás) y entra directo a la pantalla de título (PULSA START) y ajusta también la entrada de la música. Desactivado: como el juego original, con todos los logos."));
     add(comfort, m.pause_modern, T("Pausa: elegir con [A] y cerrar con [BACK]"),
         T("En la pausa del juego original se elige con [START]. Activado: [A] elige la opción marcada y [BACK] cierra el menú. Solo afecta al mando: con teclado, Intro elige y Esc cierra siempre. Desactivado: como el juego original."));
+    add(comfort, m.pause_info_panel, T("Panel de progreso en pausa"),
+        T("Muestra el objetivo de rango A, las Esmeraldas del Caos, los emblemas y los rangos A al pausar."));
     add(comfort, m.hold_b_skip_cutscene, T("[BACK] para saltar cinemáticas"),
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),
@@ -1593,6 +1595,7 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
 #include "pc_menu_ach.inc"
 #include "pc_menu_quit.inc"
 #include "pc_menu_preview.inc"
+#include "pc_menu_pause_info.inc"
 
 // Controles: icon look for the controller cells (the setting, else the connected controller's type)
 // and the cells' centres (base x).
@@ -1673,6 +1676,7 @@ void finish_close(const AuroraRecompMenu* m) {
 }  // namespace
 
 bool is_open() { return g_open; }
+bool pause_info_visible() { return g_pauseInfoVisible.load(std::memory_order_relaxed); }
 
 void set_open(const AuroraRecompMenu* m, bool open) {
   if (open) {
@@ -1843,6 +1847,7 @@ void draw(const AuroraRecompMenu* mp) {
     if (quit_frame(m, dl, ds, now))  // Back on the title: "Quit the game?" (pc_menu_quit.inc)
       return;
     toast(1.f);
+    pause_info_frame(dl, m, ds);
     // 2P mode list: who is who, and the Co-op settings on the menus' X (West on Xbox / PS pads).
     coop_panel(dl, m, ds, now);
     {
@@ -2762,6 +2767,9 @@ void aurora_ach_request_shot(uint32_t id) {
 void aurora_coop_set_state(const AuroraCoopState* state) {
   std::lock_guard lk{aurora::pcmenu::g_coopMutex};
   aurora::pcmenu::g_coopState = *state;
+}
+void aurora_set_pause_info(const AuroraPauseInfo* info) {
+  aurora::pcmenu::set_pause_info(info);
 }
 bool aurora_coop_take_assign(int32_t* p1, int32_t* p2) {
   if (!aurora::pcmenu::g_coopAssignReady.exchange(false))

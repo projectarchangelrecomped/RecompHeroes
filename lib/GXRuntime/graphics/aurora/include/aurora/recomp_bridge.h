@@ -92,6 +92,7 @@ extern "C" struct AuroraRecompMenu {
   bool* main_menu_exit;       // Otros: EXIT card in the game's main menu (runtime main_menu_exit.cpp)
   bool* hold_b_skip_cutscene;  // Otros: holding Back skips in-stage cutscenes (cutscene_skip.cpp)
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
+  bool* pause_info_panel;      // Otros: pause menu progress info panel (pause_info.cpp)
   bool* skip_ending_credits;   // Otros: START skips the ending videos and credits
   bool* nitpick_team_blast_homing;  // Otros: Homing Attack can target Team Blast capsules
   int* team_blast_audio;  // Otros: what sounds in a Team Blast: 0 its song, 1 its song and the stage's music, 2 the stage's music
@@ -223,4 +224,24 @@ extern "C" struct AuroraAchApi {
   bool (*photo)(uint32_t id, AuroraMenuImage* out);                        // its thumbnail (blocking)
   bool (*photo_full)(uint32_t id, AuroraMenuImage* out);                   // the whole frame (blocking)
   bool (*avatar)(AuroraMenuImage* out);                                     // the account's picture (blocking)
+};
+
+// In-stage pause menu progress info panel (runtime/src/menus/pause_info.cpp; layout shared with Aurora).
+extern "C" struct AuroraPauseInfo {
+  bool visible;
+  int32_t stage_id;
+  int32_t team_id;          // 0=Sonic, 1=Dark, 2=Rose, 3=Chaotix, -1=unknown
+  int32_t mission;          // 0=Normal, 1=Extra, 2=Super Hard
+  bool is_story;            // MODESWITCH +0x27 != 0 (Story Mode)
+  int32_t best_rank;        // 0=none, 1=E, 2=D, 3=C, 4=B, 5=A, -1=N/A
+  int32_t score;
+  int32_t time_min;
+  int32_t time_sec;
+  int32_t target_kind;      // 0=none, 1=score, 2=time
+  int32_t target_score;     // A-Rank score target (target_kind==1)
+  int32_t target_time_min;  // A-Rank time min (target_kind==2)
+  int32_t target_time_sec;  // A-Rank time sec (target_kind==2)
+  uint8_t emeralds_mask;    // bit 0..6 for Chaos Emeralds 1..7
+  int32_t emblems;          // 0..120
+  int32_t a_ranks;          // 0..141
 };

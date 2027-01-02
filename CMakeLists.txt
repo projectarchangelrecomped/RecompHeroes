@@ -174,6 +174,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/menus/pc_previews.cpp
         runtime/src/menus/options_hex.cpp
         runtime/src/menus/pause_options.cpp
+        runtime/src/menus/pause_info.cpp
         runtime/src/menus/main_menu_exit.cpp
         runtime/src/menus/main_menu_cards.cpp
         runtime/src/menus/challenge_title.cpp
