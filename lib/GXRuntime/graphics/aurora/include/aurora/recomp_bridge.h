@@ -100,6 +100,7 @@ extern "C" struct AuroraRecompMenu {
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible
   bool* spanish_challenge_title;  // Otros: Challenge's title is seen in Spanish (runtime challenge_title.cpp)
   bool* challenge_cheese;         // Otros: Cheese is with Cream in Challenge (runtime challenge_cheese.cpp)
+  bool* nitpick_omega_menu_eyes;  // Otros: Omega's red eyes and green lights in menus (runtime omega_menu_eyes.cpp)
   bool* jp_mouths;  // Otros > JP Disc settings (runtime japanese.cpp): mouths of the scenes drawn by the game
   bool* jp_logo;    // title logo
   bool* jp_voices;  // short voices

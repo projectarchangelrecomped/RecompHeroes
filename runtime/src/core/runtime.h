@@ -335,6 +335,7 @@ struct Settings {
     bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool spanish_challenge_title = false;    // Challenge's title is seen in Spanish (challenge_title.cpp)
     bool challenge_cheese = false;           // Cheese is with Cream in Challenge (challenge_cheese.cpp)
+    bool nitpick_omega_menu_eyes = false;    // Omega's red eyes and green lights on menu screens (omega_menu_eyes.cpp)
     int team_blast_audio = kBlastSongOnly;  // what sounds during a Team Blast (japanese.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
@@ -420,6 +421,7 @@ uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint3
 uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);  // options_hex.cpp
 void ChallengeTitleAfterExpand(uint32_t file, uint32_t size);  // challenge_title.cpp
 void MoveChallengeCheese(PPCContext& ctx, uint8_t* base, uint32_t character);  // challenge_cheese.cpp
+void ApplyOmegaMenuEyes(PPCContext& ctx, uint8_t* base, uint32_t character);   // omega_menu_eyes.cpp
 // Draws their art ahead, in the background: 60-80 ms of the title screen if the menu has to do it as it loads.
 void PrepareMainMenuCards();
 // Index of the card's first FRAME label in the menu's label table (`obj`: ADV_MAINMENU); 0 if this
