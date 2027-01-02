@@ -873,7 +873,10 @@ void wrap_fn_800813F4(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_800813F4_
 // The same characters in the advertise menus (team select, story): adv_player Disp (fn_1_5CBC),
 // so the "model shine" setting also reaches them there (user request).
 PPC_EXTERN_FUNC(sub_90005DA8_orig);
-void wrap_fn_1_5CBC(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_90005DA8_orig>(ctx, base); }
+void wrap_fn_1_5CBC(PPCContext& ctx, uint8_t* base) {
+    sh::ApplyOmegaMenuEyes(ctx, base, ctx.r[3]);
+    PlayerDisp<sub_90005DA8_orig>(ctx, base);
+}
 
 // The same characters' Exec (adv_player), once per frame.
 // Team select: Otros nitpick_team_select runs a new character's first Exec three times (no missing

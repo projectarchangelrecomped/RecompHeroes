@@ -204,6 +204,8 @@ const char kDefaultIni[] =
     "; challenge_cheese: Cheese acompana a Cream en la seleccion de equipo de Desafio\n"
     "challenge_cheese = false\n"
 #endif
+    "; nitpick_omega_menu_eyes: ojos rojos y luces verdes de Omega en las pantallas de Historia, Desafio y 2J\n"
+    "nitpick_omega_menu_eyes = false\n"
     "; jp_mouths, jp_logo, jp_voices: bocas de las escenas, logo del titulo y voces cortas de la version japonesa\n"
     "jp_mouths = false\n"
     "jp_logo = false\n"
@@ -530,6 +532,8 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("challenge_cheese"); it != kv.end())
         s.challenge_cheese = ParseBool(it->second);
 #endif
+    if (auto it = kv.find("nitpick_omega_menu_eyes"); it != kv.end())
+        s.nitpick_omega_menu_eyes = ParseBool(it->second);
     if (auto it = kv.find("jp_mouths"); it != kv.end())
         s.jp_mouths = ParseBool(it->second);
     if (auto it = kv.find("jp_logo"); it != kv.end())
@@ -734,6 +738,7 @@ void SettingsSave() {
 #ifdef SH_DEBUG_TOOLS
         {"challenge_cheese", s.challenge_cheese ? "true" : "false"},
 #endif
+        {"nitpick_omega_menu_eyes", s.nitpick_omega_menu_eyes ? "true" : "false"},
         {"jp_mouths", s.jp_mouths ? "true" : "false"},
         {"jp_logo", s.jp_logo ? "true" : "false"},
         {"jp_voices", s.jp_voices ? "true" : "false"},
@@ -957,6 +962,7 @@ void SettingsApplyRenderer() {
 #ifdef SH_DEBUG_TOOLS
             .challenge_cheese = &g_settings.challenge_cheese,
 #endif
+            .nitpick_omega_menu_eyes = &g_settings.nitpick_omega_menu_eyes,
             .jp_mouths = &g_settings.jp_mouths,
             .jp_logo = &g_settings.jp_logo,
             .jp_voices = &g_settings.jp_voices,

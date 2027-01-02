@@ -503,6 +503,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, con el idioma en español, la barra roja tapa el título de la pantalla de Desafío. Esto lo corrige."));
     add(fixes, m.challenge_cheese, T("Cheese en el modo Desafío"),
         T("En el juego original, Cream sale sin Cheese en la selección de equipo del modo Desafío, aunque su modelo sigue en el disco. Activado: Cheese la acompaña. Desactivado: como el juego original."));
+    add(fixes, m.nitpick_omega_menu_eyes, T("Ojos y luces de Omega en menús"),
+        T("En el juego original, los ojos y luces de Omega se ven blancos en las pantallas de Historia, Desafío y 2J porque falta el callback de su material. Activado: se ven rojos y verdes como en las fases. Desactivado: como el juego original."));
     if (m.after_images != nullptr) {
       modifiers.push_back(opens_after_images(T("After-image"), kAfterImages));
       modifiers.back().desc = T("Sonic, Shadow, Amy y Espio dejan detrás siluetas de sí mismos en los movimientos que elijas.");
