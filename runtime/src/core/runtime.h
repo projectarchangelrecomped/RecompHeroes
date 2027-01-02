@@ -319,6 +319,7 @@ struct Settings {
     bool hold_b_skip_cutscene = false;  // holding Back skips in-stage cutscenes (cutscene_skip.cpp)
     bool pause_modern = false;          // pause menu on a controller: A chooses, START / Back close it
     bool skip_ending_credits = false;   // START skips the ending videos and credits
+    bool challenge_shoulder_team = false;  // [SHL]/[SHR] switches teams in Challenge (challenge_shoulder_team.cpp)
     bool nitpick_team_blast_homing = false;  // Speed characters can homing-attack Team Blast capsules
     int metal_shine = 0;  // reflections of metal and glass: 0 as on GameCube, 1 full, 2 half (metal_shine.cpp)
     bool uncapped_combo = false;  // chains of more than 5 enemies are worth more than 2000 (uncapped_combo.cpp)
