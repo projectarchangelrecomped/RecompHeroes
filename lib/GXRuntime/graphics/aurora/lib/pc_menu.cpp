@@ -535,6 +535,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),
         T("En el juego original, los vídeos del final de cada historia y los créditos no se pueden saltar. Activado: [START] los salta y pasa directo a guardar la partida. Desactivado: como el juego original."));
+    add(comfort, m.challenge_shoulder_team, T("Desafío: cambiar de equipo con [SHL] / [SHR]"),
+        T("En el menú de Desafío, permite cambiar de equipo también con [SHL] y [SHR]. Desactivado: como el juego original."));
     add(japanese, m.jp_mouths, T("Bocas japonesas"),
         T("Las bocas de las escenas hechas con el motor del juego se mueven como en la versión japonesa. No afecta a los vídeos."));
     add(japanese, m.jp_logo, T("Logo japonés del título"),

@@ -192,6 +192,8 @@ const char kDefaultIni[] =
     "hold_b_skip = false\n"
     "; skip_ending_credits: START salta los videos finales y los creditos\n"
     "skip_ending_credits = false\n"
+    "; challenge_shoulder_team: [SHL]/[SHR] cambian de equipo en el menu de Desafio\n"
+    "challenge_shoulder_team = false\n"
     "; nitpick_team_blast_homing: el Homing Attack puede fijar las capsulas de Team Blast\n"
     "nitpick_team_blast_homing = false\n"
     "; nitpick_team_blast_gate: un Team Blast junto a un transformador ya no se queda atascado\n"
@@ -518,6 +520,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pause_modern = ParseBool(it->second);
     if (auto it = kv.find("skip_ending_credits"); it != kv.end())
         s.skip_ending_credits = ParseBool(it->second);
+    if (auto it = kv.find("challenge_shoulder_team"); it != kv.end())
+        s.challenge_shoulder_team = ParseBool(it->second);
     if (auto it = kv.find("nitpick_team_blast_homing"); it != kv.end())
         s.nitpick_team_blast_homing = ParseBool(it->second);
     if (auto it = kv.find("nitpick_team_blast_gate"); it != kv.end())
@@ -727,6 +731,7 @@ void SettingsSave() {
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
         {"skip_ending_credits", s.skip_ending_credits ? "true" : "false"},
+        {"challenge_shoulder_team", s.challenge_shoulder_team ? "true" : "false"},
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
@@ -948,6 +953,7 @@ void SettingsApplyRenderer() {
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,
             .skip_ending_credits = &g_settings.skip_ending_credits,
+            .challenge_shoulder_team = &g_settings.challenge_shoulder_team,
             .nitpick_team_blast_homing = &g_settings.nitpick_team_blast_homing,
             .team_blast_audio = &g_settings.team_blast_audio,
             .menu_keep_bgm = &g_settings.menu_keep_bgm,

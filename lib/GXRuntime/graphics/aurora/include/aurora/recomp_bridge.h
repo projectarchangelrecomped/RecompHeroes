@@ -93,6 +93,7 @@ extern "C" struct AuroraRecompMenu {
   bool* hold_b_skip_cutscene;  // Otros: holding Back skips in-stage cutscenes (cutscene_skip.cpp)
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
   bool* skip_ending_credits;   // Otros: START skips the ending videos and credits
+  bool* challenge_shoulder_team;  // Otros > Comodidad: L/R shoulders switch teams in Challenge (challenge_shoulder_team.cpp)
   bool* nitpick_team_blast_homing;  // Otros: Homing Attack can target Team Blast capsules
   int* team_blast_audio;  // Otros: what sounds in a Team Blast: 0 its song, 1 its song and the stage's music, 2 the stage's music
   bool* menu_keep_bgm;  // Otros: music in Options and Save Files, as the PC release (runtime menu_bgm.cpp)

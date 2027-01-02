@@ -178,6 +178,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/menus/main_menu_cards.cpp
         runtime/src/menus/challenge_title.cpp
         runtime/src/menus/challenge_cheese.cpp
+        runtime/src/menus/challenge_shoulder_team.cpp
         runtime/src/menus/menu_bgm.cpp
         runtime/src/menus/maestro_card.cpp
         runtime/src/menus/native_menu.cpp
